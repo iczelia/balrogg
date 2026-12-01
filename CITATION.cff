@@ -11,7 +11,26 @@ preferred-citation:
   authors:
     - given-names: Kamila
       family-names: Szewczyk
-  journal: arXiv
+  journal: IEEE Access
   year: 2026
-  doi: 10.48550/arXiv.2611.32641
-  url: https://arxiv.org/abs/2611.32641v1
+  doi: 10.1109/ACCESS.2026.3758294
+  url: https://doi.org/10.1109/ACCESS.2026.3758294
+  keywords:
+    - Encoding
+    - Modeling
+    - Codes
+    - Decoding
+    - Symbols
+    - Context
+    - Streams
+    - Indexes
+    - Indexing
+    - Costing
+    - Audio coding
+    - context mixing
+    - lossless compression
+    - Ogg
+    - Opus
+    - range coding
+    - recompression
+    - Vorbis
