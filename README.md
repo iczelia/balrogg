@@ -2,7 +2,7 @@
 
 balrogg losslessly recompresses Ogg Vorbis and Opus files, MP3 files, and MOD,
 IT, S3M and XM modules.
-Archives are typically 8-12% smaller than `.ogg` files, 3-8% smaller than
+Archives are typically 10-25% smaller than `.ogg` files, 5-10% smaller than
 `.opus` files and 15-24% smaller than `.mp3` files.
 
 Releases are not backwards or forwards compatible until v2.0 is reached.
