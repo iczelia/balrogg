@@ -124,13 +124,14 @@ void blr_fatal_unless(int cond, const char * fmt, ...) {
 
 int blr_memcap_parse(const char * e, sz * cap) {
   unsigned long mb = BLR_MEMCAP_MB;
+  sz lim = SIZE_MAX >> 20;
   if (e && *e) {
     char * end;
     errno = 0;
     mb = strtoul(e, &end, 10);
     if (*e < '0' || *e > '9' || errno || end == e || *end) return 0;
   }
-  *cap = mb > (SIZE_MAX >> 20) ? 0 : (sz) mb << 20;
+  *cap = mb > lim ? 0 : (sz) mb << 20;
   return 1;
 }
 

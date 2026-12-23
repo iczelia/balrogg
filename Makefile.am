@@ -246,7 +246,7 @@ EXTRA_DIST = \
 
 ##  The 7-Zip codec and the shared library, from position-independent objects
 ##  built with the normal C runtime (plugin/plugin.mk).
-BLR_PIC_SOURCES = $(BLR_SOURCES)
+BLR_PIC_SRC = $(BLR_SOURCES)
 if BLR_SSE2
 BLR_PIC_SSE2 = src/coder/cmmix.c
 endif
@@ -266,7 +266,7 @@ BLR_PIC_MAKE = $(MAKE) -f $(top_srcdir)/plugin/plugin.mk \
   top_srcdir='$(top_srcdir)' top_builddir='$(top_builddir)' \
   CC='$(CC)' CFLAGS='$(CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_SAN_CFLAGS)' \
   LDFLAGS='$(LDFLAGS) $(BLR_SAN_LDFLAGS)' WARN_CFLAGS='$(BLR_WARN_CFLAGS)' \
-  WINDOWS='$(BLR_IS_WINDOWS_YN)' SOURCES='$(BLR_PIC_SOURCES)' \
+  WINDOWS='$(BLR_IS_WINDOWS_YN)' SOURCES='$(BLR_PIC_SRC)' \
   SSE2_SOURCES='$(BLR_PIC_SSE2)' SSE2_CFLAGS='$(BLR_SSE2_CFLAGS)' \
   AVX2_SOURCES='$(BLR_PIC_AVX2)' AVX2_CFLAGS='$(BLR_AVX2_CFLAGS)' \
   SSE42_SOURCES='$(BLR_PIC_SSE42)' SSE42_CFLAGS='$(BLR_SSE42_CFLAGS)' \
