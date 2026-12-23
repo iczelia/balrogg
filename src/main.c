@@ -244,6 +244,18 @@ static int level_acm(int level) {
 static int code_one(int enc, const char * in, const char * out,
                     int level);
 
+static int store_larger(const char * in, const char * out) {
+  bytes_t n = file_size(in), m = file_size(out);
+  if (!n || m <= n + ARC_OGGHDR || bf_special(out)) return BLR_EXIT_OK;
+  return arc_store(in, out);
+}
+
+static int arc_stored(const char * path) {
+  u8 b[ARC_HDRLEN];
+  int n = peek(path, b, (int) sizeof b);
+  return n >= (int) ARC_HDRLEN && arc_is_stored(b, (sz) n);
+}
+
 static int check_sum(const char * in, const char * out) {
   u8 h[MAX(ARC_OGGHDR, ARC_MP3HDR + ARC_SUMLEN)];
   u32 want, got;
@@ -430,6 +442,7 @@ static int run_one(int enc, const char * in, const char * to,
   bf_doom(to);
   arc_sum_set(0);
   rc = code_one(enc, in, to, level);
+  if (!rc && enc) rc = store_larger(in, to);
   if (!rc && !enc) rc = check_sum(in, to);
   if (rc) bf_doomed_remove();
   bf_doom(NULL);
@@ -473,6 +486,7 @@ static int code_one(int enc, const char * in, const char * out,
   int kind;
   u32 crc;
   if (!enc) {
+    if (arc_stored(in)) return arc_unstore(in, out);
     if (arc_is_opus(in)) return opus_unpack(in, out);
     if (mp3_is_archive(in)) return mp3_unpack(in, out);
     if (mod_is_archive(in)) return mod_unpack(in, out);

@@ -45,6 +45,10 @@ int arc_is_xm(const u8 * h, sz n) {
   return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KXM;
 }
 
+int arc_is_stored(const u8 * h, sz n) {
+  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KSTORE;
+}
+
 int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
   sz at;
   if (!arc_is(h, n)) return 0;
@@ -260,4 +264,47 @@ void arc_read(archive * a, blr_file * file) {
                "the original is too large for this build");
   a->crc = rd32le(c + ARC_LENLEN);
   chunk_read(a, file, pos);
+}
+
+int arc_store(const char * in, const char * out) {
+  blr_file * src = bf_open(in, 0), * dst;
+  u8 h[ARC_OGGHDR];
+  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
+  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KSTORE;
+  h[ARC_MAGLEN + 2] = 0;
+  wr64le(h + ARC_HDRLEN, src->len);
+  wr32le(h + ARC_HDRLEN + ARC_LENLEN, arc_sum_get());
+  dst = bf_open(out, 1);
+  bf_write(dst, 0, h, sizeof h);
+  bf_copy(dst, src, 0, src->len);
+  bf_close(dst);  bf_close(src);
+  return BLR_EXIT_OK;
+}
+
+int arc_unstore(const char * in, const char * out) {
+  blr_file * src = bf_open(in, 0);
+  u8 h[ARC_OGGHDR], * b;
+  uint64_t n;
+  sz at;
+  FILE * f;
+  int bad = 0;
+  FATAL_UNLESS(src->len >= ARC_OGGHDR, "%s: truncated archive header", in);
+  bf_read(src, 0, h, sizeof h);
+  FATAL_UNLESS(arc_is_stored(h, sizeof h), "%s: not a stored archive", in);
+  n = rd64le(h + ARC_HDRLEN);
+  FATAL_UNLESS(n == src->len - ARC_OGGHDR,
+               "%s: the archive records %llu bytes and stores %lu", in,
+               (unsigned long long) n, (unsigned long) (src->len - ARC_OGGHDR));
+  f = bf_fopen(out, "wb");
+  if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", out);
+  b = xmalloc(BLR_IO_CHUNK);
+  for (at = ARC_OGGHDR; at < src->len && !bad; at += BLR_IO_CHUNK) {
+    sz k = MIN(BLR_IO_CHUNK, src->len - at);
+    bf_read(src, at, b, k);
+    if (bf_fwrite(b, k, f) != k) bad = 1;
+  }
+  xfree(b);  bf_close(src);
+  if (bf_fclose(f)) bad = 1;
+  if (bad) FATAL_CODE(BLR_EXIT_IO, "cannot write %s", out);
+  return BLR_EXIT_OK;
 }

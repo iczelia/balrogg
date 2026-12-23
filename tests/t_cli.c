@@ -1633,6 +1633,52 @@ static void t_mux(void) {
   xt_unlink(in);
 }
 
+static void t_stored(void) {
+  char args[8192];
+  const char * in = xt_tmp("store.opus"), * arc = xt_tmp("store.blr");
+  const char * out = xt_tmp("store.out"), * log = xt_tmp("store.log");
+  sz n, at[64], m, i;
+  u8 * op = slurp(xt_fixture(xt_data, "silk_mono_16k.opus"), &n), * tags, * a;
+  ogg_page p;
+  obuf o;
+  xt_rng r;
+  xt_section_begin("cli stored files");
+  xt_seed(&r, 99);
+  page_list(op, n, at, 63);
+  tags = xmalloc(20028);
+  memcpy(tags, "OpusTags\4\0\0\0test\1\0\0\0", 20);
+  wr32le(tags + 20, 20000);
+  Fi(20000, tags[24 + i] = (u8) xt_next(&r, 256));
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, op, at[1]);
+  ogg_parse(&p, op + at[1], n - at[1]);
+  p.np = 1;  p.tail = 0;  p.plen[0] = 20024;
+  ob_page(&o, &p, tags);
+  ob_put(&o, op + at[2], at[3] - at[2]);
+  spew(in, o.b, o.n);
+  sprintf(args, "-8 e \"%s\" \"%s\"", in, arc);
+  { int rc = xt_run(args, log), k = rc ? -1 : arc_kind(arc);
+    CHECK(!rc && k == ARC_KSTORE && xt_file_size(arc) == (long) (o.n + ARC_OGGHDR),
+          "an Opus file of random comments is stored: kind %d, %ld bytes of %lu",
+          k, xt_file_size(arc), (unsigned long) o.n); }
+  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
+        "a stored file expands");
+  a = slurp(arc, &m);
+  a[m - 7] ^= 4;  spew(arc, a, m);
+  xt_unlink(out);
+  CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
+        xt_file_contains(log, "checksum mismatch") && xt_file_size(out) < 0,
+        "a damaged stored file is refused");
+  spew(arc, a, m - 1);
+  CHECK(xt_run(args, log) == BLR_EXIT_REFUSED && xt_file_size(out) < 0,
+        "a cut stored file is refused");
+  sprintf(args, "-8 e \"%s\" \"%s\"", xt_fixture(xt_data, "lowbr.ogg"), arc);
+  { int rc = xt_run(args, log);
+    CHECK(!rc && arc_kind(arc) == 0, "a file that shrinks is not stored"); }
+  xfree(a);  xfree(op);  xfree(tags);  xfree(o.b);
+  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+}
 
 void xt_run_cli(void) {
   if (!xt_binary || !xt_data) {
@@ -1655,6 +1701,7 @@ void xt_run_cli(void) {
   t_leading();
   t_cut_packets();
   t_mux();
+  t_stored();
   t_packet_edges();
   t_progress();
   t_archive_version();
