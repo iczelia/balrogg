@@ -60,7 +60,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
 
   for (;;) {
     if (s.npk > 1L << 24 || s.npg > 1L << 24) {
-      fprintf(stderr, "balrogg: %s has %d packets on %d pages, limit %ld\n",
+      blr_say("%s has %d packets on %d pages, limit %ld",
               in, s.npk, s.npg, 1L << 24);
       goto done;
     }
@@ -95,7 +95,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
 
     dec = decs_open(&s);  ndec = s.nstreams;
     if (!dec) {
-      fprintf(stderr, "balrogg: %s cannot create Opus decoder\n", in);
+      blr_say("%s cannot create Opus decoder", in);
       goto done;
     }
 
@@ -111,20 +111,19 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         if (k < s.nstreams - 1) {
           used = ms_split(packet + at, len - at, msb, &L, msb + OPUS_MAXPKT);
           if (used < 0) {
-            fprintf(stderr, "balrogg: %s packet %d stream %d is not "
-                            "self-delimited\n", in, i, k);
+            blr_say("%s packet %d stream %d is not "
+                    "self-delimited", in, i, k);
             goto done;
           }
           sub = msb;
         }
         nf = opus_packet_parse(sub, L, &toc, frames, sizes, &poff);
         if (nf < 0) {
-          fprintf(stderr, "balrogg: %s packet %d parse failed (%d)\n", in, i, nf);
+          blr_say("%s packet %d parse failed (%d)", in, i, nf);
           goto done;
         }
         if (poff < 1 || poff > L) {
-          fprintf(stderr,
-                  "balrogg: %s packet %d header is %d bytes, limit %d\n",
+          blr_say("%s packet %d header is %d bytes, limit %d",
                   in, i, poff, L);
           goto done;
         }
@@ -135,7 +134,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         err = opus_decode(dec[k], sub, L);
         oe_end();  orec_mode = OREC_OFF;
         if (err < 0) {
-          fprintf(stderr, "balrogg: %s packet %d decode failed (%d)\n", in, i, err);
+          blr_say("%s packet %d decode failed (%d)", in, i, err);
           goto done;
         }
         if (orec_lost) { rc = OM_RETRY;  goto done; }
@@ -174,7 +173,7 @@ static void om_close(blr_file * raw, ogg_demux * dx) {
 
 static int om_open(ogg_demux * dx, blr_file * raw, const char * in) {
   if (!ogg_demux_open(dx, raw, OGG_OPUS)) return 0;
-  fprintf(stderr, "balrogg: %s holds no complete Opus stream\n", in);
+  blr_say("%s holds no complete Opus stream", in);
   return 1;
 }
 
@@ -277,21 +276,21 @@ int opus_unpack(const char * in, const char * out) {
   gap = a.gaps;  ext = a.ext;
   if (!a.opus || a.n < (sz) 1 + (sz) (gap + ext) ||
       a.n > (sz) 2 + (sz) (gap + ext)) {
-    fprintf(stderr, "balrogg: %s invalid Opus archive (%lu streams)\n", in,
+    blr_say("%s invalid Opus archive (%lu streams)", in,
             (unsigned long) a.n);
     goto done;
   }
   rc_dec_file(&d, a.s[0].file, a.s[0].off, a.s[0].len);
   om_length((sz) a.size);
   if (!om_cfg(OM_CFG0 + a.cfg)) {
-    fprintf(stderr, "balrogg: %s holds an unknown Opus configuration\n", in);
+    blr_say("%s holds an unknown Opus configuration", in);
     goto done;
   }
   cf = *om_cfg(OM_CFG0 + a.cfg);
   om_level(&cf);  om_init();  om_mode = OM_DEC;  E = NULL;  D = &d;
   memset(&cs, 0, sizeof cs);
   if (a.n != (sz) 1 + (sz) (gap + ext) + (sz) (cf.oz != 0)) {
-    fprintf(stderr, "balrogg: %s invalid Opus archive (%lu streams)\n", in,
+    blr_say("%s invalid Opus archive (%lu streams)", in,
             (unsigned long) a.n);
     goto done;
   }
@@ -313,14 +312,14 @@ int opus_unpack(const char * in, const char * out) {
 
     oc_count(K_COUNT, &u);
     if (u < 2 || u > 1UL << 24) {
-      fprintf(stderr, "balrogg: %s invalid packet count %lu\n", in,
+      blr_say("%s invalid packet count %lu", in,
               (unsigned long) u);
       goto done;
     }
     s.npk = (int) u;
     oc_count(K_COUNT | 0x100, &u);
     if (u < 1 || u > 1UL << 24) {
-      fprintf(stderr, "balrogg: %s invalid page count %lu\n", in,
+      blr_say("%s invalid page count %lu", in,
               (unsigned long) u);
       goto done;
     }
@@ -336,10 +335,10 @@ int opus_unpack(const char * in, const char * out) {
     { int n = 0;
       oc_blob(packet, &n);
       if (n < 19 || memcmp(packet, "OpusHead", 8)) {
-        fprintf(stderr, "balrogg: %s has no OpusHead\n", in);  goto done;
+        blr_say("%s has no OpusHead", in);  goto done;
       }
       if (head_streams(packet, n, &s)) {
-        fprintf(stderr, "balrogg: %s invalid Opus channel mapping\n", in);
+        blr_say("%s invalid Opus channel mapping", in);
         goto done;
       }
       page_packet(&w, packet, (sz) n);
@@ -358,7 +357,7 @@ int opus_unpack(const char * in, const char * out) {
 
     dec = decs_open(&s);  ndec = s.nstreams;
     if (!dec) {
-      fprintf(stderr, "balrogg: %s cannot create Opus decoder\n", in);
+      blr_say("%s cannot create Opus decoder", in);
       goto done;
     }
 
@@ -374,15 +373,15 @@ int opus_unpack(const char * in, const char * out) {
         u8 * sub = last ? packet + at : msb;
         oc_packet_hdr(k ? cx + k : &cs, &nhdr, sub, &L);
         if (L < 1 || L > OPUS_MAXPKT - at - 2 * !last || nhdr < 1 || nhdr > L) {
-          fprintf(stderr, "balrogg: %s packet %d has header %d and length %d\n",
+          blr_say("%s packet %d has header %d and length %d",
                   in, i, nhdr, L);
           goto done;
         }
         memset(sub + nhdr, 0, (sz) (L - nhdr));
         nf = opus_packet_parse(sub, L, &toc, frames, sizes, &poff);
         if (nf < 0 || poff != nhdr) {
-          fprintf(stderr, "balrogg: %s packet %d header mismatch "
-                          "(parse %d, size %d, expected %d)\n",
+          blr_say("%s packet %d header mismatch "
+                  "(parse %d, size %d, expected %d)",
                   in, i, nf, poff, nhdr);
           goto done;
         }
@@ -392,7 +391,7 @@ int opus_unpack(const char * in, const char * out) {
         err = opus_decode(dec[k], sub, L);
         oe_end();  orec_mode = OREC_OFF;
         if (err < 0) {
-          fprintf(stderr, "balrogg: %s cannot rebuild packet %d (%d)\n", in, i, err);
+          blr_say("%s cannot rebuild packet %d (%d)", in, i, err);
           goto done;
         }
         at += last ? L : ms_join(sub, L, packet + at));
@@ -406,7 +405,7 @@ int opus_unpack(const char * in, const char * out) {
     links++;
   }
   if (!links) {
-    fprintf(stderr, "balrogg: %s holds no Opus stream\n", in);
+    blr_say("%s holds no Opus stream", in);
     goto done;
   }
   if (ext)

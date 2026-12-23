@@ -252,20 +252,20 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
     const u8 * h = page;
     bf_read(input, at, page, OGG_HDRMIN);
     if (memcmp(h, "OggS", 4)) {
-      fprintf(stderr, "balrogg: not an Ogg file\n");  goto bad;
+      blr_say("not an Ogg file");  goto bad;
     }
     if (h[4]) {
-      fprintf(stderr, "balrogg: unsupported Ogg version %u\n", h[4]);  goto bad;
+      blr_say("unsupported Ogg version %u", h[4]);  goto bad;
     }
     got = ogg_read(input, at, &p, page);
-    if (!got) { fprintf(stderr, "balrogg: truncated Ogg page\n");  goto bad; }
+    if (!got) { blr_say("truncated Ogg page");  goto bad; }
     if (s->npg && (p.serial != s->serial ||
                    (p.type & 2 && !(p.type & 1) && p.np && p.plen[0] >= 8 &&
                     !memcmp(page + OGG_HDRMIN + p.nseg, "OpusHead", 8)))) {
       next = 1;  break;
     }
     if (s->npg == INT_MAX) {
-      fprintf(stderr, "balrogg: too many Ogg pages\n");  goto bad;
+      blr_say("too many Ogg pages");  goto bad;
     }
     s->pg = xgrow(s->pg, &s->pgcap, (sz) s->npg + 1, sizeof *s->pg, 1024);
     s->pg[s->npg].htype = p.type;
@@ -278,7 +278,7 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
       int sl = p.lace[i];
       int limit = s->npk == 1 ? (int) CMT_MAXLEN : OPUS_MAXPKT;
       if (sl > limit - acclen) {
-        fprintf(stderr, "balrogg: Opus %s exceeds %d bytes\n",
+        blr_say("Opus %s exceeds %d bytes",
                 s->npk == 1 ? "comments" : "packet", limit);  goto bad;
       }
       if (!acclen) {
@@ -287,7 +287,7 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
       acclen += sl;  boff += sl;
       if (sl < 255) {
         if (s->npk == INT_MAX) {
-          fprintf(stderr, "balrogg: too many Opus packets\n");  goto bad;
+          blr_say("too many Opus packets");  goto bad;
         }
         s->pk = xgrow(s->pk, &s->pkcap, (sz) s->npk + 1, sizeof *s->pk, 4096);
         s->pk[s->npk].off = pstart;
@@ -303,24 +303,24 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
     first.len = (int) MIN((sz) first.len, sizeof head);
     packet_read(input, &first, head); }
   if (at != len && !next) {
-    fprintf(stderr, "balrogg: data follows the last Ogg page\n");  return 1;
+    blr_say("data follows the last Ogg page");  return 1;
   }
   if (acclen) {
-    fprintf(stderr, "balrogg: incomplete final Opus packet\n");  return 1;
+    blr_say("incomplete final Opus packet");  return 1;
   }
   if (s->npk < 2 || s->pk[0].len < 8 || memcmp(head, "OpusHead", 8)) {
-    fprintf(stderr, "balrogg: not an Ogg Opus stream\n");  return 1;
+    blr_say("not an Ogg Opus stream");  return 1;
   }
   if (s->pk[0].len < 19) {
-    fprintf(stderr, "balrogg: truncated OpusHead\n");  return 1;
+    blr_say("truncated OpusHead");  return 1;
   }
   if (head_streams(head, (int) MIN((sz) s->pk[0].len, sizeof head), s)) {
     if (head[18] && head[18] != 1 && head[18] != 255)
-      fprintf(stderr, "balrogg: unsupported channel mapping family %d\n",
+      blr_say("unsupported channel mapping family %d",
               head[18]);
     else
-      fprintf(stderr, "balrogg: unsupported channel layout (%d channels, "
-                      "family %d)\n", head[9], head[18]);
+      blr_say("unsupported channel layout (%d channels, "
+              "family %d)", head[9], head[18]);
     return 1;
   }
   s->pk = xrealloc(s->pk, (sz) s->npk * sizeof *s->pk);
