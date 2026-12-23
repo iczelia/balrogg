@@ -24,9 +24,11 @@
 #endif
 
 int blr_progress_enabled;
-static const char * progress_path, * progress_phase;
-static sz progress_total;
-static int progress_last = -1, progress_live;
+/*  Per thread: progress is the command line's, but the library may code on
+    several threads at once.  */
+static BLR_TLS const char * progress_path, * progress_phase;
+static BLR_TLS sz progress_total;
+static BLR_TLS int progress_last = -1, progress_live;
 
 static void progress_draw(int percent) {
   char bar[21];
