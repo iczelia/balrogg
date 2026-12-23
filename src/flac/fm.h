@@ -16,6 +16,7 @@
 #define BLR_FM_H
 
 #include "flac/fl.h"
+#include "sys/prof.h"
 
 /*  One coder, two directions: d set decodes, else e encodes.  */
 typedef struct { rc_enc * e;  rc_dec * d; } fl_rc;
@@ -29,14 +30,22 @@ static INLINE int fl_bit(fl_rc * c, u32 * s, int bit) {
 }
 
 static INLINE int fl_bitp(fl_rc * c, u32 p0, int bit) {
-  if (c->d) return rc_dec_bit_raw(c->d, p0);
-  rc_enc_bit_raw(c->e, p0, bit);
+  if (c->d) bit = rc_dec_bit_raw(c->d, p0);
+  else rc_enc_bit_raw(c->e, p0, bit);
+  PROF(prof_hook(NULL, p0, bit));
   return bit;
 }
 
+#ifdef BLR_PROFILE
+#define FL_SITE(s) (prof_site = (s))
+#else
+#define FL_SITE(s) ((void) 0)
+#endif
+
 static INLINE uint64_t fl_raw(fl_rc * c, uint64_t v, int n) {
-  if (c->d) return rc_dec_bits(c->d, n);
-  rc_enc_bits(c->e, v, n);
+  if (c->d) v = rc_dec_bits(c->d, n);
+  else rc_enc_bits(c->e, v, n);
+  PROF(prof_sym(prof_site, 0, 1, 1u << MIN(n, 31)));
   return v;
 }
 

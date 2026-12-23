@@ -40,7 +40,10 @@ static const char * NAME[P_N] = {
   "residue mantissa", "partition class", "floor zero flag", "floor length",
   "floor magnitude", "floor used flag", "other (setup/modes/framing)",
   "PVQ codeword", "band angle", "fine energy", "coarse energy",
-  "opus icdf", "opus logp", "opus uint", "opus other"
+  "opus icdf", "opus logp", "opus uint", "opus other",
+  "flac frame header", "flac subframe", "flac coefficients", "flac rice",
+  "flac sample length", "flac sample mantissa", "flac sample sign",
+  "flac metadata and raw"
 };
 
 static const char * FILEN[S_N] = {

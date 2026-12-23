@@ -33,7 +33,7 @@
 typedef int64_t i64;
 
 #define NM 32
-#define NX 3
+#define NX 32
 #define NA (NM + NX)
 #define HN 64
 #define NNWIN 1024
@@ -70,7 +70,8 @@ typedef struct {
   gls g;
   nlf f[3];
   i32 hx[2 * HN];
-  int pos, ef, es, eu, b1, s1, fe;
+  int pos, ef, es, eu, b1, s1, s2, fe;
+  i32 bias[3][3][2][2];
 } chs;
 
 typedef struct {
@@ -92,12 +93,12 @@ struct fl_mdl {
 
 static const fl_cfg CFGS[] = {
   /* on om kk fs   nn            ns          gn gk sse two */
-  {  0, 0, 0, 0, {  16,   0, 0 }, { 11,  0, 0 }, 0, 0, 0, 0 },
-  {  8, 2, 6, 9, {  16,   0, 0 }, { 11,  0, 0 }, 5, 4, 0, 0 },
-  { 16, 3, 6, 10, { 256,  16, 0 }, { 13, 11, 0 }, 5, 4, 0, 0 },
-  { 16, 3, 5, 10, { 256,  16, 0 }, { 13, 11, 0 }, 5, 4, 1, 0 },
-  { 32, 3, 5, 10, { 512, 256, 16 }, { 14, 13, 11 }, 5, 3, 1, 0 },
-  { 32, 3, 4, 11, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 3, 1, 0 },
+  {  8,  2, 6, 9, {   16,   0,  0 }, { 11,  0,  0 }, 5, 4, 0, 0 },
+  {  8,  8, 6, 9, {  256,  16,  0 }, { 13, 11,  0 }, 5, 4, 0, 0 },
+  { 16,  8, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
+  { 16, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
+  { 32, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
+  { 32, 32, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
 };
 
 const fl_cfg * fl_cfg_of(int cfg) {
@@ -383,16 +384,15 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
   ols * o = &s->o;
   rcm * r = &m->r;
   const i32 * h = s->hx + s->pos;
-  i32 g[NX] = { 0, 0, 0 }, gu[GN];
+  const i32 * g = NULL;
+  i32 gu[GN];
   i64 po;
   int j, base, P16, P, f, fl, e = 0, a = 0, b = 0, pn[3], u, sg = 0,
       sc = m->sc, q1 = qlog(s->ef), q2 = qlog(s->es), q3 = qlog(s->eu),
-      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v;
+      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v, pb, * bq;
   if (o->m) {
     int rf = ch ? ch - 1 : 1;
-    const i32 * rh = m->ch[rf].hx + m->ch[rf].pos;
-    if (ch) { g[0] = m->cur[rf];  g[1] = rh[0];  g[2] = rh[1]; }
-    else { g[0] = rh[0];  g[1] = rh[1];  g[2] = rh[2]; }
+    g = m->ch[rf].hx + m->ch[rf].pos;
   }
   po = o->n ? ols_pred(o, h, g) : (i64) h[0] * 65536;
   po = cl64(po, (i64) 1 << 40);
@@ -405,8 +405,15 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
     gu[2] = h[0] * 16 >> sc;  gu[3] = h[1] * 16 >> sc;
     gu[4] = (hint.on ? (int) CLAMP(hint.v * 16, -(1 << 29), 1 << 29) : P16)
             >> sc;
-    P16 = (int) cl64(gls_pred(&s->g, gu) << sc, (i64) 1 << 29);
+    P16 = (int) cl64(gls_pred(&s->g, gu) * ((i64) 1 << sc), (i64) 1 << 29);
   }
+  { int bc = 0, *bp = NULL;
+    if (m->c.two) {
+      bc = P16 > h[0] * 16;
+      bp = s->bias[s->s1][s->s2][bc];
+      P16 += (bp[0] + bp[1]) >> 5;
+    }
+    pb = P16;  bq = bp; }
   if (hint.on == 2) v = (int) hint.v >> t;
   else {
     int pv16 = P16 >> t, dq, cx;
@@ -427,6 +434,7 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
       a = ABS(e);
       b = (int) blr_ilog((u32) a);
     }
+    FL_SITE(P_LLEN);
     { u32 node = 1, * cs[5];
       int nc = 5, l = 0, hb = NB;
       while (hb - l > 1) {
@@ -442,6 +450,7 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
         node = node * 2 + (u32) bit;
       }
       b = l; }
+    FL_SITE(P_LMANT);
     if (b > 1) {
       int nb = b - 1, vv = 2, bit;
       bit = cbit(rc, &r->mt[b][q1][0], a >> (nb - 1) & 1);
@@ -456,6 +465,7 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
       }
       a = vv;
     } else a = b;
+    FL_SITE(P_LSIGN);
     if (a) sg = cbit(rc, &r->sg[MIN(b, 7)][MIN(ABS(f) >> 3, 15)][s->s1],
                      e < 0);
     e = sg ? -a : a;
@@ -466,9 +476,15 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
     s->ef += (a * 32 - s->ef) >> 2;
     s->es += (a * 32 - s->es) >> 4;
     s->eu += (a * 32 - s->eu) >> 7;
-    s->b1 = b;  s->s1 = e ? 1 + (e < 0) : 0;
+    s->b1 = b;
   }
   x = (i32) ((u32) v << t);
+  { i32 d = x * 16 - pb;
+    if (bq) {
+      i32 dd = CLAMP(d, -(1 << 20), 1 << 20) * 16;
+      bq[0] += (dd - bq[0]) >> 4;  bq[1] += (dd - bq[1]) >> 7;
+    }
+    s->s2 = s->s1;  s->s1 = d > 8 ? 1 : d < -8 ? 2 : 0; }
   if (hint.on) {
     i64 d = x - hint.v;
     d = ABS(d);

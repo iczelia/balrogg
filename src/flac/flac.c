@@ -29,9 +29,27 @@
 #define FL_WIN  ((sz) 1 << 22)
 
 enum { FE_STORE, FE_CODE };
-enum { EL_FRAME, EL_RAW, EL_META, EL_END };
+enum { EL_FRAME, EL_RAW, EL_META, EL_END, EL_MAP = EL_END };
 enum { NM_LEN, NM_PRE, NM_META, NM_RAW, NM_STR, NM_PIC, NM_SEEK, NM_SEEK2,
-       NM_N };
+       NM_PAGES, NM_N };
+
+/*  An Ogg page of the input: where it is and the fields of its header.  */
+typedef struct {
+  sz off;
+  uint64_t gran;
+  u32 seq, crc;
+  u8 type, nseg, crcok;
+} fpage;
+
+/*  The segments of packets coded but not yet put in pages, each with the
+    samples of the packet it ends (or none), and on decoding their bytes.  */
+typedef struct {
+  u8 * lace;
+  uint64_t * smp;
+  sz lh, ln, lcap, scap;
+  u8 * b;
+  sz bh, bn, bcap;
+} fqueue;
 
 typedef struct {
   fl_rc rc;
@@ -52,7 +70,10 @@ typedef struct {
   const char * path;
   u8 * t;
   sz tcap;
-  uint64_t gd;
+  uint64_t gd, cum;
+  u32 pseq;
+  int ogg, cont;
+  fqueue q;
 } fx;
 
 static const mdl_cfg NCFG = { 5, 0, 0, 8, 1, 0 };
@@ -70,7 +91,16 @@ static const u8 * see(fx * x, sz at, sz n) {
 }
 
 static void put(fx * x, const u8 * b, sz n) {
-  if (n) bf_write(x->out, x->out->len, b, n);
+  fqueue * q = &x->q;
+  if (!n) return;
+  if (!x->ogg) { bf_write(x->out, x->out->len, b, n);  return; }
+  if (q->bh && q->bh >= q->bn / 2) {
+    memmove(q->b, q->b + q->bh, q->bn - q->bh);
+    q->bn -= q->bh;  q->bh = 0;
+  }
+  FATAL_UNLESS(q->bn - q->bh + n <= x->out->cap, "corrupt Ogg FLAC packet");
+  q->b = xgrow(q->b, &q->bcap, q->bn + n, 1, 65536);
+  memcpy(q->b + q->bn, b, n);  q->bn += n;
 }
 
 static u8 * scratch(fx * x, sz n) {
@@ -256,6 +286,7 @@ static void meta_block(fx * x, u8 * h, const u8 * body, int ogg) {
   int dec = x->rc.d != NULL, type;
   u32 n = dec ? 0 : (u32) h[1] << 16 | (u32) h[2] << 8 | h[3];
   u8 * b;
+  FL_SITE(P_LMETA);
   type = (int) fl_sym(&x->rc, x->mt[ogg], 7, h[0] & 127u);
   h[0] = (u8) (type | xbit(x, &x->last[ogg], h[0] >> 7) << 7);
   if (!xbit(x, &x->ssame, type == 0 && n == 34)) n = xnum(x, NM_META, n);
@@ -299,6 +330,7 @@ static sz frame_at(fx * x, const u8 * b, sz n, sz * len) {
   sz m;
   *len = 0;
   if (x->bps < 4) return 0;
+  need_side(x);
   m = fl_parse(&x->k, b, n, x->bps);
   if (!m) return 0;
   *len = m;
@@ -307,20 +339,24 @@ static sz frame_at(fx * x, const u8 * b, sz n, sz * len) {
   return m;
 }
 
-static void code_frame(fx * x) {
+static sz code_frame(fx * x) {
+  sz m = 0;
   need_side(x);
   fl_side_frame(x->S, &x->rc, &x->k);
   if (x->rc.d) {
-    sz m = fl_write(&x->k);
+    m = fl_write(&x->k);
     put(x, x->k.out, m);
   }
+  return m;
 }
 
 /*  n bytes kept as they are: from the input at at, or from b when set.  */
-static void code_raw(fx * x, sz at, const u8 * b, sz n) {
+static sz code_raw(fx * x, sz at, const u8 * b, sz n) {
   u8 * t;
   int prev = 0;
-  n = (sz) xnum64(x, NM_RAW, n);
+  sz r;
+  FL_SITE(P_LMETA);
+  r = n = (sz) xnum64(x, NM_RAW, n);
   FATAL_UNLESS(!x->rc.d || n <= x->out->cap - x->out->len,
                "corrupt FLAC raw length");
   t = scratch(x, MIN(n, (sz) 1 << 20));
@@ -332,6 +368,7 @@ static void code_raw(fx * x, sz at, const u8 * b, sz n) {
     if (b) b += take;
     at += take;  n -= take;
   }
+  return r;
 }
 
 static int el_code(fx * x, int prev, int el) {
@@ -462,6 +499,228 @@ static void native_dec(fx * x) {
   blr_progress_end();
 }
 
+/*  ----  Ogg streams  ----  */
+
+/*  A page is the next nseg segments of the packets coded so far: the coder
+    codes nseg, then packets until that many segments wait, then the rest
+    of the header against what those segments tell.  */
+
+static void q_push(fx * x, sz len, int open, uint64_t smp) {
+  fqueue * q = &x->q;
+  sz n = open ? len / 255 : len / 255 + 1, i;
+  if (q->lh && q->lh >= q->ln / 2) {
+    memmove(q->lace, q->lace + q->lh, q->ln - q->lh);
+    memmove(q->smp, q->smp + q->lh, (q->ln - q->lh) * sizeof *q->smp);
+    q->ln -= q->lh;  q->lh = 0;
+  }
+  FATAL_UNLESS(!x->rc.d || q->ln - q->lh + n <= x->out->cap + 255,
+               "corrupt Ogg FLAC lacing");
+  q->lace = xgrow(q->lace, &q->lcap, q->ln + n, 1, 4096);
+  q->smp = xgrow(q->smp, &q->scap, q->ln + n, sizeof *q->smp, 4096);
+  Fi(n, q->lace[q->ln + i] = 255;  q->smp[q->ln + i] = 0);
+  if (!open) { q->lace[q->ln + n - 1] = (u8) (len % 255);  q->smp[q->ln + n - 1] = smp; }
+  q->ln += n;
+}
+
+/*  The packet b (encoder) of len bytes; open when it runs past the end.  */
+static void ogg_packet(fx * x, const u8 * b, sz len, int open, int * prev) {
+  int dec = x->rc.d != NULL, el = EL_RAW;
+  uint64_t smp = 0;
+  if (!dec) {
+    sz rl, n;
+    if (open) el = EL_RAW;
+    else if (len >= 17 && !memcmp(b, "\177FLAC", 5) && !memcmp(b + 9, "fLaC", 4) &&
+             (n = (sz) b[14] << 16 | (sz) b[15] << 8 | b[16]) == len - 17)
+      el = EL_MAP;
+    else if (len >= 4 && (b[0] & 127) != 127 &&
+             ((sz) b[1] << 16 | (sz) b[2] << 8 | b[3]) == len - 4)
+      el = EL_META;
+    else if (len && frame_at(x, b, len, &rl) == len) el = EL_FRAME;
+  }
+  el = el_code(x, *prev, el);
+  *prev = el;
+  switch (el) {
+  case EL_MAP: {
+    u8 h[17];
+    if (!dec) memcpy(h, b, 17);
+    memcpy(h, "\177FLAC", 5);  memcpy(h + 9, "fLaC", 4);
+    xbytes(x, 0, h + 5, 4);
+    if (dec) put(x, h, 13);
+    meta_block(x, h + 13, dec ? NULL : b + 17, 1);
+    len = 17 + ((sz) h[14] << 16 | (sz) h[15] << 8 | h[16]);
+    break; }
+  case EL_META: {
+    u8 h[4];
+    if (!dec) memcpy(h, b, 4);
+    meta_block(x, h, dec ? NULL : b + 4, 1);
+    len = 4 + ((sz) h[1] << 16 | (sz) h[2] << 8 | h[3]);
+    break; }
+  case EL_FRAME:
+    FATAL_UNLESS(x->bps >= 4 && x->bps <= 32, "corrupt Ogg FLAC stream");
+    { sz m = code_frame(x);
+      if (dec) len = m; }
+    smp = x->k.f.bs;
+    break;
+  default:
+    open = xbit(x, &x->ptok, open);
+    len = code_raw(x, 0, b, len);
+    FATAL_UNLESS(!open || (len && len % 255 == 0), "corrupt Ogg FLAC packet");
+  }
+  q_push(x, len, open, smp);
+}
+
+/*  The header of a page with its nseg segments waiting in the queue.  */
+static void ogg_head(fx * x, fpage * p, int first) {
+  fqueue * q = &x->q;
+  int done = 0, i;
+  uint64_t pred;
+  Fi(p->nseg,
+    if (q->lace[q->lh + i] != 255) { done = 1;  x->cum += q->smp[q->lh + i]; });
+  pred = done ? x->cum + x->gd : ~(uint64_t) 0;
+  p->type = (u8) fl_sym(&x->rc, x->ptyp[x->cont + 2 * first], 8, p->type);
+  if (p->nseg) x->cont = q->lace[q->lh + p->nseg - 1] == 255;
+  if (!xbit(x, &x->gsame, p->gran == pred)) {
+    p->gran = fl_raw(&x->rc, p->gran, 64);
+    if (done) x->gd = p->gran - x->cum;
+  } else p->gran = pred;
+  if (!xbit(x, &x->seq, first ? p->seq == 0 : p->seq == x->pseq + 1))
+    p->seq = (u32) fl_raw(&x->rc, p->seq, 32);
+  else p->seq = first ? 0 : x->pseq + 1;
+  x->pseq = p->seq;
+  if (!xbit(x, &x->crc, p->crcok)) p->crc = (u32) fl_raw(&x->rc, p->crc, 32);
+  else p->crcok = 1;
+}
+
+/*  The pages from the start of f in one stream, with their segments.  */
+static fpage * ogg_scan(blr_file * f, sz * np, u8 ** lace, sz * nl, sz * end) {
+  fpage * pg = NULL;
+  u8 * page = xmalloc(OGG_HDRMIN + 255 + 255 * 255);
+  sz cap = 0, lcap = 0, at = 0;
+  u32 serial = 0;
+  *np = 0;  *lace = NULL;  *nl = 0;
+  for (;;) {
+    ogg_page p;
+    sz got = ogg_read(f, at, &p, page);
+    if (!got || (*np && (p.serial != serial || p.type & 2)) ||
+        (!*np && !(p.type & 2)) || p.type > 7)
+      break;
+    if (*np && pg[*np - 1].type & 4) break;
+    serial = p.serial;
+    pg = xgrow(pg, &cap, *np + 1, sizeof *pg, 256);
+    pg[*np].off = at;  pg[*np].type = p.type;
+    pg[*np].gran = (uint64_t) p.ghi << 32 | p.glo;
+    pg[*np].seq = p.seq;  pg[*np].crc = rd32le(page + 22);
+    pg[*np].crcok = (u8) ogg_crc_ok(page, got);  pg[*np].nseg = (u8) p.nseg;
+    *lace = xgrow(*lace, &lcap, *nl + (sz) p.nseg, 1, 4096);
+    memcpy(*lace + *nl, page + OGG_HDRMIN, (sz) p.nseg);
+    *nl += (sz) p.nseg;  (*np)++;  at += got;
+  }
+  xfree(page);
+  *end = at;
+  return pg;
+}
+
+/*  Reads len bytes of packet data from offset at of the pages' bodies.  */
+typedef struct { const fpage * pg;  sz np, i;  uint64_t base; } fbody;
+
+static void body_read(fx * x, fbody * c, const u8 * lace, sz * lat,
+                      uint64_t at, u8 * out, sz len) {
+  while (len) {
+    sz bl = 0, j, off, take;
+    for (;;) {
+      const fpage * p = c->pg + c->i;
+      bl = 0;
+      Fj((sz) p->nseg, bl += lace[*lat + j]);
+      if (at < c->base + bl) break;
+      c->base += bl;  *lat += p->nseg;  c->i++;
+      FATAL_UNLESS(c->i < c->np, "Ogg FLAC packet beyond the pages");
+    }
+    off = (sz) (at - c->base);
+    take = MIN(len, bl - off);
+    bf_read(x->in, c->pg[c->i].off + OGG_HDRMIN + c->pg[c->i].nseg + off, out, take);
+    out += take;  at += take;  len -= take;
+  }
+}
+
+static void ogg_enc(fx * x) {
+  sz np, nl, end, i, li = 0, blat = 0;
+  u8 * lace;
+  fpage * pg = ogg_scan(x->in, &np, &lace, &nl, &end);
+  fbody bc;
+  uint64_t data = 0;
+  u8 * pk = NULL;
+  sz pcap = 0;
+  int prev = EL_META;
+  u32 serial;
+  FATAL_UNLESS(np > 0, "%s: no Ogg page", x->path);
+  bc.pg = pg;  bc.np = np;  bc.i = 0;  bc.base = 0;
+  xnum64(x, NM_PAGES, np);
+  { u8 b[4];
+    bf_read(x->in, 14, b, 4);
+    serial = (u32) fl_raw(&x->rc, rd32le(b), 32); }
+  (void) serial;
+  blr_progress_begin(x->path, "encoding", x->in->len);
+  for (i = 0; i < np; i++) {
+    fpage * p = pg + i;
+    p->nseg = (u8) fl_sym(&x->rc, x->pseg[i ? pg[i - 1].nseg : 0], 8, p->nseg);
+    while (x->q.ln - x->q.lh < p->nseg) {
+      sz len = 0, j = li;
+      int open;
+      while (j < nl && lace[j] == 255) len += 255, j++;
+      open = j == nl;
+      if (!open) len += lace[j++];
+      FATAL_UNLESS(j > li, "Ogg FLAC lacing ran out");
+      pk = xgrow(pk, &pcap, len + 1, 1, 65536);
+      body_read(x, &bc, lace, &blat, data, pk, len);
+      ogg_packet(x, pk, len, open, &prev);
+      data += len;  li = j;
+    }
+    ogg_head(x, p, i == 0);
+    x->q.lh += p->nseg;
+    blr_progress_update(p->off);
+  }
+  code_raw(x, end, NULL, x->in->len - end);
+  blr_progress_end();
+  xfree(pk);  xfree(pg);  xfree(lace);
+}
+
+static void ogg_dec(fx * x) {
+  uint64_t np = xnum64(x, NM_PAGES, 0), i;
+  u8 * page = xmalloc(OGG_HDRMIN + 255 + 255 * 255);
+  u32 serial = (u32) fl_raw(&x->rc, 0, 32);
+  fqueue * q = &x->q;
+  int prev = EL_META;
+  u8 pn = 0;
+  FATAL_UNLESS(np && np <= x->out->cap / OGG_HDRMIN, "corrupt Ogg FLAC page count");
+  blr_progress_begin(x->path, "decoding", x->out->cap);
+  for (i = 0; i < np; i++) {
+    fpage p;
+    sz bl = 0, j, n;
+    memset(&p, 0, sizeof p);
+    p.nseg = pn = (u8) fl_sym(&x->rc, x->pseg[pn], 8, 0);
+    while (q->ln - q->lh < p.nseg) ogg_packet(x, NULL, 0, 0, &prev);
+    ogg_head(x, &p, i == 0);
+    memcpy(page, "OggS", 4);  page[4] = 0;  page[5] = p.type;
+    wr32le(page + 6, (u32) p.gran);  wr32le(page + 10, (u32) (p.gran >> 32));
+    wr32le(page + 14, serial);  wr32le(page + 18, p.seq);
+    page[26] = p.nseg;
+    Fj((sz) p.nseg, page[OGG_HDRMIN + j] = q->lace[q->lh + j];  bl += q->lace[q->lh + j]);
+    q->lh += p.nseg;
+    FATAL_UNLESS(bl <= q->bn - q->bh, "corrupt Ogg FLAC page");
+    n = OGG_HDRMIN + p.nseg;
+    memcpy(page + n, q->b + q->bh, bl);  q->bh += bl;  n += bl;
+    if (p.crcok) ogg_crc_set(page, n);
+    else wr32le(page + 22, p.crc);
+    x->ogg = 0;  put(x, page, n);  x->ogg = 1;
+    blr_progress_update(x->out->len);
+  }
+  FATAL_UNLESS(q->ln == q->lh && q->bn == q->bh, "corrupt Ogg FLAC stream");
+  x->ogg = 0;
+  code_raw(x, 0, NULL, 0);
+  blr_progress_end();
+  xfree(page);
+}
+
 /*  ----  archives  ----  */
 
 static void put_head(u8 * h, int eng, int cfg, uint64_t n) {
@@ -514,6 +773,7 @@ static void fx_init(fx * x, int cfg) {
 static void fx_free(fx * x) {
   int i;
   Fi(NM_N, mdl_free(x->nm + i));
+  xfree(x->q.lace);  xfree(x->q.smp);  xfree(x->q.b);
   if (x->S) { fl_side_free(x->S);  fl_blk_free(&x->k); }
   xfree(x->wb);  xfree(x->t);
 }
@@ -535,7 +795,7 @@ int flac_pack(const char * in, const char * out, int cfg) {
     sz at = native_start(f);
     kind = at != SIZE_MAX && native_valid(f, at) ? FLAC_NATIVE : 0;
   }
-  if (kind != FLAC_NATIVE) {
+  if (!kind) {
     bf_close(f);
     blr_say("%s: not a valid FLAC stream", in);
     return BLR_EXIT_REFUSED;
@@ -549,7 +809,8 @@ int flac_pack(const char * in, const char * out, int cfg) {
   bf_write(x->out, 0, h, FLA_HDR);
   rc_enc_file(&x->e, x->out);
   x->rc.e = &x->e;  x->rc.d = NULL;
-  native_enc(x);
+  if (ogg) ogg_enc(x);
+  else native_enc(x);
   rc_enc_finish(&x->e);
   bf_close(x->out);  bf_close(f);
   fx_free(x);  xfree(x);
@@ -579,7 +840,9 @@ int flac_unpack(const char * in, const char * out) {
   bf_cap(x->out, (sz) n);
   rc_dec_file(&x->d, f, FLA_HDR, f->len - FLA_HDR);
   x->rc.d = &x->d;  x->rc.e = NULL;
-  native_dec(x);
+  x->ogg = (eng & FE_OGG) != 0;
+  if (x->ogg) ogg_dec(x);
+  else native_dec(x);
   FATAL_UNLESS(x->out->len == n && !rc_dec_spent(&x->d),
                "%s: corrupt FLAC archive", in);
   rc_dec_free(&x->d);

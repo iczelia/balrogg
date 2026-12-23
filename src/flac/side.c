@@ -42,7 +42,22 @@ fl_side * fl_side_new(int cfg, int nch, int si_bps) {
   fl_side * S = xcalloc(1, sizeof *S);
   int nsh = 0;
   if (si_bps > 16) nsh = (si_bps - 16) / 2;
-  S->m = fl_mdl_new(fl_cfg_of(cfg), CLAMP(nch, 1, FL_MAXCH), nsh);
+  { fl_cfg c = *fl_cfg_of(cfg);
+#ifdef FL_TUNE
+    const char * e = getenv("BLR_FLCFG");
+    if (e) {
+      int v[14], i;
+      if (sscanf(e, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", v, v + 1, v + 2,
+                 v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10,
+                 v + 11, v + 12, v + 13) == 14) {
+        c.two = (u8) v[13];
+        c.on = (u8) v[0];  c.om = (u8) v[1];  c.kk = (u8) v[2];  c.fs = (u8) v[3];
+        Fi(3, c.nn[i] = (u16) v[4 + i];  c.ns[i] = (u8) v[7 + i]);
+        c.gn = (u8) v[10];  c.gk = (u8) v[11];  c.sse = (u8) v[12];
+      }
+    }
+#endif
+    S->m = fl_mdl_new(&c, CLAMP(nch, 1, FL_MAXCH), nsh); }
   S->si_bps = si_bps;
   return S;
 }
@@ -273,6 +288,7 @@ static void code_sub(fl_side * S, fl_rc * rc, fl_frame * f, int c) {
   s->shift = (int) fl_sym(rc, S->shf[S->have && pt == FT_LPC ? ps->shift : 16],
                           5, (u32) s->shift);
   if (rc->d) FATAL_UNLESS(s->shift <= 15, "corrupt FLAC shift");
+  FL_SITE(P_LCOEF);
   Fj(s->order,
     i64 pr = 0;
     i32 lo = -(i32) (1u << (s->prec - 1)), hi = (i32) (1u << (s->prec - 1)) - 1;
@@ -323,8 +339,11 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
   fl_frame * f = &k->f;
   int c, t[FL_MAXCH], dec = rc->d != NULL;
   u32 n;
+  FL_SITE(P_LHEAD);
   code_head(S, rc, f);
+  FL_SITE(P_LSUB);
   for (c = 0; c < f->nch; c++) code_sub(S, rc, f, c);
+  FL_SITE(P_LSUB);
   for (c = 0; c < f->nch; c++) {
     int fl = MIN(tz_floor(f, c), 25), cc = MIN(c, FL_MAXCH - 1),
         pt = MIN(S->pt[cc], 25);
@@ -360,8 +379,10 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
     if (dec)
       FATAL_UNLESS(fl_residual(s, k->sig[c], f->bs, k->res[c]),
                    "corrupt FLAC residual");
+    FL_SITE(P_LRICE);
     code_rice(S, rc, k, c);
   }
+  FL_SITE(P_LHEAD);
   if (!fl_bit(rc, &S->crc8[0], !f->bad8)) {
     f->bad8 = 1;  f->crc8 = (u8) fl_raw(rc, f->crc8, 8);
   } else f->bad8 = 0;
