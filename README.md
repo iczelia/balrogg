@@ -38,6 +38,19 @@ refuses to write over its own input under any name or link, and a batch in
 which two files would write one output, or one file's output would replace
 another's input, writes nothing.
 
+Every Vorbis or Opus stream in an Ogg file goes through the codec's models.
+Other bytes are kept as they are, so the file is still reproduced exactly:
+an ID3v2 tag or other bytes before the first page, bytes between pages, pages
+with bad checksums, and the pages of other streams in a multiplexed file, such
+as Theora video, Skeleton, FLAC or Speex. A file cut off inside a page or a
+packet, as an interrupted download is, compresses like a whole one; a file
+cut inside its codec headers is refused. The first Ogg page is looked for in
+the first 64 KiB of the file, or in the 64 KiB after an ID3v2 tag.
+
+When an archive would be larger than its input, balrogg stores the input as it
+is, behind a 22-byte header. Inputs balrogg does not recognize are refused, not
+stored.
+
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines labeled with
 the input filename.

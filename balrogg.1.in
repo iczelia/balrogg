@@ -54,7 +54,11 @@ Compress
 .I input
 to
 .IR output .
-Files that cannot be reproduced exactly are refused.
+Files that cannot be reproduced exactly are refused. When the archive would be
+larger than
+.IR input ,
+the input is stored as it is, behind a 22-byte header. Inputs that are not
+recognized are refused, not stored.
 .TP
 .B d
 Expand the archive
@@ -164,6 +168,14 @@ archives also decode to a pipe. MOD, IT, S3M and XM modules larger than
 .IR /dev/null ,
 is checked as it is written: on a checksum mismatch the bytes already written
 cannot be taken back, and only the exit status reports it.
+.PP
+Each Vorbis or Opus logical stream of an Ogg file goes through the models.
+Bytes before the first page, such as an ID3v2 tag, bytes between pages, pages
+with bad checksums, and the pages of other logical streams, such as Theora,
+Skeleton, FLAC or Speex, are kept as bytes. The first page is looked for in
+the first 64 KiB of the file, or in the 64 KiB after an ID3v2 tag. A file cut
+off inside a page or a packet is accepted; a file cut inside its codec headers
+is refused.
 .PP
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.

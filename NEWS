@@ -1,6 +1,18 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
+unreleased
+- Find the Ogg stream after an ID3v2 tag or other leading bytes, instead of
+  taking the file for MP3 or refusing it.
+- Accept Ogg Vorbis and Opus files cut off inside a page or a packet, such as
+  interrupted downloads.
+- Demultiplex Ogg: every Vorbis or Opus stream goes through the models, also
+  when streams interleave, and other streams (Theora, Skeleton, FLAC, Speex)
+  are kept as bytes.
+- Store a file as it is when its archive would be larger.
+- Archives of ordinary files are unchanged; archives that use these features
+  cannot be read by v1.7.
+
 v1.7 (24-11-2026)
 - MOD, IT, S3M and XM module recompression.
 - Refuse Vorbis setups with a residue cascade bitflag set over zero high bits.
