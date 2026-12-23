@@ -119,7 +119,7 @@ opus_int silk_NLSF_nearest(
     opus_int64 d, bd = -1;
     for( j = 0; j < psNLSF_CB->nVectors; j++ ) {
         d = 0;
-        for( i = 0; i < o; i++ ) {
+        for( i = 0; i < o && ( bd < 0 || d < bd ); i++ ) {
             opus_int32 e = NLSF_Q15[ i ] - silk_LSHIFT( (opus_int32)psNLSF_CB->CB1_NLSF_Q8[ j * o + i ], 7 );
             d += ( (opus_int64)e * e * psNLSF_CB->CB1_Wght_Q9[ j * o + i ] ) >> 9;
         }
