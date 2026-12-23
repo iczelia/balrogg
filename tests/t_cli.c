@@ -15,6 +15,7 @@
 #include "t_harness.h"
 #include "fmt/ogg.h"
 #include "fmt/arc.h"
+#include "fmt/mkv.h"
 #include "sys/crc.h"
 #include "vorbis/vb.h"
 #include "mp3/mp3.h"
@@ -1786,6 +1787,98 @@ static void t_matroska(void) {
   xt_unlink(log);
 }
 
+static sz vint_len(u8 c) {
+  sz w = 1;
+  while (w <= 8 && !(c & (0x80 >> (w - 1)))) w++;
+  return w;
+}
+
+static sz find4(const u8 * b, sz n, sz from, const char * id) {
+  sz j;
+  for (j = from; j + 4 <= n; j++) if (!memcmp(b + j, id, 4)) return j;
+  return n;
+}
+
+/*  Count a Matroska archive's pieces, or 0.  */
+static int mkv_pieces(const char * path) {
+  sz n, at = 23;
+  u8 * b = slurp(path, &n);
+  int k = 0;
+  while (at + 8 <= n) {
+    uint64_t m = rd64le(b + at);
+    if (m > n - at - 8) { k = 0;  break; }
+    at += 8 + (sz) m;  k++;
+  }
+  if (at != n) k = 0;
+  xfree(b);
+  return k;
+}
+
+/*  A long Matroska file in a segment of unknown size: the clusters of a
+    small one three times over between two Void elements of 10 MiB, then
+    bytes that are no element.  It comes back byte for byte in pieces, cut
+    short too, and the same on every run.  */
+static void t_matroska_long(void) {
+  static const char TAIL[] = "these bytes are not Matroska";
+  const char * fx = xt_fixture(xt_data, "mkv_vorbis.mka");
+  const char * big = xt_tmp("mkvlong.mka"), * cut = xt_tmp("mkvcut.mka");
+  const char * arc = xt_tmp("mkvlong.blr"), * arc2 = xt_tmp("mkvlong2.blr");
+  const char * out = xt_tmp("mkvlong.out"), * log = xt_tmp("mkvlong.log");
+  static const u8 UNK[8] = { 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+  sz n, seg, body, c0, end, vn = (sz) 10 << 20, k = 0, j, r;
+  u8 * b = slurp(fx, &n), * f;
+  char args[8192];
+  xt_rng g;
+  xt_section_begin("cli matroska, long");
+  seg = find4(b, n, 0, "\x18\x53\x80\x67");
+  body = seg + 4 + vint_len(b[seg + 4]);
+  c0 = find4(b, n, body, "\x1F\x43\xB6\x75");
+  end = n;
+  if (c0 >= n) { CHECK(0, "the fixture has a cluster");  xfree(b);  return; }
+  f = xmalloc(n + 3 * (end - c0) + 2 * (vn + 9) + sizeof TAIL + 16);
+  memcpy(f, b, seg + 4);  k = seg + 4;
+  memcpy(f + k, UNK, 8);  k += 8;
+  memcpy(f + k, b + body, c0 - body);  k += c0 - body;
+  xt_seed(&g, 7);
+  for (r = 0; r < 3; r++) {
+    memcpy(f + k, b + c0, end - c0);  k += end - c0;
+    if (r == 2) break;
+    f[k++] = 0xEC;  f[k++] = 0x01;
+    for (j = 0; j < 7; j++) f[k++] = (u8) (vn >> (8 * (6 - j)));
+    for (j = 0; j < vn; j++) f[k++] = (u8) (j % 997 < 600 ? j : xt_next(&g, 256));
+  }
+  memcpy(f + k, TAIL, sizeof TAIL);  k += sizeof TAIL;
+  spew(big, f, k);
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
+  sprintf(args, "-1 e \"%s\" \"%s\"", big, arc);
+  CHECK(xt_run(args, log) == 0, "a long Matroska file encodes");
+  CHECK(mkv_pieces(arc) >= 2, "it is coded in pieces (%d)", mkv_pieces(arc));
+  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(big, out),
+        "it comes back byte for byte");
+  sprintf(args, "--verify -1 e \"%s\" \"%s\"", big, arc2);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
+        "--verify passes and the archive is the same");
+  {
+    sz cuts[3];
+    cuts[0] = k - (end - c0) / 2;   /* inside the last clusters */
+    cuts[1] = c0 + (end - c0) + vn / 2;  /* inside a Void */
+    cuts[2] = (sz) MKV_PIECE + 5;   /* at a piece's edge */
+    for (r = 0; r < 3; r++) {
+      spew(cut, f, cuts[r]);
+      xt_unlink(arc2);  xt_unlink(out);
+      sprintf(args, "-1 e \"%s\" \"%s\"", cut, arc2);
+      CHECK(xt_run(args, log) == 0, "a cut long file (%d) encodes", (int) r);
+      sprintf(args, "d \"%s\" \"%s\"", arc2, out);
+      CHECK(xt_run(args, log) == 0 && xt_same_file(cut, out),
+            "a cut long file (%d) comes back byte for byte", (int) r);
+    }
+  }
+  xfree(f);  xfree(b);
+  xt_unlink(big);  xt_unlink(cut);  xt_unlink(arc);  xt_unlink(arc2);
+  xt_unlink(out);  xt_unlink(log);
+}
+
 void xt_run_cli(void) {
   if (!xt_binary || !xt_data) {
     xt_section_begin("cli");
@@ -1815,4 +1908,5 @@ void xt_run_cli(void) {
   t_levels();
   t_verify();
   t_matroska();
+  t_matroska_long();
 }

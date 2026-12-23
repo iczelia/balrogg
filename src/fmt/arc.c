@@ -52,12 +52,16 @@ int arc_is_mkv(const u8 * h, sz n) {
   return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMKV;
 }
 
+int arc_is_mkv_piece(const u8 * h, sz n) {
+  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMKVP;
+}
+
 int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
   sz at;
   if (!arc_is(h, n)) return 0;
   if (arc_is_mp3(h, n)) at = ARC_MP3HDR;
   else if (arc_is_mod(h, n) || arc_is_it(h, n) || arc_is_s3m(h, n) ||
-           arc_is_xm(h, n) || arc_is_mkv(h, n))
+           arc_is_xm(h, n) || arc_is_mkv(h, n) || arc_is_mkv_piece(h, n))
     at = ARC_MODHDR;
   else at = ARC_HDRLEN + ARC_LENLEN;
   if (n < at + ARC_SUMLEN) return 0;

@@ -198,7 +198,8 @@ models. Vorbis floor type 0 and codebook lookup type 2 are unsupported.
 .PP
 In a Matroska or WebM file, the first Vorbis or Opus track without content
 encodings (compression or encryption) is recompressed; other tracks, such as
-video, are kept as they are. The whole file is read into memory.
+video, are kept as they are. The file is coded in pieces of 16 MiB, so the
+memory used does not grow with it.
 .SH EXAMPLES
 .nf
 balrogg e track.ogg track.blr

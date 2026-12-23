@@ -26,6 +26,18 @@ int blr_sniff(const char * path);
 int blr_is_opus_archive(const char * path);
 int blr_is_mkv_archive(const char * path);
 
+#include "fmt/mkv.h"
+/*  Code the file in as one piece of a Matroska file that starts start
+    bytes before it, to a piece's own archive (the frame format's).  */
+int blr_code_piece(const char * in, const char * out, int level,
+                   uint64_t start, const mkv_track * t, const mkv_pkt * pk,
+                   sz np);
+/*  The same from the library, for the frame format: in holds the piece.  */
+struct blr;
+int blr_encode_piece(struct blr * h, const void * in, size_t n, uint64_t start,
+                     const mkv_track * t, const mkv_pkt * pk, size_t np,
+                     void ** out, size_t * out_len);
+
 #define BLR_VERIFY 1
 #define BLR_OWNOUT 2   /* out is a temporary of the caller's: removed on failure */
 

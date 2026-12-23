@@ -56,6 +56,13 @@ whole `.mkv` with video also works, though only its audio shrinks. Inside,
 the track's packets go through the Ogg coders as an Ogg stream that is never
 written out, and decoding puts them back where they were in the file.
 
+The file is coded in pieces of 16 MiB, cut between packets as balrogg walks
+the file's elements, so memory does not grow with the file: a 2.2 GB `.mkv`
+of video and Vorbis encodes in 8 MB and decodes in 7 MB. Live recordings
+whose segment has no length, files cut short and bytes after the last
+element all work; the walk ends at the first bytes that are no Matroska
+element and keeps the rest as it is.
+
 Vorbis and Opus have no raw stream format of their own: their packets need
 framing to be told apart, and Ogg and Matroska are where that framing lives.
 That is why balrogg takes the Matroska file itself as the "raw" form. Tracks

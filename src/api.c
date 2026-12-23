@@ -70,6 +70,7 @@ typedef struct {
   blr_write_fn wr;  void * wctx;
   void ** out;  size_t * out_len;
   int wfail;
+  const mkv_track * t;  const mkv_pkt * pk;  size_t np;  uint64_t start;
 } job;
 
 static int body(void * p) {
@@ -92,7 +93,9 @@ static int body(void * p) {
     }
     in->data = b;  in->len = n;
   }
-  rc = blr_code(j->enc, IN_NAME, OUT_NAME, j->level, j->flags);
+  rc = j->t ? blr_code_piece(IN_NAME, OUT_NAME, j->level, j->start, j->t,
+                             j->pk, j->np)
+            : blr_code(j->enc, IN_NAME, OUT_NAME, j->level, j->flags);
   if (rc) return rc;
   if (j->wr) {
     sz at = 0;
@@ -168,6 +171,18 @@ int blr_encode(blr * h, const void * in, size_t in_len, void ** out,
 int blr_decode(blr * h, const void * in, size_t in_len, void ** out,
                size_t * out_len) {
   return mem(h, 0, in, in_len, out, out_len);
+}
+
+int blr_encode_piece(blr * h, const void * in, size_t n, uint64_t start,
+                     const mkv_track * t, const mkv_pkt * pk, size_t np,
+                     void ** out, size_t * out_len) {
+  job j;
+  if (!out || !out_len || (!in && n) || !t) return BLR_E_USAGE;
+  *out = NULL;  *out_len = 0;
+  memset(&j, 0, sizeof j);
+  j.enc = 1;  j.out = out;  j.out_len = out_len;
+  j.t = t;  j.pk = pk;  j.np = np;  j.start = start;
+  return run(h, &j, in ? in : "", n);
 }
 
 int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx, blr_write_fn wr,

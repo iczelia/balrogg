@@ -303,6 +303,13 @@ blr_file * bf_open(const char * path, int write) {
   return f;
 }
 
+/*  Read f a window at a time from now on, not mapped whole.  */
+void bf_sequential(blr_file * f) {
+  if (f->handle && f->map.p && f->memory == f->map.p) {
+    bm_free(&f->map);  f->memory = NULL;  f->live = 0;
+  }
+}
+
 blr_file * bf_memory(const u8 * data, sz len) {
   blr_file * f = new_file(NULL, 0, len);
   f->memory = data;  return f;
@@ -661,6 +668,7 @@ int bf_crc_path(const char * path, u32 * crc) {
   if (v) { *crc = crc32c(0, v->data, v->len);  return 1; }
   if (!regular(path)) return 0;
   f = bf_open(path, 0);
+  bf_sequential(f);
   *crc = 0;
   if (f->memory) *crc = crc32c(0, f->memory, f->len);
   else for (at = 0; at < f->len; at += f->used) {

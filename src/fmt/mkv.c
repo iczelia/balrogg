@@ -16,6 +16,7 @@
 #include "fmt/mkv.h"
 #include "fmt/ogg.h"
 #include "coder/rc.h"
+#include "sys/crc.h"
 
 /* ------------------------------------------------------------------ EBML */
 
@@ -32,8 +33,8 @@
 #define ID_SIMPLE    0xA3u
 #define ID_GROUP     0xA0u
 #define ID_BLOCK     0xA1u
-
-#define MKV_MAXPKT ((sz) 1 << 26)
+#define ID_VOID      0xECu
+#define ID_CRC32     0xBFu
 
 /*  The width of the variable-length integer led by c, or 0.  */
 static int vw(u8 c) {
@@ -96,42 +97,142 @@ int mkv_sniff(const u8 * b, sz n) {
   return 0;
 }
 
-/* --------------------------------------------------------------- parsing */
+static int top_level(u32 id) {
+  return id == ID_CLUSTER || id == 0x1C53BB6Bu || id == 0x1254C367u ||
+         id == 0x1043A770u || id == 0x1941A469u || id == 0x114D9B74u ||
+         id == 0x1549A966u || id == ID_TRACKS || id == ID_EBML ||
+         id == ID_SEGMENT;
+}
 
-typedef struct { sz off, len; } pkt;
 
-typedef struct {
-  const u8 * b;  sz n;
-  uint64_t track;  int codec;
-  sz cp, cpn;  int found;
-  pkt * p;  sz np, cap;
-  const char * why;
-} parse;
+/* -------------------------------------------------------------- the walk */
 
-static int add(parse * s, sz off, sz len) {
-  if (s->np && off < s->p[s->np - 1].off + s->p[s->np - 1].len) {
-    s->why = "the track's frames overlap";  return 0;
-  }
-  if (len > MKV_MAXPKT || s->np >= ((sz) 1 << 28)) {
-    s->why = "a frame is too large";  return 0;
-  }
-  s->p = xgrow(s->p, &s->cap, s->np + 1, sizeof *s->p, 1024);
-  s->p[s->np].off = off;  s->p[s->np++].len = len;
+enum { W_EBML, W_SEG, W_TOP, W_CLU, W_GRP, W_DONE };
+
+void mkv_walk_init(mkv_walk * w, uint64_t start) {
+  memset(w, 0, sizeof *w);
+  w->start = w->pos = start;  w->phase = W_EBML;
+}
+
+static void * w_re(mkv_walk * w, void * p, sz n) {
+  void * q;
+  if (!w->re) return xrealloc(p, n);
+  if (!(q = w->re(p, n))) w->oom = 1;
+  return q;
+}
+
+void mkv_walk_free(mkv_walk * w) {
+  if (w->fr) { w->fr(w->pk);  w->fr(w->t.hdr); }
+  else { xfree(w->pk);  xfree(w->t.hdr); }
+  w->pk = NULL;  w->t.hdr = NULL;  w->npk = w->cpk = 0;
+}
+
+void mkv_walk_drop(mkv_walk * w, sz k) {
+  if (k > w->npk) k = w->npk;
+  if (k < w->npk) memmove(w->pk, w->pk + k, (w->npk - k) * sizeof *w->pk);
+  w->npk -= k;
+}
+
+/*  An element's header at b[at] of n bytes: 1 with its ID, size and
+    length, 0 when the bytes are not one, -1 when they run out first.  */
+static int head(const u8 * b, sz n, sz at, u32 * id, uint64_t * size,
+                int * unk, sz * hl) {
+  int wi, ws;
+  if (at >= n) return -1;
+  if (!(wi = vw(b[at])) || wi > 4) return 0;
+  if (n - at <= (sz) wi) return -1;
+  if (!(ws = vw(b[at + (sz) wi]))) return 0;
+  if (n - at < (sz) (wi + ws)) return -1;
+  rd_id(b, n, at, id);
+  rd_num(b, n, at + (sz) wi, size, unk);
+  *hl = (sz) (wi + ws);
   return 1;
 }
 
-static int tracks(parse * s, sz at, sz end) {
-  const u8 * b = s->b;
+static int cluster_child(u32 id) {
+  return id == 0xE7u || id == 0x5854u || id == 0xA7u || id == 0xABu ||
+         id == ID_SIMPLE || id == ID_GROUP || id == 0xAFu || id == ID_VOID ||
+         id == ID_CRC32;
+}
+
+static int w_need(mkv_walk * w, uint64_t at, sz n) {
+  w->need_at = at;  w->need_n = n;
+  return MKV_W_NEED;
+}
+
+static int w_bad(mkv_walk * w, const char * why) {
+  w->why = why;
+  return MKV_W_BAD;
+}
+
+/*  The file's elements end at end.  */
+static int w_done(mkv_walk * w, uint64_t end) {
+  if (!w->ready)
+    return w_bad(w, !w->found ? "no Vorbis or Opus track"
+                              : "the file ends before its first cluster");
+  w->end = end;  w->phase = W_DONE;
+  return MKV_W_END;
+}
+
+static int w_add(mkv_walk * w, uint64_t off, sz len) {
+  if (w->npk && off < w->pk[w->npk - 1].off + w->pk[w->npk - 1].len) return 0;
+  if (w->npk == w->cpk) {
+    sz c = w->cpk ? 2 * w->cpk : 256;
+    mkv_pkt * q = w_re(w, w->pk, c * sizeof *q);
+    if (!q) return 0;
+    w->pk = q;  w->cpk = c;
+  }
+  w->pk[w->npk].off = off;  w->pk[w->npk++].len = len;
+  return 1;
+}
+
+/*  The codec's headers inside CodecPrivate, at cp in the file.  */
+static int heads(mkv_walk * w, const u8 * b, sz n, uint64_t cp) {
+  sz at = 1, len[3], i;
+  mkv_track * t = &w->t;
+  if (t->codec == MKV_OPUS) {
+    if (n < 19 || memcmp(b, "OpusHead", 8))
+      return w_bad(w, "the Opus track's header is not an OpusHead"), 0;
+    t->nh = 1;  t->hlen[0] = n;  t->hoff = cp;  t->hend = cp + n;
+    if (!(t->hdr = w_re(w, NULL, n))) return w_bad(w, "out of memory"), 0;
+    memcpy(t->hdr, b, n);
+    return 1;
+  }
+  if (n < 3 || b[0] != 2)
+    return w_bad(w, "the Vorbis headers are not laced"), 0;
+  for (i = 0; i < 2; i++) {
+    len[i] = 0;
+    do {
+      if (at >= n) return w_bad(w, "the Vorbis headers are cut short"), 0;
+      len[i] += b[at];
+    } while (b[at++] == 255);
+  }
+  if (len[0] + len[1] > n - at)
+    return w_bad(w, "the Vorbis headers are cut short"), 0;
+  len[2] = n - at - len[0] - len[1];
+  if (len[0] < 30 || memcmp(b + at, "\001vorbis", 7) || len[1] < 7 ||
+      memcmp(b + at + len[0], "\003vorbis", 7) || len[2] < 7 ||
+      memcmp(b + at + len[0] + len[1], "\005vorbis", 7))
+    return w_bad(w, "the Vorbis headers are not valid"), 0;
+  t->nh = 3;
+  Fi(3, t->hlen[i] = len[i]);
+  t->hoff = cp + at;  t->hend = cp + n;
+  if (!(t->hdr = w_re(w, NULL, n - at))) return w_bad(w, "out of memory"), 0;
+  memcpy(t->hdr, b + at, n - at);
+  return 1;
+}
+
+/*  The track list in b[at, end), b holding the file from base.  */
+static int tracks(mkv_walk * w, const u8 * b, uint64_t base, sz at, sz end) {
   u32 id;
   sz body, stop;
   int unk;
   for (; at < end; at = stop) {
-    sz cb, cs, e;
+    sz cb, cs, e, cp = 0, cpn = 0;
     uint64_t num = 0;
     int codec = 0, enc = 0;
-    sz cp = 0, cpn = 0;
     if (!element(b, end, at, &id, &body, &stop, &unk) || unk) return 0;
-    if (id != ID_ENTRY || s->found) continue;
+    if (id != ID_ENTRY) continue;
     for (e = body; e < stop; e = cs) {
       if (!element(b, stop, e, &id, &cb, &cs, &unk) || unk) return 0;
       if (id == ID_NUMBER && cs - cb >= 1 && cs - cb <= 8) {
@@ -147,67 +248,51 @@ static int tracks(parse * s, sz at, sz end) {
       else if (id == ID_ENCODINGS) enc = 1;
     }
     if (codec && num && !enc && cpn) {
-      s->found = 1;  s->track = num;  s->codec = codec;
-      s->cp = cp;  s->cpn = cpn;
+      w->found = 1;  w->track = num;  w->t.codec = codec;
+      return heads(w, b + cp, cpn, base + cp) ? 1 : -1;
     }
   }
   return 1;
 }
 
-/*  The codec's headers inside CodecPrivate.  */
-static int heads(parse * s) {
-  const u8 * b = s->b + s->cp;
-  sz n = s->cpn, at = 1, len[3], i;
-  if (s->codec == MKV_OPUS) {
-    if (n < 19 || memcmp(b, "OpusHead", 8)) {
-      s->why = "the Opus track's header is not an OpusHead";  return 0;
-    }
-    return add(s, s->cp, n);
-  }
-  if (n < 3 || b[0] != 2) { s->why = "the Vorbis headers are not laced";  return 0; }
-  for (i = 0; i < 2; i++) {
-    len[i] = 0;
-    do {
-      if (at >= n) { s->why = "the Vorbis headers are cut short";  return 0; }
-      len[i] += b[at];
-    } while (b[at++] == 255);
-  }
-  if (len[0] + len[1] > n - at) {
-    s->why = "the Vorbis headers are cut short";  return 0;
-  }
-  len[2] = n - at - len[0] - len[1];
-  if (len[0] < 30 || memcmp(b + at, "\001vorbis", 7) || len[1] < 7 ||
-      memcmp(b + at + len[0], "\003vorbis", 7) || len[2] < 7 ||
-      memcmp(b + at + len[0] + len[1], "\005vorbis", 7)) {
-    s->why = "the Vorbis headers are not valid";  return 0;
-  }
-  return add(s, s->cp + at, len[0]) && add(s, s->cp + at + len[0], len[1]) &&
-         add(s, s->cp + at + len[0] + len[1], len[2]);
-}
-
-/*  The frames of the track in a block's body.  */
-static int block(parse * s, sz at, sz end) {
-  const u8 * b = s->b;
+/*  A block in [body, end) of the file, its header at w->pos: 1 when done
+    with it, or what the walk returns.  */
+static int w_block(mkv_walk * w, const u8 * b, uint64_t base, uint64_t lim,
+                   int eof, uint64_t body, uint64_t end) {
   uint64_t track, v;
-  int w = rd_num(b, end, at, &track, NULL), lace;
-  sz p, k, count, i, sizes_end, total = 0;
-  sz * fl;
-  if (!w || end - at < (sz) w + 3) { s->why = "a block is cut short";  return 0; }
-  if (track != s->track) return 1;
-  lace = b[at + (sz) w + 2] >> 1 & 3;
-  p = at + (sz) w + 3;
-  if (!lace) return add(s, p, end - p);
-  if (p >= end) { s->why = "a laced block is cut short";  return 0; }
+  sz n = (sz) MIN(end - body, (uint64_t) 8), at, p, e, k, count, i, total = 0;
+  sz fl[256];
+  int tw, lace;
+  if (body + n > lim) {
+    if (eof) return w_done(w, w->pos);
+    return w_need(w, w->pos, (sz) (body + n - w->pos));
+  }
+  at = (sz) (body - base);
+  if (!(tw = rd_num(b, at + n, at, &track, NULL))) return w_done(w, w->pos);
+  if (track != w->track) return 1;
+  if (end - body > MKV_MAXPKT || end - body < (uint64_t) tw + 3)
+    return w_done(w, w->pos);
+  if (end > lim) {
+    if (eof) return w_done(w, w->pos);
+    return w_need(w, w->pos, (sz) (end - w->pos));
+  }
+  e = (sz) (end - base);
+  lace = b[at + (sz) tw + 2] >> 1 & 3;
+  p = at + (sz) tw + 3;
+  if (!lace) {
+    if (!w_add(w, base + p, e - p)) return w_done(w, w->pos);
+    return 1;
+  }
+  if (p >= e) return w_done(w, w->pos);
   count = (sz) b[p++] + 1;
-  fl = xmalloc(count * sizeof *fl);
   if (lace == 2) {
-    if ((end - p) % count) { xfree(fl);  s->why = "a fixed lacing does not divide";  return 0; }
-    Fi(count, fl[i] = (end - p) / count);
+    if ((e - p) % count) return w_done(w, w->pos);
+    Fi(count, fl[i] = (e - p) / count);
   } else if (lace == 1) {
     for (k = 0; k + 1 < count; k++) {
       fl[k] = 0;
       do {
-        if (p >= end) { xfree(fl);  s->why = "a laced block is cut short";  return 0; }
+        if (p >= e) return w_done(w, w->pos);
         fl[k] += b[p];
       } while (b[p++] == 255);
       total += fl[k];
@@ -215,103 +300,131 @@ static int block(parse * s, sz at, sz end) {
   } else {
     int64_t cur = 0;
     for (k = 0; k + 1 < count; k++) {
-      int ww = rd_num(b, end, p, &v, NULL);
-      if (!ww) { xfree(fl);  s->why = "a laced block is cut short";  return 0; }
+      int ww = rd_num(b, e, p, &v, NULL);
+      if (!ww) return w_done(w, w->pos);
       if (!k) cur = (int64_t) v;
       else cur += (int64_t) v - (((int64_t) 1 << (7 * ww - 1)) - 1);
-      if (cur < 0 || (uint64_t) cur > MKV_MAXPKT) {
-        xfree(fl);  s->why = "a laced block is not valid";  return 0;
-      }
+      if (cur < 0 || (uint64_t) cur > MKV_MAXPKT) return w_done(w, w->pos);
       fl[k] = (sz) cur;  p += (sz) ww;  total += fl[k];
     }
   }
-  sizes_end = p;
   if (lace != 2) {
-    if (total > end - sizes_end) {
-      xfree(fl);  s->why = "a laced block is cut short";  return 0;
-    }
-    fl[count - 1] = end - sizes_end - total;
+    if (total > e - p) return w_done(w, w->pos);
+    fl[count - 1] = e - p - total;
   }
   for (i = 0; i < count; i++) {
-    if (!add(s, p, fl[i])) { xfree(fl);  return 0; }
+    if (!w_add(w, base + p, fl[i])) return w_done(w, w->pos);
     p += fl[i];
   }
-  xfree(fl);
   return 1;
 }
 
-static int top_level(u32 id) {
-  return id == ID_CLUSTER || id == 0x1C53BB6Bu || id == 0x1254C367u ||
-         id == 0x1043A770u || id == 0x1941A469u || id == 0x114D9B74u ||
-         id == 0x1549A966u || id == ID_TRACKS || id == ID_EBML ||
-         id == ID_SEGMENT;
-}
-
-/*  A cluster's children from at; returns where the cluster ends.  */
-static sz cluster(parse * s, sz at, sz end, int unk_size, int * ok) {
-  const u8 * b = s->b;
-  u32 id;
-  sz body, stop;
-  int unk;
-  *ok = 0;
-  while (at < end) {
-    if (!rd_id(b, end, at, &id)) { s->why = "a cluster is not valid";  return at; }
-    if (unk_size && top_level(id)) break;
-    if (!element(b, end, at, &id, &body, &stop, &unk) || unk) {
-      s->why = "a cluster is not valid";  return at;
+int mkv_walk_step(mkv_walk * w, const u8 * b, uint64_t base, sz avail,
+                  int eof, uint64_t stop) {
+  uint64_t lim = base + avail;
+  for (;;) {
+    u32 id = 0;
+    uint64_t size = 0, body, end;
+    int unk = 0, r;
+    sz hl = 0, at;
+    if (w->phase == W_DONE) return MKV_W_END;
+    if (w->phase == W_GRP && w->pos >= w->grp_end) { w->phase = W_CLU;  continue; }
+    if (w->phase == W_CLU && !w->clu_unk && w->pos >= w->clu_end) {
+      w->phase = W_TOP;  continue;
     }
-    if (id == ID_SIMPLE) {
-      if (!block(s, body, stop)) return at;
-    } else if (id == ID_GROUP) {
-      sz e, cb, cs;
-      for (e = body; e < stop; e = cs) {
-        if (!element(b, stop, e, &id, &cb, &cs, &unk) || unk) {
-          s->why = "a block group is not valid";  return at;
-        }
-        if (id == ID_BLOCK && !block(s, cb, cs)) return at;
+    if (w->phase >= W_TOP && !w->seg_unk && w->pos >= w->seg_end)
+      return w_done(w, w->seg_end);
+    if (w->ready && w->pos >= stop) return MKV_W_MORE;
+    if (w->pos < base) return w_need(w, w->pos, 12);
+    if (w->pos >= lim) {
+      if (eof) return w_done(w, lim);
+      return w_need(w, w->pos, 12);
+    }
+    at = (sz) (w->pos - base);
+    r = head(b, avail, at, &id, &size, &unk, &hl);
+    if (r < 0) {
+      if (eof) return w_done(w, lim);
+      return w_need(w, w->pos, 12);
+    }
+    if (!r) {
+      if (w->phase == W_EBML) return w_bad(w, "the EBML header is not valid");
+      return w_done(w, w->pos);
+    }
+    body = w->pos + hl;
+    end = unk ? 0 : body + size;
+    switch (w->phase) {
+    case W_EBML:
+      if (id != ID_EBML || unk || size > 4096)
+        return w_bad(w, "the EBML header is not valid");
+      if (end > lim) {
+        if (eof) return w_bad(w, "the EBML header is cut short");
+        return w_need(w, w->pos, (sz) (end - w->pos));
       }
-    }
-    at = stop;
-  }
-  *ok = 1;
-  return at;
-}
-
-static int walk(parse * s) {
-  const u8 * b = s->b;
-  sz n = s->n, at = 0, body, stop, end;
-  u32 id;
-  int unk, ok;
-  if (!element(b, n, 0, &id, &body, &stop, &unk) || id != ID_EBML || unk) {
-    s->why = "the EBML header is not valid";  return 0;
-  }
-  at = stop;
-  if (!element(b, n, at, &id, &body, &end, &unk) || id != ID_SEGMENT) {
-    s->why = "no segment follows the EBML header";  return 0;
-  }
-  for (at = body; at < end;) {
-    if (!element(b, end, at, &id, &body, &stop, &unk)) {
-      /* the end of a file cut short, or bytes after the last element */
+      if (!mkv_sniff(b + at, (sz) (end - w->pos)))
+        return w_bad(w, "the file is not Matroska or WebM");
+      w->pos = end;  w->phase = W_SEG;
+      break;
+    case W_SEG:
+      if (id != ID_SEGMENT)
+        return w_bad(w, "no segment follows the EBML header");
+      w->seg_unk = unk;  w->seg_end = end;  w->pos = body;  w->phase = W_TOP;
+      break;
+    case W_TOP:
+      if (w->seg_unk ? (!top_level(id) && id != ID_VOID && id != ID_CRC32) ||
+                       id == ID_EBML || id == ID_SEGMENT
+                     : !unk && end > w->seg_end)
+        return w_done(w, w->pos);
+      if (id == ID_CLUSTER) {
+        if (!w->found)
+          return w_bad(w, "no Vorbis or Opus track precedes the clusters");
+        w->ready = 1;  w->phase = W_CLU;
+        w->clu_unk = unk;  w->clu_end = end;  w->pos = body;
+        break;
+      }
+      if (unk) return w_done(w, w->pos);
+      if (id == ID_TRACKS && !w->found) {
+        if (size > MKV_HEADMAX) return w_bad(w, "the track list is too large");
+        if (end > lim) {
+          if (eof) return w_bad(w, "the track list is cut short");
+          return w_need(w, w->pos, (sz) (end - w->pos));
+        }
+        r = tracks(w, b, base, (sz) (body - base), (sz) (end - base));
+        if (r < 0) return MKV_W_BAD;
+        if (!r) return w_bad(w, "the track list is not valid");
+      }
+      w->pos = end;
+      break;
+    case W_CLU:
+      if (w->clu_unk && top_level(id)) { w->phase = W_TOP;  break; }
+      if (unk || (w->clu_unk ? !cluster_child(id) : end > w->clu_end))
+        return w_done(w, w->pos);
+      if (id == ID_GROUP) {
+        w->phase = W_GRP;  w->grp_end = end;  w->pos = body;
+        break;
+      }
+      if (id == ID_SIMPLE && (r = w_block(w, b, base, lim, eof, body, end)) != 1)
+        return r;
+      w->pos = end;
+      break;
+    case W_GRP:
+      if (unk || end > w->grp_end) return w_done(w, w->pos);
+      if (id == ID_BLOCK && (r = w_block(w, b, base, lim, eof, body, end)) != 1)
+        return r;
+      w->pos = end;
       break;
     }
-    if (id == ID_TRACKS && !unk) {
-      if (!s->found) {
-        if (!tracks(s, body, stop)) { s->why = "the track list is not valid";  return 0; }
-        if (s->found && !heads(s)) return 0;
-      }
-    } else if (id == ID_CLUSTER) {
-      if (!s->found) { s->why = "no Vorbis or Opus track precedes the clusters";  return 0; }
-      at = cluster(s, body, stop, unk, &ok);
-      if (!ok) return 0;
-      continue;
-    } else if (unk) { s->why = "an element of unknown size";  return 0; }
-    at = stop;
   }
-  if (!s->found) { s->why = "no Vorbis or Opus track";  return 0; }
-  if (s->np < (s->codec == MKV_VORBIS ? 4u : 2u)) {
-    s->why = "the track has no frames";  return 0;
-  }
-  return 1;
+}
+
+uint64_t mkv_cut(const mkv_walk * w, uint64_t ps, uint64_t end, sz * np) {
+  uint64_t c = ps + MKV_PIECE;
+  sz i;
+  if (c > end) c = end;
+  if (w->found && w->t.hoff < c && c < w->t.hend) c = w->t.hend;
+  for (i = 0; i < w->npk && w->pk[i].off < c; i++)
+    if (w->pk[i].off + w->pk[i].len > c) c = w->pk[i].off + w->pk[i].len;
+  *np = i;
+  return c;
 }
 
 /* ------------------------------------------------------------ durations */
@@ -438,45 +551,43 @@ static void og_room(ogw * w, sz len) {
   if (w->nseg && (sz) w->nseg + len / 255 + 1 > 255) og_page(w, 0);
 }
 
-static u8 * build_ogg(const parse * s, sz * outn) {
+u8 * mkv_ogg(const mkv_track * t, blr_file * f, const sz * off,
+             const sz * len, sz n, sz * outn) {
   ogw w;
-  sz i;
+  sz i, cap = 0;
   uint64_t gran = 0;
   vparse v;
+  u8 * buf = NULL;
+  const u8 * h1 = t->hdr + t->hlen[0], * h2 = h1 + t->hlen[1];
   static const u8 TAGS[16] = { 'O', 'p', 'u', 's', 'T', 'a', 'g', 's',
                                0, 0, 0, 0, 0, 0, 0, 0 };
-  const u8 * b = s->b;
   memset(&w, 0, sizeof w);
   memset(&v, 0, sizeof v);
   w.bos = 1;
-  og_packet(&w, b + s->p[0].off, s->p[0].len, 0);
+  og_packet(&w, t->hdr, t->hlen[0], 0);
   og_page(&w, 0);
-  i = 1;
-  if (s->codec == MKV_OPUS) og_packet(&w, TAGS, sizeof TAGS, 0);
+  if (t->codec == MKV_OPUS) og_packet(&w, TAGS, sizeof TAGS, 0);
   else {
-    if (!vorbis_modes(&v, b + s->p[0].off, s->p[0].len, b + s->p[2].off,
-                      s->p[2].len)) v.modes = 0;
-    og_room(&w, s->p[1].len);  og_packet(&w, b + s->p[1].off, s->p[1].len, 0);
-    og_room(&w, s->p[2].len);  og_packet(&w, b + s->p[2].off, s->p[2].len, 0);
-    i = 3;
+    if (!vorbis_modes(&v, t->hdr, t->hlen[0], h2, t->hlen[2])) v.modes = 0;
+    og_room(&w, t->hlen[1]);  og_packet(&w, h1, t->hlen[1], 0);
+    og_room(&w, t->hlen[2]);  og_packet(&w, h2, t->hlen[2], 0);
   }
   if (w.nseg) og_page(&w, 0);
-  for (; i < s->np; i++) {
-    const u8 * d = b + s->p[i].off;
-    sz len = s->p[i].len;
-    gran += (uint64_t) (s->codec == MKV_OPUS ? opus_samples(d, len)
-                                             : vorbis_samples(&v, d, len));
-    og_room(&w, len);
-    og_packet(&w, d, len, gran);
+  for (i = 0; i < n; i++) {
+    buf = xgrow(buf, &cap, len[i] + 1, 1, 1 << 12);
+    bf_read(f, off[i], buf, len[i]);
+    gran += (uint64_t) (t->codec == MKV_OPUS ? opus_samples(buf, len[i])
+                                             : vorbis_samples(&v, buf, len[i]));
+    og_room(&w, len[i]);
+    og_packet(&w, buf, len[i], gran);
   }
   og_page(&w, 1);
-  xfree(w.body);
+  xfree(w.body);  xfree(buf);
   *outn = w.n;
   return w.b;
 }
 
-/*  The packets of an Ogg stream of one logical stream, in order.  */
-static int read_ogg(const u8 * b, sz n, u8 ** data, sz ** lens, sz * np) {
+int mkv_ogg_read(const u8 * b, sz n, u8 ** data, sz ** lens, sz * np) {
   sz at = 0, nb = 0, cap = 0, cur = 0, ncap = 0;
   u8 * d = xmalloc(n ? n : 1);
   sz * l = NULL;
@@ -606,13 +717,6 @@ static int sk_pred(const skm * m, sz t, sz len, int64_t next) {
   return -1;
 }
 
-static void sk_keep(skm * m, const u8 * g, sz len, uint64_t plen) {
-  sz k = MIN(len, (sz) SK_RAW);
-  memcpy(m->g[1], m->g[0], m->gl[0]);  m->gl[1] = m->gl[0];
-  memcpy(m->g[0], g + len - k, k);  m->gl[0] = k;
-  sk_fields(m, plen);
-}
-
 static void num_enc(skm * m, rc_enc * e, uint64_t v) {
   int same = v == m->prevlen, nb = 0, i;
   uint64_t x;
@@ -652,22 +756,25 @@ static sz lit_ctx(sz r, int prev) {
   return (r <= SK_K ? r - 1 : SK_K + (sz) prev) * 256;
 }
 
-/*  Code one stretch: its modelled bytes, the ones past SK_RAW from its
-    end going to raw.  */
-static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz len, int64_t next,
-                    u8 ** raw, sz * rawn, sz * rawcap) {
-  sz t = 0, hist = 0;
+/*  The last k bytes of the stretch before a packet of plen bytes.  */
+static void sk_keep(skm * m, const u8 * g, sz k, uint64_t plen) {
+  memcpy(m->g[1], m->g[0], m->gl[0]);  m->gl[1] = m->gl[0];
+  memcpy(m->g[0], g, k);  m->gl[0] = k;
+  sk_fields(m, plen);
+}
+
+/*  Code a stretch of len bytes whose last k, the most of it modelled and
+    what the model keeps, are in g; the bytes before the last SK_TAIL of a
+    stretch longer than SK_RAW go raw.  */
+static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz k, sz len,
+                    int64_t next) {
+  sz t = 0, hist = 0, d = len - k;
   int prev = 0;
   num_enc(m, e, len);
-  if (len > SK_RAW) {
-    t = len - SK_TAIL;
-    *raw = xgrow(*raw, rawcap, *rawn + t, 1, 1 << 16);
-    memcpy(*raw + *rawn, g, t);  *rawn += t;
-    prev = g[t - 1];
-  }
+  if (len > SK_RAW) { t = len - SK_TAIL;  prev = g[t - 1 - d]; }
   for (; t < len; t++) {
     sz r = len - t, kc = MIN(r - 1, (sz) SK_K);
-    int p = sk_pred(m, t, len, next), b = g[t], node = 1, k;
+    int p = sk_pred(m, t, len, next), b = g[t - d], node = 1, j;
     u16 * lp;  u8 * lc;
     if (p >= 0) {
       int hit = b == p;
@@ -676,8 +783,8 @@ static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz len, int64_t next,
       if (hit) { prev = b;  continue; }
     }
     lp = m->lit + lit_ctx(r, prev);  lc = m->litc + lit_ctx(r, prev);
-    for (k = 7; k >= 0; k--) {
-      int bit = b >> k & 1;
+    for (j = 7; j >= 0; j--) {
+      int bit = b >> j & 1;
       rc_enc_bit_ad(e, lp + node, lc + node, RC_ALIM, bit);
       node = node << 1 | bit;
     }
@@ -685,119 +792,113 @@ static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz len, int64_t next,
   }
 }
 
-static void gap_dec(skm * m, rc_dec * d, u8 * g, sz len, int64_t next,
-                    const u8 * raw, sz rawn, sz * rawat) {
-  sz t = 0, hist = 0;
+/*  Decode the modelled bytes of a stretch of len bytes into the end of
+    g, which holds its last k; for a long stretch g already holds the raw
+    bytes before them.  */
+static void gap_dec(skm * m, rc_dec * dc, u8 * g, sz k, sz len, int64_t next) {
+  sz t = 0, hist = 0, d = len - k;
   int prev = 0;
-  if (len > SK_RAW) {
-    t = len - SK_TAIL;
-    FATAL_UNLESS(rawn - *rawat >= t, "the Matroska skeleton is corrupt");
-    memcpy(g, raw + *rawat, t);  *rawat += t;
-    prev = g[t - 1];
-  }
+  if (len > SK_RAW) { t = len - SK_TAIL;  prev = g[t - 1 - d]; }
   for (; t < len; t++) {
     sz r = len - t, kc = MIN(r - 1, (sz) SK_K);
-    int p = sk_pred(m, t, len, next), node = 1, k;
+    int p = sk_pred(m, t, len, next), node = 1, j;
     u16 * lp;  u8 * lc;
     if (p >= 0) {
-      int hit = rc_dec_bit_ad(d, &m->hit[kc][hist], &m->hitc[kc][hist],
+      int hit = rc_dec_bit_ad(dc, &m->hit[kc][hist], &m->hitc[kc][hist],
                               RC_ALIM);
       hist = (hist << 1 | (sz) hit) & 3;
-      if (hit) { g[t] = (u8) p;  prev = p;  continue; }
+      if (hit) { g[t - d] = (u8) p;  prev = p;  continue; }
     }
     lp = m->lit + lit_ctx(r, prev);  lc = m->litc + lit_ctx(r, prev);
-    for (k = 0; k < 8; k++) node = node << 1 | rc_dec_bit_ad(d, lp + node, lc + node, RC_ALIM);
-    g[t] = (u8) node;  prev = node & 255;
+    for (j = 0; j < 8; j++)
+      node = node << 1 | rc_dec_bit_ad(dc, lp + node, lc + node, RC_ALIM);
+    g[t - d] = (u8) node;  prev = node & 255;
   }
 }
 
-/*  The coded skeleton: u64 length of the range coder's bytes, those, then
-    the raw bytes.  */
-static u8 * code_skel(const parse * s, sz * outn) {
+#define SK_BUF ((sz) 1 << 16)
+
+/*  n bytes at at in f into the CRC, and to the end of out when out.  */
+static u32 pass(blr_file * f, sz at, sz n, blr_file * out, u32 c, u8 * buf) {
+  while (n) {
+    sz k = MIN(n, SK_BUF);
+    bf_read(f, at, buf, k);
+    c = crc32c(c, buf, k);
+    if (out) bf_write(out, out->len, buf, k);
+    at += k;  n -= k;
+  }
+  return c;
+}
+
+u8 * mkv_skel_enc(blr_file * f, sz ps, sz pe, const sz * off, const sz * len,
+                  sz n, blr_file * out, sz * raw, u32 * crc, sz * rcn) {
   rc_enc e;
   skm m;
-  u8 * raw = NULL, * out, * rc;
-  sz rawn = 0, rawcap = 0, i, at = 0, rcn;
+  u8 * g = xmalloc(SK_RAW), * buf = xmalloc(SK_BUF), * rc, * res;
+  sz i, at = ps, rawn = 0;
+  u32 c = 0;
   rc_enc_init(&e);
   sk_init(&m);
-  for (i = 0; i <= s->np; i++) {
-    sz end = i < s->np ? s->p[i].off : s->n;
-    int64_t next = i < s->np ? (int64_t) s->p[i].len : -1;
-    gap_enc(&m, &e, s->b + at, end - at, next, &raw, &rawn, &rawcap);
-    sk_keep(&m, s->b + at, end - at, i < s->np ? s->p[i].len : 0);
-    if (i < s->np) at = end + s->p[i].len;
-  }
-  rcn = rc_enc_finish(&e);
-  rc = rc_enc_data(&e);
-  out = xmalloc(8 + rcn + rawn + 1);
-  wr64le(out, rcn);
-  memcpy(out + 8, rc, rcn);
-  if (rawn) memcpy(out + 8 + rcn, raw, rawn);
-  *outn = 8 + rcn + rawn;
-  rc_enc_free(&e);  sk_free(&m);  xfree(raw);
-  return out;
-}
-
-int mkv_split(const u8 * in, sz n, mkv_parts * p, const char ** why) {
-  parse s;
-  memset(&s, 0, sizeof s);
-  memset(p, 0, sizeof *p);
-  s.b = in;  s.n = n;
-  if (!walk(&s)) { *why = s.why;  xfree(s.p);  return 0; }
-  p->codec = s.codec;
-  p->ogg = build_ogg(&s, &p->ogg_len);
-  p->skel = code_skel(&s, &p->skel_len);
-  xfree(s.p);
-  return 1;
-}
-
-void mkv_parts_free(mkv_parts * p) {
-  xfree(p->ogg);  xfree(p->skel);
-  p->ogg = p->skel = NULL;
-}
-
-void mkv_join(int codec, const u8 * ogg, sz ogg_len, const u8 * skel,
-              sz skel_len, uint64_t n, blr_file * out) {
-  u8 * data = NULL, * g = NULL;
-  sz * lens = NULL, np = 0, i, first, at = 0, rawat = 0, gcap = 0, pa = 0;
-  uint64_t rcn;
-  skm m;
-  rc_dec d;
-  FATAL_UNLESS(read_ogg(ogg, ogg_len, &data, &lens, &np),
-               "the Matroska track's Ogg stream is corrupt");
-  first = codec == MKV_OPUS ? 2 : 3;
-  FATAL_UNLESS(np >= first && skel_len >= 8, "the Matroska archive is corrupt");
-  rcn = rd64le(skel);
-  FATAL_UNLESS(rcn <= skel_len - 8, "the Matroska skeleton is corrupt");
-  rc_dec_init(&d, skel + 8, (sz) rcn);
-  sk_init(&m);
-  for (i = 0; i < np; i++) {
-    /* Opus: the comment packet is not the file's */
-    int skip = codec == MKV_OPUS && i == 1, last;
-    uint64_t len;
-    sz pl = lens[i];
-    if (skip) { pa += pl;  continue; }
-    for (last = 0; last < 2; last++) {
-      int64_t next = last ? -1 : (int64_t) pl;
-      if (last && i + 1 < np) break;
-      len = num_dec(&m, &d);
-      FATAL_UNLESS(len <= n - at && !rc_dec_spent(&d),
-                   "the Matroska skeleton is corrupt");
-      g = xgrow(g, &gcap, (sz) len + 1, 1, 1 << 12);
-      gap_dec(&m, &d, g, (sz) len, next, skel + 8 + rcn,
-              skel_len - 8 - (sz) rcn, &rawat);
-      if (len) bf_write(out, at, g, (sz) len);
-      at += (sz) len;
-      sk_keep(&m, g, (sz) len, last ? 0 : pl);
-      if (!last) {
-        FATAL_UNLESS(pl <= n - at, "the Matroska skeleton is corrupt");
-        if (pl) bf_write(out, at, data + pa, pl);
-        at += pl;  pa += pl;
-      }
+  for (i = 0; i <= n; i++) {
+    sz end = i < n ? off[i] : pe, gl = end - at, k = MIN(gl, (sz) SK_RAW),
+       mod = gl > SK_RAW ? (sz) SK_TAIL : gl;
+    if (gl > SK_RAW) {
+      c = pass(f, at, gl - SK_TAIL, out, c, buf);
+      rawn += gl - SK_TAIL;
+    }
+    if (k) bf_read(f, end - k, g, k);
+    c = crc32c(c, g + k - mod, mod);
+    gap_enc(&m, &e, g, k, gl, i < n ? (int64_t) len[i] : -1);
+    sk_keep(&m, g, k, i < n ? len[i] : 0);
+    if (i < n) {
+      c = pass(f, end, len[i], NULL, c, buf);
+      at = end + len[i];
     }
   }
-  FATAL_UNLESS(at == n && rawat == skel_len - 8 - rcn,
-               "the Matroska archive does not add up");
-  rc_dec_free(&d);  sk_free(&m);
-  xfree(g);  xfree(data);  xfree(lens);
+  *rcn = rc_enc_finish(&e);
+  rc = rc_enc_data(&e);
+  res = xmalloc(*rcn + 1);
+  if (*rcn) memcpy(res, rc, *rcn);
+  rc_enc_free(&e);  sk_free(&m);  xfree(g);  xfree(buf);
+  *raw = rawn;  *crc = c;
+  return res;
+}
+
+void mkv_skel_dec(blr_file * f, sz raw, sz rawn, const u8 * rc, sz rcn,
+                  const u8 * const * pd, const sz * pl, sz np, uint64_t n,
+                  blr_file * out) {
+  rc_dec d;
+  skm m;
+  u8 * g = xmalloc(SK_RAW), * buf = xmalloc(SK_BUF);
+  sz i, rawat = 0;
+  uint64_t at = 0;
+  rc_dec_init(&d, rc, rcn);
+  sk_init(&m);
+  for (i = 0; i <= np; i++) {
+    uint64_t len = num_dec(&m, &d);
+    sz k, mod;
+    FATAL_UNLESS(len <= n - at && !rc_dec_spent(&d),
+                 "the Matroska skeleton is corrupt");
+    k = (sz) MIN(len, (uint64_t) SK_RAW);
+    mod = len > SK_RAW ? (sz) SK_TAIL : (sz) len;
+    if (len > SK_RAW) {
+      sz t = (sz) len - SK_TAIL;
+      FATAL_UNLESS(rawn - rawat >= t, "the Matroska skeleton is corrupt");
+      pass(f, raw + rawat, t, out, 0, buf);
+      bf_read(f, raw + rawat + t - (k - mod), g, k - mod);
+      rawat += t;
+    }
+    gap_dec(&m, &d, g, k, (sz) len, i < np ? (int64_t) pl[i] : -1);
+    FATAL_UNLESS(!rc_dec_spent(&d), "the Matroska skeleton is corrupt");
+    if (mod) bf_write(out, out->len, g + k - mod, mod);
+    at += len;
+    sk_keep(&m, g, k, i < np ? pl[i] : 0);
+    if (i < np) {
+      FATAL_UNLESS(pl[i] <= n - at, "the Matroska skeleton is corrupt");
+      if (pl[i]) bf_write(out, out->len, pd[i], pl[i]);
+      at += pl[i];
+    }
+  }
+  FATAL_UNLESS(at == n && rawat == rawn, "the Matroska archive does not add up");
+  rc_dec_free(&d);  sk_free(&m);  xfree(g);  xfree(buf);
 }

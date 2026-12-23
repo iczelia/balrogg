@@ -46,6 +46,7 @@ blr_file * bf_splice(blr_file * parent);
 void bf_splice_add(blr_file * f, sz off, sz len);
 void bf_splice_more(blr_file * f, blr_file * more);
 blr_file * bf_memory(const u8 * data, sz len);
+void bf_sequential(blr_file * f);
 blr_file * bf_heap(void);
 
 void bf_extent_add(blr_file * f, sz off, sz len);

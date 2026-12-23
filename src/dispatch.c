@@ -117,6 +117,12 @@ int blr_is_mkv_archive(const char * path) {
   return n > 0 && arc_is_mkv(b, (sz) n);
 }
 
+static int blr_is_mkv_piece(const char * path) {
+  u8 b[ARC_HDRLEN];
+  int n = peek(path, b, (int) sizeof b);
+  return n > 0 && arc_is_mkv_piece(b, (sz) n);
+}
+
 /*  Matroska: the track goes through the Ogg coders as a stream in memory,
     under names of its own beside the operation's other memory files.  */
 #define MKV_OGG "(matroska track)"
@@ -145,81 +151,231 @@ static void vpop(vsave * s) {
   xfree(vf);
 }
 
-static int mkv_pack(const char * in, const char * out, int level) {
-  sz n;
-  u8 * b = slurp(in, &n), h[MKV_HDR], k[8];
-  u8 * inner;
-  sz innern;
-  mkv_parts p;
-  const char * why = NULL;
-  u32 sum = arc_sum_get();
-  blr_vfile * v;
-  blr_file * o;
-  vsave s;
-  int rc;
-  if (!mkv_split(b, n, &p, &why)) {
-    xfree(b);
-    blr_say("%s: cannot code this Matroska file: %s", in, why);
-    return BLR_EXIT_REFUSED;
-  }
-  xfree(b);
-  v = vpush(&s, MKV_OGG, p.ogg, p.ogg_len, MKV_ARC);
-  rc = code_one(1, MKV_OGG, MKV_ARC, level);
-  inner = v->buf;  innern = v->len;  v->buf = NULL;
-  vpop(&s);
-  arc_sum_set(sum);
-  if (rc) { xfree(inner);  mkv_parts_free(&p);  return rc; }
+static void mkv_header(u8 * h, int kind, int codec, uint64_t n, u32 crc) {
   memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KMKV;
-  h[ARC_MAGLEN + 2] = (u8) p.codec;  h[ARC_MAGLEN + 3] = 0;
-  wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + ARC_MODHDR, sum);
-  wr64le(k, p.skel_len);
-  o = bf_open(out, 1);
-  bf_write(o, 0, h, MKV_HDR);
-  bf_write(o, MKV_HDR, k, 8);
-  bf_write(o, MKV_HDR + 8, p.skel, p.skel_len);
-  if (innern) bf_write(o, MKV_HDR + 8 + p.skel_len, inner, innern);
-  bf_close(o);
-  xfree(inner);  mkv_parts_free(&p);
+  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = (u8) kind;
+  h[ARC_MAGLEN + 2] = (u8) codec;  h[ARC_MAGLEN + 3] = 0;
+  wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + ARC_MODHDR, crc);
+}
+
+/*  A piece's archive: the header of a Matroska archive of kind ARC_KMKVP
+    with the piece's length and CRC-32C, a flag byte, the lengths of the
+    raw bytes and of the range coder's, those, then the archive of the
+    track's Ogg stream when the piece holds packets.  */
+#define MKVP_HDR (MKV_HDR + 17)
+#define MKVP_INNER 1   /* packets, and their Ogg stream's archive */
+#define MKVP_EXT 2     /* the track's headers lie before the piece */
+
+/*  Append to out the archive of the piece [ps, pe) of f, f starting at
+    offset delta of the file the walk's offsets count in; pk holds its np
+    packets.  */
+static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
+                     const mkv_track * t, const mkv_pkt * pk, sz np,
+                     int level, blr_file * out) {
+  sz at = out->len, i, k = 0, nh, raw, rcn, innern;
+  sz * off = xmalloc((np + 4) * sizeof *off), * len = xmalloc((np + 4) * sizeof *len);
+  u8 h[MKVP_HDR], * rc, * inner, * ogg;
+  u32 crc, sum;
+  int hin = np && t->hoff >= delta + ps && t->hend <= delta + pe, flags = 0, r;
+  if (hin) {
+    sz o = (sz) (t->hoff - delta);
+    Fi((sz) t->nh, off[k] = o;  len[k++] = t->hlen[i];  o += t->hlen[i]);
+  }
+  nh = k;
+  Fi(np, off[k] = (sz) (pk[i].off - delta);  len[k++] = pk[i].len);
+  memset(h, 0, sizeof h);
+  bf_write(out, at, h, MKVP_HDR);
+  rc = mkv_skel_enc(f, ps, pe, off, len, k, out, &raw, &crc, &rcn);
+  if (rcn) bf_write(out, out->len, rc, rcn);
+  xfree(rc);
+  if (np) {
+    vsave s;
+    blr_vfile * v;
+    sz oggn;
+    ogg = mkv_ogg(t, f, off + nh, len + nh, np, &oggn);
+    sum = arc_sum_get();
+    v = vpush(&s, MKV_OGG, ogg, oggn, MKV_ARC);
+    r = code_one(1, MKV_OGG, MKV_ARC, level);
+    inner = v->buf;  innern = v->len;  v->buf = NULL;
+    vpop(&s);
+    arc_sum_set(sum);
+    xfree(ogg);
+    if (r) { xfree(inner);  xfree(off);  xfree(len);  return r; }
+    if (innern) bf_write(out, out->len, inner, innern);
+    xfree(inner);
+    flags = MKVP_INNER | (hin ? 0 : MKVP_EXT);
+  }
+  mkv_header(h, ARC_KMKVP, t->codec, pe - ps, crc);
+  h[MKV_HDR] = (u8) flags;
+  wr64le(h + MKV_HDR + 1, raw);  wr64le(h + MKV_HDR + 9, rcn);
+  bf_write(out, at, h, MKVP_HDR);
+  xfree(off);  xfree(len);
   return BLR_EXIT_OK;
 }
 
-static int mkv_unpack(const char * in, const char * out, int level) {
-  sz n;
-  u8 * a = slurp(in, &n), * ogg;
-  uint64_t len, skn;
-  sz oggn;
-  u32 want;
-  blr_vfile * v;
-  blr_file * o;
-  vsave s;
-  int rc, codec;
-  if (n < MKV_HDR + 8 || !arc_is_mkv(a, n)) {
-    xfree(a);  FATAL("%s: not a Matroska archive", in);
+/*  Append to out the piece whose archive is the n bytes at at in f.  */
+static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
+  u8 h[MKVP_HDR], * rc, * data = NULL, * ogg = NULL;
+  const u8 ** pd = NULL;
+  sz * lens = NULL, * pl = NULL, np = 0, npos = 0, i, k;
+  uint64_t len, raw, rcn;
+  int codec, flags, r;
+  FATAL_UNLESS(n >= MKVP_HDR, "the Matroska archive is corrupt");
+  bf_read(f, at, h, MKVP_HDR);
+  codec = h[ARC_MAGLEN + 2];  flags = h[MKV_HDR];
+  len = rd64le(h + ARC_MAGLEN + 4);
+  raw = rd64le(h + MKV_HDR + 1);  rcn = rd64le(h + MKV_HDR + 9);
+  FATAL_UNLESS(arc_is_mkv_piece(h, MKVP_HDR) &&
+               (codec == MKV_VORBIS || codec == MKV_OPUS) &&
+               !h[ARC_MAGLEN + 3] && !(flags & ~3) &&
+               (flags & MKVP_INNER || !(flags & MKVP_EXT)) &&
+               raw <= n - MKVP_HDR && rcn <= n - MKVP_HDR - raw &&
+               (flags & MKVP_INNER || rcn == n - MKVP_HDR - raw),
+               "the Matroska archive is corrupt");
+  rc = xmalloc((sz) rcn + 1);
+  bf_read(f, at + MKVP_HDR + (sz) raw, rc, (sz) rcn);
+  if (flags & MKVP_INNER) {
+    sz innern = n - MKVP_HDR - (sz) raw - (sz) rcn, oggn, nh, skip, o;
+    u8 * inner = xmalloc(innern + 1);
+    vsave s;
+    blr_vfile * v;
+    u32 want;
+    bf_read(f, at + MKVP_HDR + (sz) raw + (sz) rcn, inner, innern);
+    if (!arc_sum_peek(inner, innern, &want)) {
+      xfree(inner);  xfree(rc);
+      FATAL("the Matroska archive is corrupt");
+    }
+    v = vpush(&s, MKV_ARC, inner, innern, MKV_OGG);
+    r = code_one(0, MKV_ARC, MKV_OGG, level);
+    ogg = v->buf;  oggn = v->len;  v->buf = NULL;
+    vpop(&s);
+    xfree(inner);
+    if (r) { xfree(ogg);  xfree(rc);  return r; }
+    if (crc32c(0, ogg, oggn) != want) {
+      xfree(ogg);  xfree(rc);
+      FATAL("checksum mismatch in the Matroska track");
+    }
+    if (!mkv_ogg_read(ogg, oggn, &data, &lens, &np)) {
+      xfree(ogg);  xfree(rc);
+      FATAL("the Matroska track's Ogg stream is corrupt");
+    }
+    xfree(ogg);
+    nh = codec == MKV_OPUS ? 1 : 3;
+    skip = codec == MKV_OPUS ? 2 : 3;
+    FATAL_UNLESS(np > skip, "the Matroska archive is corrupt");
+    pd = xmalloc(np * sizeof *pd);  pl = xmalloc(np * sizeof *pl);
+    for (i = 0, o = 0; i < np; o += lens[i++])
+      if (i >= skip || (i < nh && !(flags & MKVP_EXT))) {
+        pd[npos] = data + o;  pl[npos++] = lens[i];
+      }
   }
-  codec = a[ARC_MAGLEN + 2];
-  len = rd64le(a + ARC_MAGLEN + 4);
-  skn = rd64le(a + MKV_HDR);
-  if ((codec != MKV_VORBIS && codec != MKV_OPUS) || a[ARC_MAGLEN + 3] ||
-      skn > n - MKV_HDR - 8 ||
-      !arc_sum_peek(a + MKV_HDR + 8 + skn, n - MKV_HDR - 8 - (sz) skn, &want)) {
-    xfree(a);  FATAL("%s: corrupt Matroska archive", in);
+  k = out->len;
+  mkv_skel_dec(f, at + MKVP_HDR, (sz) raw, rc, (sz) rcn, pd, pl, npos, len, out);
+  (void) k;
+  xfree(rc);  xfree(data);  xfree(lens);  xfree((void *) pd);  xfree(pl);
+  return BLR_EXIT_OK;
+}
+
+/*  Walk f until stop, reading it into *buf a window at a time.  */
+typedef struct { u8 * b;  sz cap, n;  uint64_t base;  int eof; } mkv_win;
+
+static int walk_to(mkv_walk * w, blr_file * f, mkv_win * v, uint64_t stop) {
+  for (;;) {
+    int r = mkv_walk_step(w, v->b, v->base, v->n, v->eof, stop);
+    sz n;
+    if (r != MKV_W_NEED) return r;
+    v->base = w->need_at;
+    n = MAX(w->need_n, (sz) 1 << 20);
+    if (v->base >= f->len) n = 0;
+    else if (n > f->len - v->base) n = f->len - (sz) v->base;
+    v->b = xgrow(v->b, &v->cap, n + 1, 1, 1 << 20);
+    if (n) bf_read(f, (sz) v->base, v->b, n);
+    v->n = n;  v->eof = v->base + n >= f->len;
   }
-  v = vpush(&s, MKV_ARC, a + MKV_HDR + 8 + skn, n - MKV_HDR - 8 - (sz) skn,
-            MKV_OGG);
-  rc = code_one(0, MKV_ARC, MKV_OGG, level);
-  ogg = v->buf;  oggn = v->len;  v->buf = NULL;
-  vpop(&s);
-  if (rc) { xfree(ogg);  xfree(a);  return rc; }
-  if (crc32c(0, ogg, oggn) != want) {
-    xfree(ogg);  xfree(a);
-    FATAL("%s: checksum mismatch in the Matroska track", in);
+}
+
+/*  The file in pieces: the header of a Matroska archive with the file's
+    length and CRC-32C, then each piece's archive led by its length.  */
+static int mkv_pack(const char * in, const char * out, int level) {
+  blr_file * f = bf_open(in, 0), * o;
+  mkv_walk w;
+  mkv_win v;
+  u8 h[MKV_HDR], k8[8];
+  uint64_t ps = 0;
+  int r, rc = BLR_EXIT_OK;
+  bf_sequential(f);
+  mkv_walk_init(&w, 0);
+  memset(&v, 0, sizeof v);
+  r = walk_to(&w, f, &v, 0);
+  if (r == MKV_W_BAD) {
+    blr_say("%s: cannot code this Matroska file: %s", in, w.why);
+    mkv_walk_free(&w);  xfree(v.b);  bf_close(f);
+    return BLR_EXIT_REFUSED;
   }
   o = bf_open(out, 1);
-  mkv_join(codec, ogg, oggn, a + MKV_HDR + 8, (sz) skn, len, o);
-  bf_close(o);
-  xfree(ogg);  xfree(a);
-  return BLR_EXIT_OK;
+  mkv_header(h, ARC_KMKV, w.t.codec, f->len, arc_sum_get());
+  bf_write(o, 0, h, MKV_HDR);
+  while (ps < f->len && !rc) {
+    uint64_t c;
+    sz np, at = o->len;
+    if (r != MKV_W_END) r = walk_to(&w, f, &v, ps + MKV_PIECE);
+    c = mkv_cut(&w, ps, f->len, &np);
+    memset(k8, 0, 8);
+    bf_write(o, at, k8, 8);
+    rc = piece_enc(f, (sz) ps, (sz) c, 0, &w.t, w.pk, np, level, o);
+    wr64le(k8, o->len - at - 8);
+    bf_write(o, at, k8, 8);
+    mkv_walk_drop(&w, np);
+    ps = c;
+  }
+  bf_close(o);  bf_close(f);
+  mkv_walk_free(&w);  xfree(v.b);
+  return rc;
+}
+
+static int mkv_unpack(const char * in, const char * out, int level) {
+  blr_file * f = bf_open(in, 0), * o;
+  u8 h[MKV_HDR], k8[8];
+  uint64_t total;
+  sz at = MKV_HDR;
+  int rc = BLR_EXIT_OK;
+  bf_sequential(f);
+  FATAL_UNLESS(f->len >= MKV_HDR, "%s: not a Matroska archive", in);
+  bf_read(f, 0, h, MKV_HDR);
+  FATAL_UNLESS(arc_is_mkv(h, MKV_HDR) && !h[ARC_MAGLEN + 3] &&
+               (h[ARC_MAGLEN + 2] == MKV_VORBIS || h[ARC_MAGLEN + 2] == MKV_OPUS),
+               "%s: corrupt Matroska archive", in);
+  total = rd64le(h + ARC_MAGLEN + 4);
+  o = bf_open(out, 1);
+  if (total <= SIZE_MAX) bf_cap(o, (sz) total);
+  while (at < f->len && !rc) {
+    uint64_t n;
+    FATAL_UNLESS(f->len - at >= 8, "%s: corrupt Matroska archive", in);
+    bf_read(f, at, k8, 8);
+    n = rd64le(k8);  at += 8;
+    FATAL_UNLESS(n <= f->len - at, "%s: corrupt Matroska archive", in);
+    rc = piece_dec(f, at, (sz) n, o, level);
+    at += (sz) n;
+  }
+  FATAL_UNLESS(rc || o->len == total, "%s: the Matroska archive does not add up", in);
+  bf_close(o);  bf_close(f);
+  return rc;
+}
+
+static int mkv_piece_unpack(const char * in, const char * out, int level) {
+  blr_file * f = bf_open(in, 0), * o = bf_open(out, 1);
+  int rc = piece_dec(f, 0, f->len, o, level);
+  bf_close(o);  bf_close(f);
+  return rc;
+}
+
+int blr_code_piece(const char * in, const char * out, int level,
+                   uint64_t start, const mkv_track * t, const mkv_pkt * pk,
+                   sz np) {
+  blr_file * f = bf_open(in, 0), * o = bf_open(out, 1);
+  int rc = piece_enc(f, 0, f->len, start, t, pk, np, level, o);
+  bf_close(o);  bf_close(f);
+  return rc;
 }
 
 static int code_one(int enc, const char * in, const char * out, int level) {
@@ -228,6 +384,7 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   if (!enc) {
     if (arc_stored(in)) return arc_unstore(in, out);
     if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
+    if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);
     if (blr_is_opus_archive(in)) return opus_unpack(in, out);
     if (mp3_is_archive(in)) return mp3_unpack(in, out);
     if (mod_is_archive(in)) return mod_unpack(in, out);
