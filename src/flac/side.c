@@ -50,7 +50,7 @@ fl_side * fl_side_new(int cfg, int nch, int si_bps) {
       if (sscanf(e, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", v, v + 1, v + 2,
                  v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10,
                  v + 11, v + 12, v + 13) == 14) {
-        c.two = (u8) v[13];
+        c.o2 = (u8) v[13];
         c.on = (u8) v[0];  c.om = (u8) v[1];  c.kk = (u8) v[2];  c.fs = (u8) v[3];
         Fi(3, c.nn[i] = (u16) v[4 + i];  c.ns[i] = (u8) v[7 + i]);
         c.gn = (u8) v[10];  c.gk = (u8) v[11];  c.sse = (u8) v[12];
@@ -276,7 +276,8 @@ static void code_sub(fl_side * S, fl_rc * rc, fl_frame * f, int c) {
     s->order = (u8) fl_sym(rc, S->ofix[hv && pt == FT_FIXED ? ps->order
                                                                 : 5], 3,
                            s->order);
-    if (rc->d) FATAL_UNLESS(s->order <= 4, "corrupt FLAC fixed order");
+    if (rc->d) FATAL_UNLESS(s->order <= 4 && s->order <= f->bs,
+                            "corrupt FLAC fixed order");
     return;
   }
   s->order = (u8) (1 + fl_sym(rc, S->olpc[hv && pt == FT_LPC ? ps->order
@@ -285,7 +286,8 @@ static void code_sub(fl_side * S, fl_rc * rc, fl_frame * f, int c) {
   s->prec = (u8) (1 + fl_sym(rc, S->prec[hv && pt == FT_LPC ? ps->prec
                                                                 : 16], 4,
                              s->prec - 1u));
-  if (rc->d) FATAL_UNLESS(s->prec <= 15, "corrupt FLAC precision");
+  if (rc->d) FATAL_UNLESS(s->prec <= 15 && s->order <= f->bs,
+                          "corrupt FLAC precision or order");
   s->shift = (int) fl_sym(rc, S->shf[hv && pt == FT_LPC ? ps->shift : 16],
                           5, (u32) s->shift);
   if (rc->d) FATAL_UNLESS(s->shift <= 15, "corrupt FLAC shift");

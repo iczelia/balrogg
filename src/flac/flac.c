@@ -720,7 +720,8 @@ static void ogg_dec(fx * x) {
     q->lh += p.nseg;
     FATAL_UNLESS(bl <= q->bn - q->bh, "corrupt Ogg FLAC page");
     n = OGG_HDRMIN + p.nseg;
-    memcpy(page + n, q->b + q->bh, bl);  q->bh += bl;  n += bl;
+    if (bl) memcpy(page + n, q->b + q->bh, bl);
+    q->bh += bl;  n += bl;
     if (p.crcok) ogg_crc_set(page, n);
     else wr32le(page + 22, p.crc);
     x->ogg = 0;  put(x, page, n);  x->ogg = 1;

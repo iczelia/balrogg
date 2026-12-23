@@ -37,7 +37,7 @@ typedef int64_t i64;
 #define NA (NM + NX)
 #define HN 64
 #define NNWIN 1024
-#define GN 5
+#define GN 6
 #define GFS 8
 #define RS 20
 #define SFE 4096
@@ -66,12 +66,11 @@ typedef struct {
 } nlf;
 
 typedef struct {
-  ols o;
+  ols o, o2;
   gls g;
   nlf f[3];
   i32 hx[2 * HN];
-  int pos, ef, es, eu, b1, s1, s2, fe;
-  i32 bias[3][3][2][2];
+  int pos, ef, es, eu, b1, s1, fe;
 } chs;
 
 typedef struct {
@@ -92,13 +91,15 @@ struct fl_mdl {
 };
 
 static const fl_cfg CFGS[] = {
-  /* on om kk fs   nn            ns          gn gk sse two */
+  /* on om kk fs   nn                ns            gn gk sse o2
+     o2: a second OLS for the GLS, its forgetting shift in the low four
+     bits and a quarter of its order above them (none: the first's).  */
   {  8,  2, 6, 9, {   16,   0,  0 }, { 11,  0,  0 }, 5, 4, 0, 0 },
   {  8,  8, 6, 9, {  256,  16,  0 }, { 13, 11,  0 }, 5, 4, 0, 0 },
   { 16,  8, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
-  { 16, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
-  { 32, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
-  { 32, 32, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
+  { 16, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 7 },
+  { 32, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 71 },
+  { 32, 16, 5, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 1, 71 },
 };
 
 const fl_cfg * fl_cfg_of(int cfg) {
@@ -322,7 +323,10 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh) {
     chs * s = m->ch + k;
     s->o.n = c->on;  s->o.m = nch > 1 ? c->om : 0;
     s->o.kk = c->kk;  s->o.fs = c->fs;
-    s->g.n = c->gn;  s->g.k = c->gk;
+    s->o2.n = !c->o2 ? 0 : c->o2 >> 4 ? 4 * (c->o2 >> 4) : c->on;
+    s->o2.m = MIN(s->o.m, s->o2.n);
+    s->o2.kk = c->kk;  s->o2.fs = c->o2 & 15;
+    s->g.n = c->gn + (c->gn && c->o2);  s->g.k = c->gk;
     if (c->gn) s->g.w[0] = 65536;
     Fi(3, if (c->nn[i]) nl_init(s->f + i, c->nn[i], c->ns[i])));
   rcm_init(&m->r);
@@ -386,16 +390,17 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
   const i32 * h = s->hx + s->pos;
   const i32 * g = NULL;
   i32 gu[GN];
-  i64 po;
+  i64 po, po2;
   int j, base, P16, P, f, fl, e = 0, a = 0, b = 0, pn[3], u, sg = 0,
       sc = m->sc, q1 = qlog(s->ef), q2 = qlog(s->es), q3 = qlog(s->eu),
-      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v, pb, * bq;
+      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v, pb;
   if (o->m) {
     int rf = ch ? ch - 1 : 1;
     g = m->ch[rf].hx + m->ch[rf].pos;
   }
   po = o->n ? ols_pred(o, h, g) : (i64) h[0] * 65536;
   po = cl64(po, (i64) 1 << 40);
+  po2 = s->o2.n ? cl64(ols_pred(&s->o2, h, g), (i64) 1 << 40) : po;
   base = (int) CLAMP((po + 32768) >> 16, -(1 << 25), 1 << 25);
   P16 = (int) (po >> 12);
   Fj(3, pn[j] = s->f[j].n ? nl_pred(s->f + j) * (1 << m->nsh) : 0;
@@ -405,15 +410,10 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
     gu[2] = h[0] * 16 >> sc;  gu[3] = h[1] * 16 >> sc;
     gu[4] = (hint.on ? (int) CLAMP(hint.v * 16, -(1 << 29), 1 << 29) : P16)
             >> sc;
+    gu[5] = (int) (po2 >> 12) >> sc;
     P16 = (int) cl64(gls_pred(&s->g, gu) * ((i64) 1 << sc), (i64) 1 << 29);
   }
-  { int bc = 0, *bp = NULL;
-    if (m->c.two) {
-      bc = P16 > h[0] * 16;
-      bp = s->bias[s->s1][s->s2][bc];
-      P16 += (bp[0] + bp[1]) >> 5;
-    }
-    pb = P16;  bq = bp; }
+  pb = P16;
   if (hint.on == 2) v = (int) hint.v >> t;
   else {
     int pv16 = P16 >> t, dq, cx;
@@ -482,11 +482,7 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
   }
   x = (i32) ((u32) v << t);
   { i32 d = x * 16 - pb;
-    if (bq) {
-      i32 dd = CLAMP(d, -(1 << 20), 1 << 20) * 16;
-      bq[0] += (dd - bq[0]) >> 4;  bq[1] += (dd - bq[1]) >> 7;
-    }
-    s->s2 = s->s1;  s->s1 = d > 8 ? 1 : d < -8 ? 2 : 0; }
+    s->s1 = d > 8 ? 1 : d < -8 ? 2 : 0; }
   if (hint.on) {
     i64 d = x - hint.v;
     d = ABS(d);
@@ -497,6 +493,7 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
   s->hx[s->pos] = s->hx[s->pos + HN] = x;
   h = s->hx + s->pos;
   if (o->n) ols_upd(m, o, h, g);
+  if (s->o2.n) ols_upd(m, &s->o2, h, g);
   u = (x - base) >> m->nsh;
   Fj(3, if (s->f[j].n) {
     int pj = pn[j] >> m->nsh;

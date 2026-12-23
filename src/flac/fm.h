@@ -68,7 +68,7 @@ typedef struct {
   u8 on, om, kk, fs;
   u16 nn[3];
   u8 ns[3];
-  u8 gn, gk, sse, two;
+  u8 gn, gk, sse, o2;
 } fl_cfg;
 
 typedef struct fl_mdl fl_mdl;
