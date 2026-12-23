@@ -29,5 +29,6 @@ int opus_pack(const char * in, const char * out, int n);
 int opus_unpack(const char * in, const char * out);
 
 const char * opus_mode_version(void);
+void opus_tables_init(void);
 
 #endif

@@ -17,7 +17,10 @@
 #define PVQ_UBAD CW_BAD
 #define PVQ_MIXMAX 4
 
-static int pvq_lev, pvq_tree;
+typedef struct { int pvq_lev, pvq_tree; } ost_42;
+enum { OSTO_42 = OST_NEXT(OSTO_41, ost_41) };
+#define pvq_lev (OS_(ost_42, OSTO_42)->pvq_lev)
+#define pvq_tree (OS_(ost_42, OSTO_42)->pvq_tree)
 #define PVQ_SC   1024
 #define PVQ_FSC  2048
 #define PVQ_INC  128
@@ -38,7 +41,9 @@ static u32 pvq_enc1(int n, const int * y) {
 #define PVQ_SPMAX 32768
 
 static INLINE int pm_lg(u32 x);
-static u32 pvq_x2[256];
+typedef struct { u32 pvq_x2[256]; } ost_43;
+enum { OSTO_43 = OST_NEXT(OSTO_42, ost_42) };
+#define pvq_x2 (OS_(ost_43, OSTO_43)->pvq_x2)
 
 static u32 pvq_widen(u32 * raw, int n, int * scale) {
   int j, lm = 0, w = pvq_tree ? PVQ_SPWT : PVQ_SPWF;
@@ -93,7 +98,9 @@ static prior * prior_feat(int N, int K) {
   return p;
 }
 
-static prior ** split_pr;
+typedef struct { prior ** split_pr; } ost_44;
+enum { OSTO_44 = OST_NEXT(OSTO_43, ost_43) };
+#define split_pr (OS_(ost_44, OSTO_44)->split_pr)
 
 static prior * prior_split(int n1, int n2, int K) {
   prior ** c;
@@ -117,15 +124,34 @@ static int pvq_fits(int N, int K, u32 V) {
          V == cw_V(pvq_ut, N, K);
 }
 
-static int pvq_cum[PVQ_UN + 1];
+typedef struct { int pvq_cum[PVQ_UN + 1]; } ost_45;
+enum { OSTO_45 = OST_NEXT(OSTO_44, ost_44) };
+#define pvq_cum (OS_(ost_45, OSTO_45)->pvq_cum)
 
-static int pvq_ext;
+typedef struct { int pvq_ext; } ost_46;
+enum { OSTO_46 = OST_NEXT(OSTO_45, ost_45) };
+#define pvq_ext (OS_(ost_46, OSTO_46)->pvq_ext)
 
 #define PS_W 256
-static short ps_cur[NB][4][PS_W], ps_prev[NB][4][PS_W], ps_prev2[NB][4][PS_W];
-static int ps_cf[NB][4], ps_pf[NB][4], ps_pf2[NB][4];
-static int ps_ag[NB][4], ps_dg[NB][4];
-static u16 ps_rate[NB][4];
+typedef struct {
+  short ps_cur[NB][4][PS_W], ps_prev[NB][4][PS_W], ps_prev2[NB][4][PS_W];
+} ost_47;
+enum { OSTO_47 = OST_NEXT(OSTO_46, ost_46) };
+#define ps_cur (OS_(ost_47, OSTO_47)->ps_cur)
+#define ps_prev (OS_(ost_47, OSTO_47)->ps_prev)
+#define ps_prev2 (OS_(ost_47, OSTO_47)->ps_prev2)
+typedef struct { int ps_cf[NB][4], ps_pf[NB][4], ps_pf2[NB][4]; } ost_48;
+enum { OSTO_48 = OST_NEXT(OSTO_47, ost_47) };
+#define ps_cf (OS_(ost_48, OSTO_48)->ps_cf)
+#define ps_pf (OS_(ost_48, OSTO_48)->ps_pf)
+#define ps_pf2 (OS_(ost_48, OSTO_48)->ps_pf2)
+typedef struct { int ps_ag[NB][4], ps_dg[NB][4]; } ost_49;
+enum { OSTO_49 = OST_NEXT(OSTO_48, ost_48) };
+#define ps_ag (OS_(ost_49, OSTO_49)->ps_ag)
+#define ps_dg (OS_(ost_49, OSTO_49)->ps_dg)
+typedef struct { u16 ps_rate[NB][4]; } ost_50;
+enum { OSTO_50 = OST_NEXT(OSTO_49, ost_49) };
+#define ps_rate (OS_(ost_50, OSTO_50)->ps_rate)
 
 static void ps_reset(void) {
   int i, j;
@@ -187,20 +213,52 @@ static void ps_store(int b, int r, int off, int N, const int * y) {
 #define PM_CLIM 255
 #define PVQ_SNDENS 4
 
-static short pm_w[PM_SETS][PM_NI], sg_w[SG_SETS][PM_NI];
-static u16 pm_p[PM_NC], sg_p[SG_NC], sn_p[SN_NC];
-static u8 pm_n[PM_NC], sg_n[SG_NC], sn_n[SN_NC];
-static int pvq_bl, om_side;
+typedef struct { short pm_w[PM_SETS][PM_NI], sg_w[SG_SETS][PM_NI]; } ost_51;
+enum { OSTO_51 = OST_NEXT(OSTO_50, ost_50) };
+#define pm_w (OS_(ost_51, OSTO_51)->pm_w)
+#define sg_w (OS_(ost_51, OSTO_51)->sg_w)
+typedef struct { u16 pm_p[PM_NC], sg_p[SG_NC], sn_p[SN_NC]; } ost_52;
+enum { OSTO_52 = OST_NEXT(OSTO_51, ost_51) };
+#define pm_p (OS_(ost_52, OSTO_52)->pm_p)
+#define sg_p (OS_(ost_52, OSTO_52)->sg_p)
+#define sn_p (OS_(ost_52, OSTO_52)->sn_p)
+typedef struct { u8 pm_n[PM_NC], sg_n[SG_NC], sn_n[SN_NC]; } ost_53;
+enum { OSTO_53 = OST_NEXT(OSTO_52, ost_52) };
+#define pm_n (OS_(ost_53, OSTO_53)->pm_n)
+#define sg_n (OS_(ost_53, OSTO_53)->sg_n)
+#define sn_n (OS_(ost_53, OSTO_53)->sn_n)
+typedef struct { int pvq_bl, om_side; } ost_54;
+enum { OSTO_54 = OST_NEXT(OSTO_53, ost_53) };
+#define pvq_bl (OS_(ost_54, OSTO_54)->pvq_bl)
+#define om_side (OS_(ost_54, OSTO_54)->om_side)
 
 enum { PO_BLEND, PO_MIX, PO_MIXX, PO_N };
-static u8 pvq_opt[PVQ_MIXMAX], pvq_dflt[PVQ_MIXMAX];
-static int pvq_smax, pvq_xok;
-static int pvq_free;
-static int om_stat, st_virt;
-static opus_uint64 st_cost[PVQ_MIXMAX][PO_N], st_acc;
-static u32 st_n[PVQ_MIXMAX];
+typedef struct { u8 pvq_opt[PVQ_MIXMAX], pvq_dflt[PVQ_MIXMAX]; } ost_55;
+enum { OSTO_55 = OST_NEXT(OSTO_54, ost_54) };
+#define pvq_opt (OS_(ost_55, OSTO_55)->pvq_opt)
+#define pvq_dflt (OS_(ost_55, OSTO_55)->pvq_dflt)
+typedef struct { int pvq_smax, pvq_xok; } ost_56;
+enum { OSTO_56 = OST_NEXT(OSTO_55, ost_55) };
+#define pvq_smax (OS_(ost_56, OSTO_56)->pvq_smax)
+#define pvq_xok (OS_(ost_56, OSTO_56)->pvq_xok)
+typedef struct { int pvq_free; } ost_57;
+enum { OSTO_57 = OST_NEXT(OSTO_56, ost_56) };
+#define pvq_free (OS_(ost_57, OSTO_57)->pvq_free)
+typedef struct { int om_stat, st_virt; } ost_58;
+enum { OSTO_58 = OST_NEXT(OSTO_57, ost_57) };
+#define om_stat (OS_(ost_58, OSTO_58)->om_stat)
+#define st_virt (OS_(ost_58, OSTO_58)->st_virt)
+typedef struct { opus_uint64 st_cost[PVQ_MIXMAX][PO_N], st_acc; } ost_59;
+enum { OSTO_59 = OST_NEXT(OSTO_58, ost_58) };
+#define st_cost (OS_(ost_59, OSTO_59)->st_cost)
+#define st_acc (OS_(ost_59, OSTO_59)->st_acc)
+typedef struct { u32 st_n[PVQ_MIXMAX]; } ost_60;
+enum { OSTO_60 = OST_NEXT(OSTO_59, ost_59) };
+#define st_n (OS_(ost_60, OSTO_60)->st_n)
 
-static u16 pm_lgt[257];
+typedef struct { u16 pm_lgt[257]; } ost_61;
+enum { OSTO_61 = OST_NEXT(OSTO_60, ost_60) };
+#define pm_lgt (OS_(ost_61, OSTO_61)->pm_lgt)
 
 static void pm_lginit(void) {
   int i, j;
@@ -326,13 +384,37 @@ static int bkt9(int x) {
        : x <= 32 ? 6 : x <= 64 ? 7 : 8;
 }
 
-static int pvq_b, pvq_r, pvq_off;
-static const short * pvq_xs;
-static u32 pvq_pp[PS_W + 1], pvq_px[PS_W + 1];
-static int pvq_hp, pvq_hx;
-static u32 pvq_pp2[PS_W + 1];
-static int pvq_hp2, pvq_sh[10], pvq_right, pvq_cc, pvq_nc;
-static int pvq_ls, pvq_la, pvq_dens;
+typedef struct { int pvq_b, pvq_r, pvq_off; } ost_62;
+enum { OSTO_62 = OST_NEXT(OSTO_61, ost_61) };
+#define pvq_b (OS_(ost_62, OSTO_62)->pvq_b)
+#define pvq_r (OS_(ost_62, OSTO_62)->pvq_r)
+#define pvq_off (OS_(ost_62, OSTO_62)->pvq_off)
+typedef struct { const short * pvq_xs; } ost_63;
+enum { OSTO_63 = OST_NEXT(OSTO_62, ost_62) };
+#define pvq_xs (OS_(ost_63, OSTO_63)->pvq_xs)
+typedef struct { u32 pvq_pp[PS_W + 1], pvq_px[PS_W + 1]; } ost_64;
+enum { OSTO_64 = OST_NEXT(OSTO_63, ost_63) };
+#define pvq_pp (OS_(ost_64, OSTO_64)->pvq_pp)
+#define pvq_px (OS_(ost_64, OSTO_64)->pvq_px)
+typedef struct { int pvq_hp, pvq_hx; } ost_65;
+enum { OSTO_65 = OST_NEXT(OSTO_64, ost_64) };
+#define pvq_hp (OS_(ost_65, OSTO_65)->pvq_hp)
+#define pvq_hx (OS_(ost_65, OSTO_65)->pvq_hx)
+typedef struct { u32 pvq_pp2[PS_W + 1]; } ost_66;
+enum { OSTO_66 = OST_NEXT(OSTO_65, ost_65) };
+#define pvq_pp2 (OS_(ost_66, OSTO_66)->pvq_pp2)
+typedef struct { int pvq_hp2, pvq_sh[10], pvq_right, pvq_cc, pvq_nc; } ost_67;
+enum { OSTO_67 = OST_NEXT(OSTO_66, ost_66) };
+#define pvq_hp2 (OS_(ost_67, OSTO_67)->pvq_hp2)
+#define pvq_sh (OS_(ost_67, OSTO_67)->pvq_sh)
+#define pvq_right (OS_(ost_67, OSTO_67)->pvq_right)
+#define pvq_cc (OS_(ost_67, OSTO_67)->pvq_cc)
+#define pvq_nc (OS_(ost_67, OSTO_67)->pvq_nc)
+typedef struct { int pvq_ls, pvq_la, pvq_dens; } ost_68;
+enum { OSTO_68 = OST_NEXT(OSTO_67, ost_67) };
+#define pvq_ls (OS_(ost_68, OSTO_68)->pvq_ls)
+#define pvq_la (OS_(ost_68, OSTO_68)->pvq_la)
+#define pvq_dens (OS_(ost_68, OSTO_68)->pvq_dens)
 
 static int pvq_share(const u32 * pre, int a, int N1, int N) {
   u32 L = pre[a + N1] - pre[a], R = pre[a + N] - pre[a + N1];
@@ -373,9 +455,17 @@ static INLINE void pvq_count(const u32 * o, int k) {
 }
 
 #define PX_NC (PVQ_MIXMAX * 4 * 16 * 11 * 2)
-static short px_w[PM_SETS][16];
-static u16 px_p[PM_NC], px_e[4][PX_NC];
-static u8 px_n[PM_NC], px_en[4][PX_NC];
+typedef struct { short px_w[PM_SETS][16]; } ost_69;
+enum { OSTO_69 = OST_NEXT(OSTO_68, ost_68) };
+#define px_w (OS_(ost_69, OSTO_69)->px_w)
+typedef struct { u16 px_p[PM_NC], px_e[4][PX_NC]; } ost_70;
+enum { OSTO_70 = OST_NEXT(OSTO_69, ost_69) };
+#define px_p (OS_(ost_70, OSTO_70)->px_p)
+#define px_e (OS_(ost_70, OSTO_70)->px_e)
+typedef struct { u8 px_n[PM_NC], px_en[4][PX_NC]; } ost_71;
+enum { OSTO_71 = OST_NEXT(OSTO_70, ost_70) };
+#define px_n (OS_(ost_71, OSTO_71)->px_n)
+#define px_en (OS_(ost_71, OSTO_71)->px_en)
 
 static void px_reset(void) {
   int i, j;
@@ -388,8 +478,12 @@ static INLINE i32 pvq_kpre(const u32 * pre, int K, int a, int N1, int N) {
   return pvq_khat(K, pre[a + N1] - pre[a], pre[a + N] - pre[a]);
 }
 
+typedef struct { u32 pvq_split_cum[3][PVQ_UK + 2]; } ost_72;
+enum { OSTO_72 = OST_NEXT(OSTO_71, ost_71) };
+#define pvq_split_cum (OS_(ost_72, OSTO_72)->pvq_split_cum)
+
 static int pvq_split(int dep, int N, int K, int a, int N1, int par, int k) {
-  static u32 cum[3][PVQ_UK + 2];
+  u32 (* cum)[PVQ_UK + 2] = pvq_split_cum;
   u32 o[3];
   i32 kx = -1, kp = -1;
   int sp = 0, sx = 0, lo = 0, hi = K + 1, step = 0, bk = bkt9(K), cb, i;
@@ -438,8 +532,12 @@ static int pvq_split(int dep, int N, int K, int a, int N1, int par, int k) {
   return lo;
 }
 
+typedef struct { u32 pvq_splitx_cum[3][PVQ_UK + 2]; } ost_73;
+enum { OSTO_73 = OST_NEXT(OSTO_72, ost_72) };
+#define pvq_splitx_cum (OS_(ost_73, OSTO_73)->pvq_splitx_cum)
+
 static int pvq_splitx(int dep, int N, int K, int a, int N1, int par, int k) {
-  static u32 cum[3][PVQ_UK + 2];
+  u32 (* cum)[PVQ_UK + 2] = pvq_splitx_cum;
   u32 o[3];
   i32 kx = -1, kp = -1, k2 = -1;
   i32 ku = (i32) (((opus_uint64) K * (u32) N1 << 8) / (u32) N);
@@ -505,10 +603,14 @@ static int pvq_splitx(int dep, int N, int K, int a, int N1, int par, int k) {
 
 #define BL_LR    6
 #define BL_LR2   4
-static int bl_lr = BL_LR;
+typedef struct { int bl_lr; } ost_74;
+enum { OSTO_74 = OST_NEXT(OSTO_73, ost_73) };
+#define bl_lr (OS_(ost_74, OSTO_74)->bl_lr)
 #define BL_FLOOR 512
 
-static i32 bl_w[8 * 9 * 4][3];
+typedef struct { i32 bl_w[8 * 9 * 4][3]; } ost_75;
+enum { OSTO_75 = OST_NEXT(OSTO_74, ost_74) };
+#define bl_w (OS_(ost_75, OSTO_75)->bl_w)
 
 static void bl_reset(void) {
   int i;
@@ -563,8 +665,12 @@ static void bl_learn(const blx * x, int k) {
   pvq_count(x->o, k);
 }
 
+typedef struct { u32 pvq_blend_cum[PVQ_UK + 3]; } ost_76;
+enum { OSTO_76 = OST_NEXT(OSTO_75, ost_75) };
+#define pvq_blend_cum (OS_(ost_76, OSTO_76)->pvq_blend_cum)
+
 static int pvq_blend(int dep, int N, int K, int a, int N1, int par, int k) {
-  static u32 cum[PVQ_UK + 3];
+  u32 * cum = pvq_blend_cum;
   blx x;
   u32 ft = bl_cum(dep, N, K, a, N1, par, cum, &x), s, e;
   int n = K + 1;
@@ -633,7 +739,9 @@ static int pvq_sign(int a, int mag, int neg) {
   }
 }
 
-static const int * pvq_y0;
+typedef struct { const int * pvq_y0; } ost_77;
+enum { OSTO_77 = OST_NEXT(OSTO_76, ost_76) };
+#define pvq_y0 (OS_(ost_77, OSTO_77)->pvq_y0)
 
 static INLINE mctx * pctx_flat(int band, int dep, int N, int K) {
   int v = om_feat & OF_FTRANS ? orec_trans & 1 : 0;
@@ -736,8 +844,12 @@ static void pvq_pick(int lam) {
     Fi(pvq_smax, pvq_opt[i] = (u8) (r % no);  r /= no));
 }
 
+typedef struct { int pvq_note_y[PVQ_UN + 2]; } ost_78;
+enum { OSTO_78 = OST_NEXT(OSTO_77, ost_77) };
+#define pvq_note_y (OS_(ost_78, OSTO_78)->pvq_note_y)
+
 static void pvq_note(int b, int N, int K, u32 v) {
-  static int y[PVQ_UN + 2];
+  int * y = pvq_note_y;
   int r = orec_pvqrole & 3;
   cw_dec(pvq_ut, N, K, v, y);
   ps_open(b, r);  ps_store(b, r, ps_at(N), N, y);

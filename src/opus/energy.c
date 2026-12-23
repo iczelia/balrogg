@@ -12,12 +12,21 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-static int th_cur[NB], th_curq[NB];
-static int th_band = -1, th_k, th_frame = -1;
+typedef struct { int th_cur[NB], th_curq[NB]; } ost_86;
+enum { OSTO_86 = OST_NEXT(OSTO_85, ost_85) };
+#define th_cur (OS_(ost_86, OSTO_86)->th_cur)
+#define th_curq (OS_(ost_86, OSTO_86)->th_curq)
+typedef struct { int th_band, th_k, th_frame; } ost_87;
+enum { OSTO_87 = OST_NEXT(OSTO_86, ost_86) };
+#define th_band (OS_(ost_87, OSTO_87)->th_band)
+#define th_k (OS_(ost_87, OSTO_87)->th_k)
+#define th_frame (OS_(ost_87, OSTO_87)->th_frame)
 
 #define TN_W 16
 typedef struct { u16 tag;  i16 v;  u16 qn;  int frame; } tnode;
-static tnode tn[NB][8][TN_W];
+typedef struct { tnode tn[NB][8][TN_W]; } ost_88;
+enum { OSTO_88 = OST_NEXT(OSTO_87, ost_87) };
+#define tn (OS_(ost_88, OSTO_88)->tn)
 
 static void th_reset(void) {
   int i;
@@ -112,9 +121,21 @@ static void om_theta(oprec * op, int b) {
   th_close(&t, b, v);
 }
 
-static int fr_qi[NB][2], fr_fv[NB][2], fr_fn[NB][2], fr_frame = -1;
+typedef struct {
+  int fr_qi[NB][2], fr_fv[NB][2], fr_fn[NB][2], fr_frame;
+} ost_89;
+enum { OSTO_89 = OST_NEXT(OSTO_88, ost_88) };
+#define fr_qi (OS_(ost_89, OSTO_89)->fr_qi)
+#define fr_fv (OS_(ost_89, OSTO_89)->fr_fv)
+#define fr_fn (OS_(ost_89, OSTO_89)->fr_fn)
+#define fr_frame (OS_(ost_89, OSTO_89)->fr_frame)
 
-static u8 fr_tf[NB], fr_dyn[NB], pf_tf[NB], pf_dyn[NB];
+typedef struct { u8 fr_tf[NB], fr_dyn[NB], pf_tf[NB], pf_dyn[NB]; } ost_90;
+enum { OSTO_90 = OST_NEXT(OSTO_89, ost_89) };
+#define fr_tf (OS_(ost_90, OSTO_90)->fr_tf)
+#define fr_dyn (OS_(ost_90, OSTO_90)->fr_dyn)
+#define pf_tf (OS_(ost_90, OSTO_90)->pf_tf)
+#define pf_dyn (OS_(ost_90, OSTO_90)->pf_dyn)
 
 static void fr_reset(void) {
   fr_frame = -1;
@@ -134,10 +155,23 @@ static void fr_sync(void) {
   }
 }
 
-static i32 en_E[2][NB], en_P[2][NB], en_acc[2];
-static int en_frame = -1;
-static u8 dn_est[NB];
-static int dn_frame = -1, dn_band, dn_k, dn_short;
+typedef struct { i32 en_E[2][NB], en_P[2][NB], en_acc[2]; } ost_91;
+enum { OSTO_91 = OST_NEXT(OSTO_90, ost_90) };
+#define en_E (OS_(ost_91, OSTO_91)->en_E)
+#define en_P (OS_(ost_91, OSTO_91)->en_P)
+#define en_acc (OS_(ost_91, OSTO_91)->en_acc)
+typedef struct { int en_frame; } ost_92;
+enum { OSTO_92 = OST_NEXT(OSTO_91, ost_91) };
+#define en_frame (OS_(ost_92, OSTO_92)->en_frame)
+typedef struct { u8 dn_est[NB]; } ost_93;
+enum { OSTO_93 = OST_NEXT(OSTO_92, ost_92) };
+#define dn_est (OS_(ost_93, OSTO_93)->dn_est)
+typedef struct { int dn_frame, dn_band, dn_k, dn_short; } ost_94;
+enum { OSTO_94 = OST_NEXT(OSTO_93, ost_93) };
+#define dn_frame (OS_(ost_94, OSTO_94)->dn_frame)
+#define dn_band (OS_(ost_94, OSTO_94)->dn_band)
+#define dn_k (OS_(ost_94, OSTO_94)->dn_k)
+#define dn_short (OS_(ost_94, OSTO_94)->dn_short)
 
 static void en_reset(void) {
   memset(en_E, 0, sizeof en_E);  memset(en_P, 0, sizeof en_P);

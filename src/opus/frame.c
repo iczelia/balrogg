@@ -55,12 +55,23 @@ enum { GAP_LIBOPUS, GAP_LAVC, GAP_OTHER, GAP_NCLS };
 #define FH_N   4
 #define FH_CAP 1276
 
-static int gap_cls;
-static u32 fh_lo, fh_span;
+typedef struct { int gap_cls; } ost_126;
+enum { OSTO_126 = OST_NEXT(OSTO_125, ost_125) };
+#define gap_cls (OS_(ost_126, OSTO_126)->gap_cls)
+typedef struct { u32 fh_lo, fh_span; } ost_127;
+enum { OSTO_127 = OST_NEXT(OSTO_126, ost_126) };
+#define fh_lo (OS_(ost_127, OSTO_127)->fh_lo)
+#define fh_span (OS_(ost_127, OSTO_127)->fh_span)
 static void resid(okey base, opus_int64 * v);
-static u8 fh[FH_N][FH_CAP];
-static u32 fhn[FH_N];
-static int fh_at;
+typedef struct { u8 fh[FH_N][FH_CAP]; } ost_128;
+enum { OSTO_128 = OST_NEXT(OSTO_127, ost_127) };
+#define fh (OS_(ost_128, OSTO_128)->fh)
+typedef struct { u32 fhn[FH_N]; } ost_129;
+enum { OSTO_129 = OST_NEXT(OSTO_128, ost_128) };
+#define fhn (OS_(ost_129, OSTO_129)->fhn)
+typedef struct { int fh_at; } ost_130;
+enum { OSTO_130 = OST_NEXT(OSTO_129, ost_129) };
+#define fh_at (OS_(ost_130, OSTO_130)->fh_at)
 #define FH(j)  fh[(fh_at + (j)) % FH_N]
 #define FHN(j) fhn[(fh_at + (j)) % FH_N]
 
@@ -205,8 +216,12 @@ static void oc_packet_trailer(int n, u8 * t) {
     t[i] = (u8) b);
 }
 
-static u8 oh_prev[OC_HEADMAX];
-static int oh_n;
+typedef struct { u8 oh_prev[OC_HEADMAX]; } ost_131;
+enum { OSTO_131 = OST_NEXT(OSTO_130, ost_130) };
+#define oh_prev (OS_(ost_131, OSTO_131)->oh_prev)
+typedef struct { int oh_n; } ost_132;
+enum { OSTO_132 = OST_NEXT(OSTO_131, ost_131) };
+#define oh_n (OS_(ost_132, OSTO_132)->oh_n)
 
 static void oh_reset(void) {
   static const u8 dflt[19] = { 'O', 'p', 'u', 's', 'H', 'e', 'a', 'd',

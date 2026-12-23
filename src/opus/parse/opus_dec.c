@@ -53,7 +53,7 @@ OpusDecoder *opus_decoder_create(int channels)
 {
    OpusDecoder *st;
    if (channels != 1 && channels != 2) return NULL;
-   st = (OpusDecoder *) calloc(1, sizeof(*st));
+   st = (OpusDecoder *) xcalloc(1, sizeof(*st));
    if (st == NULL) return NULL;
    st->stream_channels = st->channels = channels;
    st->DecControl.API_sampleRate = 48000;
@@ -65,7 +65,7 @@ OpusDecoder *opus_decoder_create(int channels)
    return st;
 }
 
-void opus_decoder_destroy(OpusDecoder *st) { free(st); }
+void opus_decoder_destroy(OpusDecoder *st) { xfree(st); }
 
 static int parse_size(const unsigned char *data, opus_int32 len, opus_int16 *size)
 {

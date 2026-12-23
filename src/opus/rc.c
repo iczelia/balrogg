@@ -15,10 +15,18 @@
 #define OM_ENC 1
 #define OM_DEC 2
 
-static int om_mode;
-static rc_enc * E;
-static rc_dec * D;
-static opa * om_acm;
+typedef struct { int om_mode; } ost_0;
+enum { OSTO_0 = 0 };
+#define om_mode (OS_(ost_0, OSTO_0)->om_mode)
+typedef struct { rc_enc * E; } ost_1;
+enum { OSTO_1 = OST_NEXT(OSTO_0, ost_0) };
+#define E (OS_(ost_1, OSTO_1)->E)
+typedef struct { rc_dec * D; } ost_2;
+enum { OSTO_2 = OST_NEXT(OSTO_1, ost_1) };
+#define D (OS_(ost_2, OSTO_2)->D)
+typedef struct { opa * om_acm; } ost_3;
+enum { OSTO_3 = OST_NEXT(OSTO_2, ost_2) };
+#define om_acm (OS_(ost_3, OSTO_3)->om_acm)
 
 static INLINE int om_fbit(u32 p0, int bit) {
   if (om_mode == OM_DEC) return rc_dec_bit_raw(D, p0);
@@ -84,8 +92,12 @@ static INLINE u32 orc_dec_uni(rc_dec * d, u32 ft) {
 #define OF_ACMF   0x4000000
 #define OF_ACMP   0xF8000000u
 #define OF_ACMP1  0x8000000
-static unsigned om_feat;
-static int om_nodyn;
+typedef struct { unsigned om_feat; } ost_4;
+enum { OSTO_4 = OST_NEXT(OSTO_3, ost_3) };
+#define om_feat (OS_(ost_4, OSTO_4)->om_feat)
+typedef struct { int om_nodyn; } ost_5;
+enum { OSTO_5 = OST_NEXT(OSTO_4, ost_4) };
+#define om_nodyn (OS_(ost_5, OSTO_5)->om_nodyn)
 #define OM_DYN (!om_nodyn)
 
 static int om_opaf(u32 f) {
@@ -94,9 +106,9 @@ static int om_opaf(u32 f) {
          (f & OF_ACMF ? OPA_FS : 0) | (int) ((f & OF_ACMP) / OF_ACMP1) << 9;
 }
 
-#ifdef BLR_PROFILE
-static int om_comp = P_OOTHER;
-#endif
+typedef struct { int om_comp; } ost_6;
+enum { OSTO_6 = OST_NEXT(OSTO_5, ost_5) };
+#define om_comp (OS_(ost_6, OSTO_6)->om_comp)
 
 static int om_acm_bit(void * ctx, int bit, u32 p0) {
   (void) ctx;

@@ -122,8 +122,13 @@ static void bits_note(const oprec * op, int b, int c, int nb, int g1, int v) {
   if (OM_TRACK) en_bits(op->site, b, c, nb, v);
 }
 
-static u32 ap_cs[1026], ap_ks[PVQ_UK + 3];
-static blx ap_bx;
+typedef struct { u32 ap_cs[1026], ap_ks[PVQ_UK + 3]; } ost_95;
+enum { OSTO_95 = OST_NEXT(OSTO_94, ost_94) };
+#define ap_cs (OS_(ost_95, OSTO_95)->ap_cs)
+#define ap_ks (OS_(ost_95, OSTO_95)->ap_ks)
+typedef struct { blx ap_bx; } ost_96;
+enum { OSTO_96 = OST_NEXT(OSTO_95, ost_95) };
+#define ap_bx (OS_(ost_96, OSTO_96)->ap_bx)
 
 static void ap_fill(opa_pri * ap, const mctx * t) {
   ap->kind = OPA_CUM;  ap->cum = ap_cs;  ap->n = (int) t->n;

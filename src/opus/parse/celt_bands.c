@@ -29,8 +29,6 @@
 
 #include "celt.h"
 
-int orec_pvqoff, orec_pvqrole, orec_frame;
-int orec_pdep, orec_pB, orec_pb, orec_tfc;
 
 #define FRAC_MUL16(a,b) ((16384+((opus_int32)(opus_int16)(a)*(opus_int16)(b)))>>15)
 
@@ -82,6 +80,17 @@ static int compute_qn(int N, int b, int offset, int pulse_cap, int stereo)
 
 #define THETA_L2T_OFF (1 << 30)
 static opus_int32 theta_l2t[16385];
+
+void celt_theta_init(void)
+{
+   int itheta;
+   for (itheta = 1; itheta < 16384; itheta++)
+   {
+      int imid = bitexact_cos((opus_int16)itheta);
+      int iside = bitexact_cos((opus_int16)(16384-itheta));
+      theta_l2t[itheta] = bitexact_log2tan(iside,imid) + THETA_L2T_OFF;
+   }
+}
 
 struct band_ctx {
    const CELTMode *m;

@@ -27,7 +27,6 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "silk.h"
 
-int orec_sfr, orec_spos, orec_sinfo, orec_sctx = -1;
 
 int silk_shape(int a, int b) {
     int t = a + b;

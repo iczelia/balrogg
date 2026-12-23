@@ -19,13 +19,27 @@
 #define SC_LR2 32
 #define SC_N0  2
 
-static u32 (* sct)[16];
-static blr_map sc_map;
-static i32 scw[SC_NW][SC_NI];
-static int sc_lr = SC_LR;
-static int sc_rt[SC_LIM + 1];
-static i16 sc_str[4096];
-static i16 sc_lg[1025];
+typedef struct { u32 (* sct)[16]; } ost_79;
+enum { OSTO_79 = OST_NEXT(OSTO_78, ost_78) };
+#define sct (OS_(ost_79, OSTO_79)->sct)
+typedef struct { blr_map sc_map; } ost_80;
+enum { OSTO_80 = OST_NEXT(OSTO_79, ost_79) };
+#define sc_map (OS_(ost_80, OSTO_80)->sc_map)
+typedef struct { i32 scw[SC_NW][SC_NI]; } ost_81;
+enum { OSTO_81 = OST_NEXT(OSTO_80, ost_80) };
+#define scw (OS_(ost_81, OSTO_81)->scw)
+typedef struct { int sc_lr; } ost_82;
+enum { OSTO_82 = OST_NEXT(OSTO_81, ost_81) };
+#define sc_lr (OS_(ost_82, OSTO_82)->sc_lr)
+typedef struct { int sc_rt[SC_LIM + 1]; } ost_83;
+enum { OSTO_83 = OST_NEXT(OSTO_82, ost_82) };
+#define sc_rt (OS_(ost_83, OSTO_83)->sc_rt)
+typedef struct { i16 sc_str[4096]; } ost_84;
+enum { OSTO_84 = OST_NEXT(OSTO_83, ost_83) };
+#define sc_str (OS_(ost_84, OSTO_84)->sc_str)
+typedef struct { i16 sc_lg[1025]; } ost_85;
+enum { OSTO_85 = OST_NEXT(OSTO_84, ost_84) };
+#define sc_lg (OS_(ost_85, OSTO_85)->sc_lg)
 
 static void scm_init(void) {
   int i, j;

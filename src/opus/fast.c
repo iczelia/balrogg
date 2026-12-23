@@ -41,10 +41,20 @@ static INLINE int zbit_at(zc * c, u16 init, int bit, int lim) {
   return zbit(c, bit, lim);
 }
 
-static blr_file * zr_file;
-static opus_uint64 zr_acc;
-static int zr_n;
-static sz zr_pos, zr_off, zr_len;
+typedef struct { blr_file * zr_file; } ost_97;
+enum { OSTO_97 = OST_NEXT(OSTO_96, ost_96) };
+#define zr_file (OS_(ost_97, OSTO_97)->zr_file)
+typedef struct { opus_uint64 zr_acc; } ost_98;
+enum { OSTO_98 = OST_NEXT(OSTO_97, ost_97) };
+#define zr_acc (OS_(ost_98, OSTO_98)->zr_acc)
+typedef struct { int zr_n; } ost_99;
+enum { OSTO_99 = OST_NEXT(OSTO_98, ost_98) };
+#define zr_n (OS_(ost_99, OSTO_99)->zr_n)
+typedef struct { sz zr_pos, zr_off, zr_len; } ost_100;
+enum { OSTO_100 = OST_NEXT(OSTO_99, ost_99) };
+#define zr_pos (OS_(ost_100, OSTO_100)->zr_pos)
+#define zr_off (OS_(ost_100, OSTO_100)->zr_off)
+#define zr_len (OS_(ost_100, OSTO_100)->zr_len)
 
 static void zr_start(blr_file * f, sz off, sz len) {
   zr_file = f;  zr_acc = 0;  zr_n = 0;
@@ -75,8 +85,12 @@ static INLINE u32 zraw(u32 v, int n) {
   return v;
 }
 
-static u16 zr_rcp[257];
-static u32 zr_ucum[257];
+typedef struct { u16 zr_rcp[257]; } ost_101;
+enum { OSTO_101 = OST_NEXT(OSTO_100, ost_100) };
+#define zr_rcp (OS_(ost_101, OSTO_101)->zr_rcp)
+typedef struct { u32 zr_ucum[257]; } ost_102;
+enum { OSTO_102 = OST_NEXT(OSTO_101, ost_101) };
+#define zr_ucum (OS_(ost_102, OSTO_102)->zr_ucum)
 
 static void zr_init(void) {
   int i;
@@ -102,9 +116,15 @@ static u32 zuni(u32 v, u32 V) {
   return base;
 }
 
-static zc * za;
-static u32 zan;
-static sz zacap;
+typedef struct { zc * za; } ost_103;
+enum { OSTO_103 = OST_NEXT(OSTO_102, ost_102) };
+#define za (OS_(ost_103, OSTO_103)->za)
+typedef struct { u32 zan; } ost_104;
+enum { OSTO_104 = OST_NEXT(OSTO_103, ost_103) };
+#define zan (OS_(ost_104, OSTO_104)->zan)
+typedef struct { sz zacap; } ost_105;
+enum { OSTO_105 = OST_NEXT(OSTO_104, ost_104) };
+#define zacap (OS_(ost_105, OSTO_105)->zacap)
 
 static u32 za_alloc(int n) {
   u32 o;
@@ -145,7 +165,9 @@ static INLINE int zt_code(u32 o, int n, int v, int lim) {
   return lo;
 }
 
-static u32 zcum[1026];
+typedef struct { u32 zcum[1026]; } ost_106;
+enum { OSTO_106 = OST_NEXT(OSTO_105, ost_105) };
+#define zcum (OS_(ost_106, OSTO_106)->zcum)
 
 static int z_native(const oprec * op, int n) {
   int i;
@@ -178,9 +200,15 @@ typedef struct {
   int n;
   u32 slot[ZT_C];
 } ztabe;
-static ztabe zt_tab[ZT_N];
-static int zt_ntab;
-static int zt_map[1024];
+typedef struct { ztabe zt_tab[ZT_N]; } ost_107;
+enum { OSTO_107 = OST_NEXT(OSTO_106, ost_106) };
+#define zt_tab (OS_(ost_107, OSTO_107)->zt_tab)
+typedef struct { int zt_ntab; } ost_108;
+enum { OSTO_108 = OST_NEXT(OSTO_107, ost_107) };
+#define zt_ntab (OS_(ost_108, OSTO_108)->zt_ntab)
+typedef struct { int zt_map[1024]; } ost_109;
+enum { OSTO_109 = OST_NEXT(OSTO_108, ost_108) };
+#define zt_map (OS_(ost_109, OSTO_109)->zt_map)
 
 static ztabe * zt_find(const oprec * op) {
   const void * pdf = op->pdf;
@@ -215,18 +243,41 @@ typedef struct {
   u32 theta[3][257][9][8];
   zc rep[NB][8][8];
 } ozt;
-static ozt * zt;
-static u32 * zp_row, * zp_k;
-static u32 zp_nk;
-static sz zp_ck;
-static zc * zq;
-static u32 zqn, * zq_ix;
-static sz zqcap;
+typedef struct { ozt * zt; } ost_110;
+enum { OSTO_110 = OST_NEXT(OSTO_109, ost_109) };
+#define zt (OS_(ost_110, OSTO_110)->zt)
+typedef struct { u32 * zp_row, * zp_k; } ost_111;
+enum { OSTO_111 = OST_NEXT(OSTO_110, ost_110) };
+#define zp_row (OS_(ost_111, OSTO_111)->zp_row)
+#define zp_k (OS_(ost_111, OSTO_111)->zp_k)
+typedef struct { u32 zp_nk; } ost_112;
+enum { OSTO_112 = OST_NEXT(OSTO_111, ost_111) };
+#define zp_nk (OS_(ost_112, OSTO_112)->zp_nk)
+typedef struct { sz zp_ck; } ost_113;
+enum { OSTO_113 = OST_NEXT(OSTO_112, ost_112) };
+#define zp_ck (OS_(ost_113, OSTO_113)->zp_ck)
+typedef struct { zc * zq; } ost_114;
+enum { OSTO_114 = OST_NEXT(OSTO_113, ost_113) };
+#define zq (OS_(ost_114, OSTO_114)->zq)
+typedef struct { u32 zqn, * zq_ix; } ost_115;
+enum { OSTO_115 = OST_NEXT(OSTO_114, ost_114) };
+#define zqn (OS_(ost_115, OSTO_115)->zqn)
+#define zq_ix (OS_(ost_115, OSTO_115)->zq_ix)
+typedef struct { sz zqcap; } ost_116;
+enum { OSTO_116 = OST_NEXT(OSTO_115, ost_115) };
+#define zqcap (OS_(ost_116, OSTO_116)->zqcap)
 #define ZP_IX(d, t, b, n) \
   ((((sz) (d) * 2 + (sz) (t)) * 21 + (sz) (b)) * (PVQ_UN + 1) + (sz) (n))
 
-static u8 zs_hist[OREC_S_COUNT];
-static int zs_frame = -1, zs_ltf, zs_tf[NB], zs_ptf[NB];
+typedef struct { u8 zs_hist[OREC_S_COUNT]; } ost_117;
+enum { OSTO_117 = OST_NEXT(OSTO_116, ost_116) };
+#define zs_hist (OS_(ost_117, OSTO_117)->zs_hist)
+typedef struct { int zs_frame, zs_ltf, zs_tf[NB], zs_ptf[NB]; } ost_118;
+enum { OSTO_118 = OST_NEXT(OSTO_117, ost_117) };
+#define zs_frame (OS_(ost_118, OSTO_118)->zs_frame)
+#define zs_ltf (OS_(ost_118, OSTO_118)->zs_ltf)
+#define zs_tf (OS_(ost_118, OSTO_118)->zs_tf)
+#define zs_ptf (OS_(ost_118, OSTO_118)->zs_ptf)
 
 static void oz_reset(void) {
   zs_frame = -1;  zs_ltf = 0;
@@ -403,9 +454,17 @@ static u32 oz_split_tree(int dep, int N, int K) {
   return *s - 1;
 }
 
-static int * zw_y;
-static int zw_pos, zw_n, zw_k;
-static u32 zw_i;
+typedef struct { int * zw_y; } ost_119;
+enum { OSTO_119 = OST_NEXT(OSTO_118, ost_118) };
+#define zw_y (OS_(ost_119, OSTO_119)->zw_y)
+typedef struct { int zw_pos, zw_n, zw_k; } ost_120;
+enum { OSTO_120 = OST_NEXT(OSTO_119, ost_119) };
+#define zw_pos (OS_(ost_120, OSTO_120)->zw_pos)
+#define zw_n (OS_(ost_120, OSTO_120)->zw_n)
+#define zw_k (OS_(ost_120, OSTO_120)->zw_k)
+typedef struct { u32 zw_i; } ost_121;
+enum { OSTO_121 = OST_NEXT(OSTO_120, ost_120) };
+#define zw_i (OS_(ost_121, OSTO_121)->zw_i)
 
 static void zw_to(int at) {
   int n = zw_n, k = zw_k;
@@ -421,8 +480,13 @@ static void zw_to(int at) {
   zw_n = n;  zw_k = k;  zw_i = i;
 }
 
-static int zl_a, zl_k;
-static u32 zl_i;
+typedef struct { int zl_a, zl_k; } ost_122;
+enum { OSTO_122 = OST_NEXT(OSTO_121, ost_121) };
+#define zl_a (OS_(ost_122, OSTO_122)->zl_a)
+#define zl_k (OS_(ost_122, OSTO_122)->zl_k)
+typedef struct { u32 zl_i; } ost_123;
+enum { OSTO_123 = OST_NEXT(OSTO_122, ost_122) };
+#define zl_i (OS_(ost_123, OSTO_123)->zl_i)
 
 static void oz_pvq(int a, int N, int K, int dep, int last) {
   int * y = zw_y;
@@ -466,6 +530,10 @@ static void oz_pvq(int a, int N, int K, int dep, int last) {
   }
 }
 
+typedef struct { int oz_uint_y[PVQ_UN + 2]; } ost_124;
+enum { OSTO_124 = OST_NEXT(OSTO_123, ost_123) };
+#define oz_uint_y (OS_(ost_124, OSTO_124)->oz_uint_y)
+
 static int oz_uint(oprec * op) {
   u32 V = op->nsym;
   int v = op->v;
@@ -479,8 +547,7 @@ static int oz_uint(oprec * op) {
                       om_mode != OM_DEC && x == last, ZL_SIDE))
       return (int) last;
     if (oz_pdep && pvq_fits(N, K, V)) {
-      static int y[PVQ_UN + 2];
-      zw_y = y;  zw_pos = 0;  zw_n = N;  zw_k = K;  zw_i = x;
+      zw_y = oz_uint_y;  zw_pos = 0;  zw_n = N;  zw_k = K;  zw_i = x;
       oz_pvq(0, N, K, 0, 1);
       if (om_mode == OM_DEC) x = cw_idx(pvq_ut, N, zw_y, zl_a, zl_i, zl_k);
     } else if (hv) {

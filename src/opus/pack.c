@@ -179,12 +179,14 @@ static int om_open(ogg_demux * dx, blr_file * raw, const char * in) {
 }
 
 int opus_classify(const char * in) {
-  blr_file * raw = bf_open(in, 0);
+  blr_file * raw;
   ostream s;
   ogg_demux dx;
   sz off = 0;
   int k = -1;
   memset(&s, 0, sizeof s);
+  opus_enter();
+  raw = bf_open(in, 0);
   if (!om_open(&dx, raw, in) && !parse_stream(dx.view, &off, &s))
     k = st_class(dx.view, &s);
   st_free(&s);  om_close(raw, &dx);
@@ -192,7 +194,7 @@ int opus_classify(const char * in) {
 }
 
 int opus_pack_classed(const char * in, const char * out, const int * cfg) {
-  blr_file * raw = bf_open(in, 0), * input, * output = NULL;
+  blr_file * raw, * input, * output = NULL;
   archive a;
   ocfg c;
   ostream s;
@@ -201,6 +203,8 @@ int opus_pack_classed(const char * in, const char * out, const int * cfg) {
   const ocfg * row;
   int rc = BLR_EXIT_OK, act = RA_OWN, i, id;
 
+  opus_enter();
+  raw = bf_open(in, 0);
   om_length(raw->len);
   memset(&s, 0, sizeof s);
   if (om_open(&dx, raw, in) || parse_stream(dx.view, &off, &s)) {
@@ -254,13 +258,18 @@ int opus_unpack(const char * in, const char * out) {
   oc_state cs;
   archive a;
   OpusDecoder ** dec = NULL;
-  oc_state * cx = xcalloc(256, sizeof *cx);
-  u8 * packet = xmalloc(2 * OPUS_MAXPKT), * msb = xmalloc(OPUS_MAXPKT);
-  blr_file * input = bf_open(in, 0), * output = NULL;
+  oc_state * cx;
+  u8 * packet, * msb;
+  blr_file * input, * output = NULL;
   page_writer w;
   ocfg cf;
   int i, err = 0, rc = BLR_EXIT_REFUSED, links = 0, more, ndec = 0, gap, ext;
   u32 u = 0;
+
+  opus_enter();
+  cx = xcalloc(256, sizeof *cx);
+  packet = xmalloc(2 * OPUS_MAXPKT);  msb = xmalloc(OPUS_MAXPKT);
+  input = bf_open(in, 0);
 
   memset(&w, 0, sizeof w);  memset(&d, 0, sizeof d);
   memset(&s, 0, sizeof s);

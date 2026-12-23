@@ -103,6 +103,7 @@ static OPUS_INLINE int bits2pulses_search(const CELTMode *m, int band, int LM, i
 #define CELT_B2P_ROWS 105
 extern unsigned char celt_b2p[CELT_B2P_ROWS][256];
 extern int celt_split[CELT_B2P_ROWS];
+void celt_theta_init(void);
 
 static OPUS_INLINE int bits2pulses(const CELTMode *m, int band, int LM, int bits)
 {

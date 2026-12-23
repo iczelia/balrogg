@@ -29,12 +29,6 @@
 
 #include "celt.h"
 
-int orec_band, orec_ch, orec_LM, orec_intra, orec_band1, orec_bLM;
-int orec_pvqN, orec_pvqK, orec_ftb;
-int orec_cframe;
-int orec_spread, orec_trans;
-int orec_fstart, orec_flen, orec_C, orec_trim, orec_bstart, orec_bend;
-int orec_fq[32], orec_fpri[32];
 
 static const unsigned char trim_icdf[11] = {126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0};
 static const unsigned char spread_icdf[4] = {25, 23, 2, 0};
@@ -101,9 +95,10 @@ static void tf_decode(int start, int end, int isTransient, int *tf_res, int LM, 
 unsigned char celt_b2p[CELT_B2P_ROWS][256];
 int celt_split[CELT_B2P_ROWS];
 
+static int built;
+
 static void celt_b2p_build(const CELTMode *m)
 {
-   static int built;
    int r, b, j, n, t;
    if (built) return;
    celt_assert((m->maxLM+2)*m->nbEBands <= CELT_B2P_ROWS);
@@ -128,6 +123,12 @@ static void celt_b2p_build(const CELTMode *m)
       }
    }
    built = 1;
+}
+
+void celt_tables_init(void)
+{
+   celt_b2p_build(&celt_mode48000_960_120);
+   celt_theta_init();
 }
 
 void celt_decoder_init(CELTDecoder *st, int channels)

@@ -172,6 +172,10 @@ opus_int32 om_angle(oprec * op) {
   return op->v;
 }
 
+typedef struct { int om_uint_y[PVQ_UN + 2]; } ost_125;
+enum { OSTO_125 = OST_NEXT(OSTO_124, ost_124) };
+#define om_uint_y (OS_(ost_125, OSTO_125)->om_uint_y)
+
 opus_int32 om_uint(oprec * op) {
   int b = OM_B;
   u32 V = op->nsym;
@@ -204,8 +208,7 @@ opus_int32 om_uint(oprec * op) {
       p_uniform(&x, V);
       op->v = (opus_int32) x;
     } else if (ok) {
-      static int y[PVQ_UN + 2];
-      int N = orec_pvqN, K = orec_pvqK;
+      int * y = om_uint_y, N = orec_pvqN, K = orec_pvqK;
       if (om_mode != OM_DEC) cw_dec(pvq_ut, N, K, (u32) op->v, y);
       pvq_code(b, N, K, y);
       if (om_mode == OM_DEC) op->v = (opus_int32) cw_enc(pvq_ut, N, K, y);

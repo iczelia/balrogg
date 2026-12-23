@@ -44,7 +44,7 @@ static unsigned isqrt32(opus_uint32 _val){
   return g;
 }
 
-int orec_mode = OREC_OFF;
+OREC_TLS orec_st * blr_orec;
 
 void blr_fatal(const char * fmt, ...);
 static void oe_die(const char * msg) {
@@ -190,8 +190,14 @@ typedef struct {
   opus_uint32 npatch, ppos[OE_NPATCH], pval[OE_NPATCH];
 } oe_ctx;
 
-static oe_ctx oc[OE_MAXCTX];
-static int oc_n;
+typedef struct { oe_ctx oc[OE_MAXCTX];  int oc_n; } oe_st;
+
+static oe_st * oe_cur(void) {
+  if (!blr_orec->oe) blr_orec->oe = xcalloc(1, sizeof (oe_st));
+  return blr_orec->oe;
+}
+#define oc (oe_cur()->oc)
+#define oc_n (oe_cur()->oc_n)
 
 static oe_ctx * oc_find(ec_ctx * p) {
   int i;
@@ -206,7 +212,6 @@ static void oe_patch(ec_dec * d, opus_uint32 at, opus_uint32 v, int bits) {
   d->error |= 8;
 }
 
-int orec_log, orec_lost;
 
 static void oe_log(ec_dec * d, const oprec * op) {
   oe_ctx * c;
@@ -216,8 +221,7 @@ static void oe_log(ec_dec * d, const oprec * op) {
   if (!c->has) return;
   if (c->nlog == c->clog) {
     int n = c->clog ? 2 * c->clog : 1024;
-    oe_op * l = realloc(c->log, (size_t) n * sizeof *l);
-    if (!l) oe_die("out of memory for the frame's operations");
+    oe_op * l = xrealloc(c->log, (size_t) n * sizeof *l);
     c->log = l;  c->clog = n;
   }
   o = c->log + c->nlog++;
@@ -290,9 +294,8 @@ static int oe_derive(oe_ctx * c) {
   if (d->nraw && (j > st || full > st || (part && full >= st))) return 0;
   cap = d->nraw || st > j + 8 ? st : j + 8;
   if (cap > c->mcap) {
-    free(c->mbuf);
-    c->mbuf = malloc(cap);
-    if (!c->mbuf) oe_die("out of memory for the mirror frame");
+    xfree(c->mbuf);
+    c->mbuf = xmalloc(cap);
     c->mcap = cap;
   }
   out = c->mbuf;
@@ -375,8 +378,8 @@ void oe_reset(void) {
   orec_cframe = 0;
   oe_begin();
   for (i = 0; i < OE_MAXCTX; i++) {
-    free(oc[i].mbuf);  oc[i].mbuf = NULL;  oc[i].mcap = 0;
-    free(oc[i].log);  oc[i].log = NULL;  oc[i].clog = oc[i].nlog = 0;
+    xfree(oc[i].mbuf);  oc[i].mbuf = NULL;  oc[i].mcap = 0;
+    xfree(oc[i].log);  oc[i].log = NULL;  oc[i].clog = oc[i].nlog = 0;
   }
 }
 
@@ -400,9 +403,8 @@ void ec_dec_init(ec_dec * d, unsigned char * buf, opus_uint32 storage) {
   if (orec_mode == OREC_ANALYZE) {
     raw_dec_init(d, buf, storage);
     if (c->has && storage > c->mcap) {
-      free(c->mbuf);
-      c->mbuf = malloc(storage);
-      if (!c->mbuf) oe_die("out of memory for the mirror frame");
+      xfree(c->mbuf);
+      c->mbuf = xmalloc(storage);
       c->mcap = storage;
     }
   } else {
@@ -435,10 +437,6 @@ int ec_dec_bit_logp(ec_dec * d, unsigned logp, int site) {
   }
   return op.v;
 }
-
-#ifdef BLR_PROFILE
-opus_uint32 orec_tell, orec_stor;
-#endif
 
 int ec_dec_icdf(ec_dec * d, const unsigned char * icdf, unsigned ftb, int site) {
   oprec op;
@@ -522,7 +520,6 @@ int orec_laplace_decode(ec_dec * ec, unsigned fs, int decay) {
   return op.v;
 }
 
-int orec_thst, orec_th1 = 1;
 
 int orec_dec_theta(ec_dec * ec, int qn, int stereo, int N, int B0) {
   oprec op;

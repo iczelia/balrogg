@@ -38,18 +38,30 @@ static INLINE unsigned icdf_at(const void * t, int wide, int i) {
   return wide ? ((const u16 *) t)[i] : ((const unsigned char *) t)[i];
 }
 
-static prior pri[1UL << PHB];
-static sz npri;
-static blr_arena pri_ar;
-static u32 * pri_ix;
-static unsigned pixb;
+typedef struct { prior pri_tab[1UL << PHB]; } ost_7;
+enum { OSTO_7 = OST_NEXT(OSTO_6, ost_6) };
+#define pri_tab (OS_(ost_7, OSTO_7)->pri_tab)
+typedef struct { sz npri; } ost_8;
+enum { OSTO_8 = OST_NEXT(OSTO_7, ost_7) };
+#define npri (OS_(ost_8, OSTO_8)->npri)
+typedef struct { blr_arena pri_ar; } ost_9;
+enum { OSTO_9 = OST_NEXT(OSTO_8, ost_8) };
+#define pri_ar (OS_(ost_9, OSTO_9)->pri_ar)
+typedef struct { u32 * pri_ix; } ost_10;
+enum { OSTO_10 = OST_NEXT(OSTO_9, ost_9) };
+#define pri_ix (OS_(ost_10, OSTO_10)->pri_ix)
+typedef struct { unsigned pixb; } ost_11;
+enum { OSTO_11 = OST_NEXT(OSTO_10, ost_10) };
+#define pixb (OS_(ost_11, OSTO_11)->pixb)
 
-static prior * th_pri[3][257];
+typedef struct { prior * th_pri[3][257]; } ost_12;
+enum { OSTO_12 = OST_NEXT(OSTO_11, ost_11) };
+#define th_pri (OS_(ost_12, OSTO_12)->th_pri)
 
 static void pri_clear(int release) {
   sz i;
   memset(th_pri, 0, sizeof th_pri);
-  Fi(npri, memset(pri + i, 0, sizeof *pri));
+  Fi(npri, memset(pri_tab + i, 0, sizeof *pri_tab));
   ar_free(&pri_ar);
   npri = 0;
   if (pri_ix) memset(pri_ix, 0, ((sz) 1 << pixb) * sizeof *pri_ix);
@@ -65,19 +77,19 @@ static prior * pri_find(okey key) {
   sz k;
   if (!pri_ix) { pixb = 10;  pri_ix = xcalloc((sz) 1 << pixb, sizeof *pri_ix); }
   for (i = pri_slot(key); pri_ix[i]; i = (i + 1) & ((1U << pixb) - 1))
-    if (pri[pri_ix[i] - 1].key == key) return &pri[pri_ix[i] - 1];
+    if (pri_tab[pri_ix[i] - 1].key == key) return &pri_tab[pri_ix[i] - 1];
   if (npri == (sz) 1 << PHB)
     FATAL_CODE(BLR_EXIT_INTERNAL, "internal: the Opus prior table is full");
   if (2 * (npri + 1) > (sz) 1 << pixb) {
     xfree(pri_ix);  pixb++;  pri_ix = xcalloc((sz) 1 << pixb, sizeof *pri_ix);
     Fk(npri,
-      for (i = pri_slot(pri[k].key); pri_ix[i];
+      for (i = pri_slot(pri_tab[k].key); pri_ix[i];
            i = (i + 1) & ((1U << pixb) - 1));
       pri_ix[i] = (u32) k + 1);
     for (i = pri_slot(key); pri_ix[i]; i = (i + 1) & ((1U << pixb) - 1));
   }
-  pri[npri].key = key;  pri_ix[i] = (u32) ++npri;
-  return &pri[npri - 1];
+  pri_tab[npri].key = key;  pri_ix[i] = (u32) ++npri;
+  return &pri_tab[npri - 1];
 }
 
 static void pri_build(prior * p, okey key, const u32 * raw, int n, u32 ft,
@@ -105,8 +117,13 @@ typedef struct {
 
 #define CB_SLACK (1 << CB_SHIFT)
 
-static u32 * arena;
-static sz arn, arcap;
+typedef struct { u32 * arena; } ost_13;
+enum { OSTO_13 = OST_NEXT(OSTO_12, ost_12) };
+#define arena (OS_(ost_13, OSTO_13)->arena)
+typedef struct { sz arn, arcap; } ost_14;
+enum { OSTO_14 = OST_NEXT(OSTO_13, ost_13) };
+#define arn (OS_(ost_14, OSTO_14)->arn)
+#define arcap (OS_(ost_14, OSTO_14)->arcap)
 
 static void arena_reset(void) { arn = CH_WORDS; }
 
@@ -118,7 +135,8 @@ static u32 ctx_alloc(const prior * pr) {
   arena = xgrow(arena, &arcap, arn + need + CB_SLACK, sizeof *arena, 1UL << 16);
   FATAL_UNLESS(arcap <= 0xFFFFFFFFUL, "opus: too many model contexts");
   c = (mctx *) (arena + arn);
-  c->ptot = pr->tot;  c->tot = 0;  c->n = (u32) n;  c->pri = (u32) (pr - pri);
+  c->ptot = pr->tot;  c->tot = 0;  c->n = (u32) n;
+  c->pri = (u32) (pr - pri_tab);
   t = arena + arn + CH_WORDS;  f = t + nb;
   memset(t, 0, (sz) nb * sizeof *t);
   Fk(n, f[k] = pr->f[k];  t[k >> CB_SHIFT] += f[k]);
@@ -148,9 +166,15 @@ typedef struct {
 
 #define CHB0 10
 
-static cslot * ctxs;
-static unsigned chb;
-static sz nlive;
+typedef struct { cslot * ctxs; } ost_15;
+enum { OSTO_15 = OST_NEXT(OSTO_14, ost_14) };
+#define ctxs (OS_(ost_15, OSTO_15)->ctxs)
+typedef struct { unsigned chb; } ost_16;
+enum { OSTO_16 = OST_NEXT(OSTO_15, ost_15) };
+#define chb (OS_(ost_16, OSTO_16)->chb)
+typedef struct { sz nlive; } ost_17;
+enum { OSTO_17 = OST_NEXT(OSTO_16, ost_16) };
+#define nlive (OS_(ost_17, OSTO_17)->nlive)
 
 static INLINE unsigned ctx_slot(okey key, u32 pi) {
   return om_hash(key ^ (okey) pi * K64(0xC2B2AE3D, 0x27D4EB4F), K_GOLD, chb);
@@ -177,7 +201,7 @@ static void ctx_grow(void) {
 }
 
 static mctx * ctx_find(okey key, const prior * pr) {
-  u32 pi = (u32) (pr - pri);
+  u32 pi = (u32) (pr - pri_tab);
   unsigned i = ctx_slot(key, pi);
   for (;;) {
     if (!ctxs[i].off) {
@@ -200,7 +224,7 @@ static INLINE void ctx_update(mctx * c, int v, int inc, int cap) {
   f[v] += (u32) inc;  blk[v >> CB_SHIFT] += (u32) inc;
   c->tot += (u32) inc;
   if (UNLIKELY(c->tot > (u32) cap)) {
-    const u16 * pf = pri[c->pri].f;
+    const u16 * pf = pri_tab[c->pri].f;
     u32 s = 0;
     Fi(nb, blk[i] = 0);
     Fi(n,
@@ -268,9 +292,15 @@ typedef struct { u32 key, off; } pslot;
 
 #define PCHB0 12
 
-static pslot * pctxs;
-static unsigned pchb;
-static sz npctx;
+typedef struct { pslot * pctxs; } ost_18;
+enum { OSTO_18 = OST_NEXT(OSTO_17, ost_17) };
+#define pctxs (OS_(ost_18, OSTO_18)->pctxs)
+typedef struct { unsigned pchb; } ost_19;
+enum { OSTO_19 = OST_NEXT(OSTO_18, ost_18) };
+#define pchb (OS_(ost_19, OSTO_19)->pchb)
+typedef struct { sz npctx; } ost_20;
+enum { OSTO_20 = OST_NEXT(OSTO_19, ost_19) };
+#define npctx (OS_(ost_20, OSTO_20)->npctx)
 
 static INLINE unsigned pctx_slot(u32 key) {
   return (unsigned) ((key * 0x9E3779B1UL & 0xFFFFFFFFUL) >> (32 - pchb));
@@ -345,21 +375,35 @@ static const kparm KP2[OP_NKINDS] = {
   {  768, 24, 16384 }
 };
 
-static const kparm * KP = KP1;
+typedef struct { const kparm * KP; } ost_21;
+enum { OSTO_21 = OST_NEXT(OSTO_20, ost_20) };
+#define KP (OS_(ost_21, OSTO_21)->KP)
 
 #define TH_SC1  192
 #define TH_INC1 32
-static int th_sc = 1024, th_inc = 24;
+typedef struct { int th_sc, th_inc; } ost_22;
+enum { OSTO_22 = OST_NEXT(OSTO_21, ost_21) };
+#define th_sc (OS_(ost_22, OSTO_22)->th_sc)
+#define th_inc (OS_(ost_22, OSTO_22)->th_inc)
 
 #define NBB  15
 #define NBIN (1UL << NBB)
 
 typedef struct { u16 p, hist;  u8 cnt, set; } bslot;
-static bslot bins[NBIN];
+typedef struct { bslot bins[NBIN]; } ost_23;
+enum { OSTO_23 = OST_NEXT(OSTO_22, ost_22) };
+#define bins (OS_(ost_23, OSTO_23)->bins)
 #define SCB    18
-static int scb = SCB;
-static u32 * bin_live;
-static sz nbin, bincap;
+typedef struct { int scb; } ost_24;
+enum { OSTO_24 = OST_NEXT(OSTO_23, ost_23) };
+#define scb (OS_(ost_24, OSTO_24)->scb)
+typedef struct { u32 * bin_live; } ost_25;
+enum { OSTO_25 = OST_NEXT(OSTO_24, ost_24) };
+#define bin_live (OS_(ost_25, OSTO_25)->bin_live)
+typedef struct { sz nbin, bincap; } ost_26;
+enum { OSTO_26 = OST_NEXT(OSTO_25, ost_25) };
+#define nbin (OS_(ost_26, OSTO_26)->nbin)
+#define bincap (OS_(ost_26, OSTO_26)->bincap)
 
 #define BIN_CNT(p) (&((bslot *) (void *) (p))->cnt)
 
@@ -394,21 +438,53 @@ static u16 * bin_slot(okey key, u16 init) {
 #define LAPW  24
 #define LAPN  (2 * LAPW + 2)
 
-static int prev_qi[NB][2];
-static int band_qi[2];
-static int prev_fine[NB][2];
-static int prev_theta[NB];
-static int c0_qi, c0_qib = -1;
-static int c0_fine, c0_fineb = -1, c0_finen = -1;
-static u32 last_pvq[NB][8][8], last_pvqV[NB][8][8];
-static int have_pvq[NB][8][8];
-static u8 site_hist[OREC_S_COUNT];
-static u8 silk_hist[4][OREC_S_SILK_SIGN + 1];
+typedef struct { int prev_qi[NB][2]; } ost_27;
+enum { OSTO_27 = OST_NEXT(OSTO_26, ost_26) };
+#define prev_qi (OS_(ost_27, OSTO_27)->prev_qi)
+typedef struct { int band_qi[2]; } ost_28;
+enum { OSTO_28 = OST_NEXT(OSTO_27, ost_27) };
+#define band_qi (OS_(ost_28, OSTO_28)->band_qi)
+typedef struct { int prev_fine[NB][2]; } ost_29;
+enum { OSTO_29 = OST_NEXT(OSTO_28, ost_28) };
+#define prev_fine (OS_(ost_29, OSTO_29)->prev_fine)
+typedef struct { int prev_theta[NB]; } ost_30;
+enum { OSTO_30 = OST_NEXT(OSTO_29, ost_29) };
+#define prev_theta (OS_(ost_30, OSTO_30)->prev_theta)
+typedef struct { int c0_qi, c0_qib; } ost_31;
+enum { OSTO_31 = OST_NEXT(OSTO_30, ost_30) };
+#define c0_qi (OS_(ost_31, OSTO_31)->c0_qi)
+#define c0_qib (OS_(ost_31, OSTO_31)->c0_qib)
+typedef struct { int c0_fine, c0_fineb, c0_finen; } ost_32;
+enum { OSTO_32 = OST_NEXT(OSTO_31, ost_31) };
+#define c0_fine (OS_(ost_32, OSTO_32)->c0_fine)
+#define c0_fineb (OS_(ost_32, OSTO_32)->c0_fineb)
+#define c0_finen (OS_(ost_32, OSTO_32)->c0_finen)
+typedef struct { u32 last_pvq[NB][8][8], last_pvqV[NB][8][8]; } ost_33;
+enum { OSTO_33 = OST_NEXT(OSTO_32, ost_32) };
+#define last_pvq (OS_(ost_33, OSTO_33)->last_pvq)
+#define last_pvqV (OS_(ost_33, OSTO_33)->last_pvqV)
+typedef struct { int have_pvq[NB][8][8]; } ost_34;
+enum { OSTO_34 = OST_NEXT(OSTO_33, ost_33) };
+#define have_pvq (OS_(ost_34, OSTO_34)->have_pvq)
+typedef struct { u8 site_hist[OREC_S_COUNT]; } ost_35;
+enum { OSTO_35 = OST_NEXT(OSTO_34, ost_34) };
+#define site_hist (OS_(ost_35, OSTO_35)->site_hist)
+typedef struct { u8 silk_hist[4][OREC_S_SILK_SIGN + 1]; } ost_35s;
+enum { OSTO_35S = OST_NEXT(OSTO_35, ost_35) };
+#define silk_hist (OS_(ost_35s, OSTO_35S)->silk_hist)
 
-static int oz_on, oz_pdep, oz_tree;
-static int oz_part;
+typedef struct { int oz_on, oz_pdep, oz_tree; } ost_36;
+enum { OSTO_36 = OST_NEXT(OSTO_35S, ost_35s) };
+#define oz_on (OS_(ost_36, OSTO_36)->oz_on)
+#define oz_pdep (OS_(ost_36, OSTO_36)->oz_pdep)
+#define oz_tree (OS_(ost_36, OSTO_36)->oz_tree)
+typedef struct { int oz_part; } ost_37;
+enum { OSTO_37 = OST_NEXT(OSTO_36, ost_36) };
+#define oz_part (OS_(ost_37, OSTO_37)->oz_part)
 #define ZP_DMAX 6
-static int om_tier;
+typedef struct { int om_tier; } ost_38;
+enum { OSTO_38 = OST_NEXT(OSTO_37, ost_37) };
+#define om_tier (OS_(ost_38, OSTO_38)->om_tier)
 static void oz_init(void);
 static void oz_reset(void);
 static void oz_free(void);
@@ -431,8 +507,12 @@ static void om_reset(void) {
   if (oz_on) oz_reset();
 }
 
-static u32 * pvq_ut;
-static u32 * st_lgt;
+typedef struct { u32 * pvq_ut; } ost_39;
+enum { OSTO_39 = OST_NEXT(OSTO_38, ost_38) };
+#define pvq_ut (OS_(ost_39, OSTO_39)->pvq_ut)
+typedef struct { u32 * st_lgt; } ost_40;
+enum { OSTO_40 = OST_NEXT(OSTO_39, ost_39) };
+#define st_lgt (OS_(ost_40, OSTO_40)->st_lgt)
 static void pm_lginit(void);
 static void split_reset(int release);
 static void pm_reset(void);
@@ -485,7 +565,9 @@ static void om_free(void) {
 }
 
 typedef struct { const void * ptr;  u32 ftb;  okey id; } tabent;
-static tabent tabs[1024];
+typedef struct { tabent tabs[1024]; } ost_41;
+enum { OSTO_41 = OST_NEXT(OSTO_40, ost_40) };
+#define tabs (OS_(ost_41, OSTO_41)->tabs)
 
 static okey tab_hash(const void * icdf, int wide, u32 ftb) {
   okey h = 0xcbf29ce484222325ULL ^ (okey) wide << 32 ^ ftb;

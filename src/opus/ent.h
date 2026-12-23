@@ -15,6 +15,9 @@
 #ifndef BLR_OPUSENT_H
 #define BLR_OPUSENT_H
 
+#ifdef HAVE_CONFIG_H
+#include "config.h"
+#endif
 #include "opus/parse/opus_types.h"
 
 #define OREC_OFF      0
@@ -111,24 +114,76 @@ typedef struct {
   opus_int32 v;
 } oprec;
 
-extern int orec_mode;
-extern int orec_log, orec_lost;
+/*  What the parser records for the recompressor, per operation.  */
+#if defined(BLR_THREADS) && defined(__GNUC__)
+#define OREC_TLS __thread
+#else
+#define OREC_TLS
+#endif
 
-extern int orec_band, orec_ch, orec_LM, orec_intra;
-extern int orec_band1, orec_bLM;
-extern int orec_pvqN, orec_pvqK, orec_ftb;
-extern int orec_pvqoff, orec_pvqrole, orec_frame;
-extern int orec_cframe;
-extern int orec_spread, orec_trans;
-extern int orec_thst;
-extern int orec_th1;
+typedef struct {
+  int orec_mode, orec_log, orec_lost;
+  int orec_band, orec_ch, orec_LM, orec_intra, orec_band1, orec_bLM;
+  int orec_pvqN, orec_pvqK, orec_ftb, orec_pvqoff, orec_pvqrole;
+  int orec_frame, orec_cframe, orec_spread, orec_trans, orec_thst, orec_th1;
+  int orec_fstart, orec_flen, orec_C, orec_trim, orec_bstart, orec_bend;
+  int orec_pdep, orec_pB, orec_pb, orec_tfc;
+  int orec_fq[32], orec_fpri[32];
+  int orec_sfr, orec_spos, orec_sinfo, orec_sctx;
+  opus_uint32 orec_tell, orec_stor;
+  void * oe;
+} orec_st;
 
-extern int orec_fstart, orec_flen, orec_C, orec_trim;
-extern int orec_bstart, orec_bend;
-extern int orec_fq[], orec_fpri[];
-extern int orec_pdep, orec_pB, orec_pb, orec_tfc;
+extern OREC_TLS orec_st * blr_orec;
+void orec_enter(void);
+void celt_tables_init(void);
 
-extern int orec_sfr, orec_spos, orec_sinfo, orec_sctx;
+#ifndef BLR_COMMON_H
+void * xmalloc(size_t n);
+void * xcalloc(size_t n, size_t size);
+void * xrealloc(void * p, size_t n);
+void xfree(void * p);
+#endif
+
+#define orec_mode (blr_orec->orec_mode)
+#define orec_log (blr_orec->orec_log)
+#define orec_lost (blr_orec->orec_lost)
+#define orec_band (blr_orec->orec_band)
+#define orec_ch (blr_orec->orec_ch)
+#define orec_LM (blr_orec->orec_LM)
+#define orec_intra (blr_orec->orec_intra)
+#define orec_band1 (blr_orec->orec_band1)
+#define orec_bLM (blr_orec->orec_bLM)
+#define orec_pvqN (blr_orec->orec_pvqN)
+#define orec_pvqK (blr_orec->orec_pvqK)
+#define orec_ftb (blr_orec->orec_ftb)
+#define orec_pvqoff (blr_orec->orec_pvqoff)
+#define orec_pvqrole (blr_orec->orec_pvqrole)
+#define orec_frame (blr_orec->orec_frame)
+#define orec_cframe (blr_orec->orec_cframe)
+#define orec_spread (blr_orec->orec_spread)
+#define orec_trans (blr_orec->orec_trans)
+#define orec_thst (blr_orec->orec_thst)
+#define orec_th1 (blr_orec->orec_th1)
+#define orec_fstart (blr_orec->orec_fstart)
+#define orec_flen (blr_orec->orec_flen)
+#define orec_C (blr_orec->orec_C)
+#define orec_trim (blr_orec->orec_trim)
+#define orec_bstart (blr_orec->orec_bstart)
+#define orec_bend (blr_orec->orec_bend)
+#define orec_pdep (blr_orec->orec_pdep)
+#define orec_pB (blr_orec->orec_pB)
+#define orec_pb (blr_orec->orec_pb)
+#define orec_tfc (blr_orec->orec_tfc)
+#define orec_fq (blr_orec->orec_fq)
+#define orec_fpri (blr_orec->orec_fpri)
+
+#define orec_sfr (blr_orec->orec_sfr)
+#define orec_spos (blr_orec->orec_spos)
+#define orec_sinfo (blr_orec->orec_sinfo)
+#define orec_sctx (blr_orec->orec_sctx)
+#define orec_tell (blr_orec->orec_tell)
+#define orec_stor (blr_orec->orec_stor)
 #define OREC_SC_PREV 128
 #define OREC_SC_PRED 256
 #define OREC_SF_LBRR 1
@@ -141,9 +196,6 @@ extern int orec_sfr, orec_spos, orec_sinfo, orec_sctx;
 #define OREC_SI_NFR(i)  ((i) >> 8 & 3)
 #define OREC_SI_NCH(i)  ((i) >> 10 & 3)
 #define OREC_SI_HYB 0x1000
-#ifdef BLR_PROFILE
-extern opus_uint32 orec_tell, orec_stor;
-#endif
 
 opus_int32 om_icdf(oprec * op);
 opus_int32 om_logp(oprec * op);
