@@ -164,8 +164,9 @@ extern const silk_NLSF_CB_struct silk_NLSF_CB_NB_MB;
 typedef struct {
     SideInfoIndices             indices;
     opus_int16                  exc[ MAX_FRAME_LENGTH ];
+    opus_int16                  NLSF_Q15[ MAX_LPC_ORDER ];
     opus_int16                  frame_length;
-    opus_int8                   rate, cond, valid;
+    opus_int8                   rate, cond, valid, order;
 } silk_frame_ref;
 
 typedef struct {
@@ -188,7 +189,7 @@ typedef struct {
     silk_frame_ref              work;
     silk_frame_ref              src[ 2 ][ MAX_FRAMES_PER_PACKET ];
     opus_int                    src_cur;
-    const silk_frame_ref        *ref;
+    const silk_frame_ref        *ref, *last;
 } silk_decoder_state;
 
 typedef struct {
@@ -196,6 +197,7 @@ typedef struct {
     opus_int                    nChannelsAPI;
     opus_int                    nChannelsInternal;
     opus_int                    prev_decode_only_middle;
+    opus_int8                   stereo_last[ 5 ];
 } silk_decoder;
 
 typedef struct {
@@ -221,9 +223,13 @@ void silk_decode_signs(ec_dec *psRangeDec, opus_int16 pulses[], opus_int length,
                        const opus_int sum_pulses[ MAX_NB_SHELL_BLOCKS ], opus_int seed,
                        const opus_int16 *ref, opus_int16 *exc);
 int silk_shape(int a, int b);
+void silk_NLSF_approx(const silk_NLSF_CB_struct *psNLSF_CB, const opus_int8 *NLSFIndices, opus_int16 *NLSF_Q15);
+opus_int silk_NLSF_nearest(const silk_NLSF_CB_struct *psNLSF_CB, const opus_int16 *NLSF_Q15);
+void silk_NLSF_predict(const silk_NLSF_CB_struct *psNLSF_CB, opus_int CB1_index, const opus_int16 *NLSF_Q15,
+                       opus_int8 *pred);
 void silk_NLSF_unpack(opus_int16 ec_ix[], opus_uint8 pred_Q8[],
                       const silk_NLSF_CB_struct *psNLSF_CB, const opus_int CB1_index);
-void silk_stereo_decode_pred(ec_dec *psRangeDec);
+void silk_stereo_decode_pred(ec_dec *psRangeDec, opus_int8 last[ 5 ]);
 void silk_stereo_decode_mid_only(ec_dec *psRangeDec, opus_int *decode_only_mid);
 
 #endif

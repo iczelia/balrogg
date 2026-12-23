@@ -48,7 +48,10 @@ static void silk_keep_frame(silk_decoder_state *psDec, opus_int i, opus_int cond
     psDec->work.frame_length = (opus_int16) psDec->frame_length;
     psDec->work.cond = (opus_int8) condCoding;
     psDec->work.valid = 1;
+    psDec->work.order = (opus_int8) psDec->LPC_order;
+    silk_NLSF_approx(psDec->psNLSF_CB, psDec->indices.NLSFIndices, psDec->work.NLSF_Q15);
     *r = psDec->work;
+    psDec->last = r;
 }
 static void silk_init_decoder(silk_decoder_state *psDec) {
     silk_memset(psDec, 0, sizeof(*psDec));
@@ -192,7 +195,7 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
 
                         orec_sfr = OREC_SF_LBRR | n * OREC_SF_CH | i << 2;  orec_spos = 0;
                         if (decControl->nChannelsInternal == 2 && n == 0) {
-                            silk_stereo_decode_pred(psRangeDec);
+                            silk_stereo_decode_pred(psRangeDec, psDec->stereo_last);
                             if (channel_state[1].LBRR_flags[i] == 0)
                                 silk_stereo_decode_mid_only(psRangeDec, &decode_only_middle);
                         }
@@ -212,7 +215,7 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
         if (lostFlag == FLAG_DECODE_NORMAL ||
             (lostFlag == FLAG_DECODE_LBRR && channel_state[0].LBRR_flags[channel_state[0].nFramesDecoded] == 1)) {
             orec_sfr = channel_state[0].nFramesDecoded << 2;  orec_spos = 0;
-            silk_stereo_decode_pred(psRangeDec);
+            silk_stereo_decode_pred(psRangeDec, psDec->stereo_last);
             if ((lostFlag == FLAG_DECODE_NORMAL && channel_state[1].VAD_flags[channel_state[0].nFramesDecoded] == 0) ||
                 (lostFlag == FLAG_DECODE_LBRR && channel_state[1].LBRR_flags[channel_state[0].nFramesDecoded] == 0)) {
                 silk_stereo_decode_mid_only(psRangeDec, &decode_only_middle);

@@ -28,20 +28,26 @@ POSSIBILITY OF SUCH DAMAGE.
 #include "silk.h"
 
 void silk_stereo_decode_pred(
-    ec_dec                      *psRangeDec
+    ec_dec                      *psRangeDec,
+    opus_int8                   last[ 5 ]
 )
 {
     opus_int   n, ix[ 2 ][ 3 ];
 
+    orec_sctx = OREC_SC_PREV + last[ 0 ];
     n = ec_dec_icdf( psRangeDec, silk_stereo_pred_joint_iCDF, 8 , OREC_S_SILK_STEREO_PRED);
+    last[ 0 ] = (opus_int8)n;
     ix[ 0 ][ 2 ] = silk_DIV32_16( n, 5 );
     ix[ 1 ][ 2 ] = n - 5 * ix[ 0 ][ 2 ];
     for( n = 0; n < 2; n++ ) {
+        orec_spos = n;
+        orec_sctx = OREC_SC_PREV + last[ 1 + 2 * n ];
         ix[ n ][ 0 ] = ec_dec_icdf( psRangeDec, silk_uniform3_iCDF, 8 , OREC_S_SILK_STEREO_IX0);
+        orec_sctx = OREC_SC_PREV + last[ 2 + 2 * n ];
         ix[ n ][ 1 ] = ec_dec_icdf( psRangeDec, silk_uniform5_iCDF, 8 , OREC_S_SILK_STEREO_IX1);
+        last[ 1 + 2 * n ] = (opus_int8)ix[ n ][ 0 ];  last[ 2 + 2 * n ] = (opus_int8)ix[ n ][ 1 ];
     }
-
-    (void) ix;
+    orec_spos = 0;
 }
 
 void silk_stereo_decode_mid_only(

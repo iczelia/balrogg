@@ -47,3 +47,83 @@ void silk_NLSF_unpack(
         pred_Q8[ i + 1 ] = psNLSF_CB->pred_Q8[ i + ( silk_RSHIFT( entry, 4 ) & 1 ) * ( psNLSF_CB->order - 1 ) + 1 ];
     }
 }
+
+#define NLSF_QUANT_LEVEL_ADJ_Q10 102
+
+/* The NLSFs a set of indices decodes to, before stabilisation. */
+void silk_NLSF_approx(
+    const silk_NLSF_CB_struct   *psNLSF_CB,
+    const opus_int8             *NLSFIndices,
+    opus_int16                  *NLSF_Q15
+)
+{
+    opus_int   i, o = psNLSF_CB->order, cb = NLSFIndices[ 0 ];
+    opus_int16 ec_ix[ MAX_LPC_ORDER ];
+    opus_uint8 pred_Q8[ MAX_LPC_ORDER ];
+    opus_int32 out_Q10 = 0, res_Q10[ MAX_LPC_ORDER ], t;
+    silk_NLSF_unpack( ec_ix, pred_Q8, psNLSF_CB, cb );
+    for( i = o - 1; i >= 0; i-- ) {
+        opus_int32 pred_Q10 = silk_RSHIFT( silk_SMULBB( out_Q10, (opus_int16)pred_Q8[ i ] ), 8 );
+        out_Q10 = silk_LSHIFT( NLSFIndices[ i + 1 ], 10 );
+        if( out_Q10 > 0 ) out_Q10 -= NLSF_QUANT_LEVEL_ADJ_Q10;
+        else if( out_Q10 < 0 ) out_Q10 += NLSF_QUANT_LEVEL_ADJ_Q10;
+        out_Q10 = pred_Q10 + (opus_int32)( ( (opus_int64)out_Q10 * psNLSF_CB->quantStepSize_Q16 ) >> 16 );
+        res_Q10[ i ] = out_Q10;
+    }
+    for( i = 0; i < o; i++ ) {
+        t = silk_DIV32_16( silk_LSHIFT( res_Q10[ i ], 14 ), psNLSF_CB->CB1_Wght_Q9[ cb * o + i ] )
+          + silk_LSHIFT( (opus_int32)psNLSF_CB->CB1_NLSF_Q8[ cb * o + i ], 7 );
+        NLSF_Q15[ i ] = (opus_int16)silk_LIMIT( t, 0, 32767 );
+    }
+}
+
+/* The residual indices that would bring a stage 1 vector closest to the
+   previous frame's NLSFs, quantised the way the encoder does without its
+   rate terms. */
+void silk_NLSF_predict(
+    const silk_NLSF_CB_struct   *psNLSF_CB,
+    opus_int                    CB1_index,
+    const opus_int16            *NLSF_Q15,
+    opus_int8                   *pred
+)
+{
+    opus_int   i, k, o = psNLSF_CB->order;
+    opus_int16 ec_ix[ MAX_LPC_ORDER ];
+    opus_uint8 pred_Q8[ MAX_LPC_ORDER ];
+    opus_int32 out_Q10 = 0, x_Q10, r, q;
+    silk_NLSF_unpack( ec_ix, pred_Q8, psNLSF_CB, CB1_index );
+    for( i = o - 1; i >= 0; i-- ) {
+        opus_int32 pred_Q10 = silk_RSHIFT( silk_SMULBB( out_Q10, (opus_int16)pred_Q8[ i ] ), 8 );
+        x_Q10 = silk_RSHIFT( ( NLSF_Q15[ i ] - silk_LSHIFT( (opus_int32)psNLSF_CB->CB1_NLSF_Q8[ CB1_index * o + i ], 7 ) )
+                             * (opus_int32)psNLSF_CB->CB1_Wght_Q9[ CB1_index * o + i ], 14 );
+        r = silk_LIMIT( x_Q10 - pred_Q10, -16384, 16383 );
+        q = ( r * 65536 ) / psNLSF_CB->quantStepSize_Q16;
+        k = silk_abs( q ) <= 614 ? 0 : ( silk_abs( q ) + NLSF_QUANT_LEVEL_ADJ_Q10 + 512 ) >> 10;
+        k = silk_min( k, NLSF_QUANT_MAX_AMPLITUDE_EXT );
+        if( q < 0 ) k = -k;
+        pred[ i ] = (opus_int8)k;
+        out_Q10 = silk_LSHIFT( k, 10 );
+        if( out_Q10 > 0 ) out_Q10 -= NLSF_QUANT_LEVEL_ADJ_Q10;
+        else if( out_Q10 < 0 ) out_Q10 += NLSF_QUANT_LEVEL_ADJ_Q10;
+        out_Q10 = pred_Q10 + (opus_int32)( ( (opus_int64)out_Q10 * psNLSF_CB->quantStepSize_Q16 ) >> 16 );
+    }
+}
+
+/* The stage 1 vector nearest to the previous frame's NLSFs. */
+opus_int silk_NLSF_nearest(
+    const silk_NLSF_CB_struct   *psNLSF_CB,
+    const opus_int16            *NLSF_Q15
+)
+{
+    opus_int   i, j, o = psNLSF_CB->order, best = 0;
+    opus_int64 d, bd = -1;
+    for( j = 0; j < psNLSF_CB->nVectors; j++ ) {
+        d = 0;
+        for( i = 0; i < o; i++ ) {
+            opus_int32 e = NLSF_Q15[ i ] - silk_LSHIFT( (opus_int32)psNLSF_CB->CB1_NLSF_Q8[ j * o + i ], 7 );
+            d += ( (opus_int64)e * e * psNLSF_CB->CB1_Wght_Q9[ j * o + i ] ) >> 9;
+        }
+        if( bd < 0 || d < bd ) { bd = d;  best = j; }
+    }
+    return best;
+}
