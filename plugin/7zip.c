@@ -152,6 +152,7 @@ struct coder {
   iface i_coder, i_mt, i_props, i_wprops, i_dprops;
   volatile long refs;
   int enc, level, threads;
+  size_t mem;  /* the budget in MiB, 0 for the default */
   int bad_props;
 };
 
@@ -239,7 +240,7 @@ static HRESULT B7_CALL code(void * p, seqin * in, seqout * out,
   (void) insize;
   if (c->bad_props) return E_NOTIMPL;
   blrf_options_default(&o);
-  o.level = c->level;  o.threads = c->threads;
+  o.level = c->level;  o.threads = c->threads;  o.memory_mib = c->mem;
   w.out = out;  w.hr = S_OK;
   if (!(buf = malloc(B7_BUF))) return E_OUTOFMEMORY;
   if (!(f = blrf_new(c->enc, &o, write_out, &w))) {
@@ -283,20 +284,38 @@ static HRESULT B7_CALL set_threads(void * p, uint32_t n) {
   return S_OK;
 }
 
-/*  Coder property IDs: kLevel and kNumThreads; the rest do not apply.  */
-#define K_LEVEL 15
+/*  Coder property IDs: kLevel, kNumThreads, and kUsedMemorySize (mem=)
+    and kMemUse (memuse=) in bytes for the memory budget; the rest do not
+    apply.  */
+#ifdef B7_TRACE
+#include <stdio.h>
+#endif
+#define K_MEM 2
 #define K_THREADS 13
+#define K_LEVEL 15
+#define K_MEMUSE 21
 
 static HRESULT B7_CALL set_props(void * p, const PROPID * ids,
                                  const PROPVARIANT * v, uint32_t n) {
   coder * c = BASE(p, i_props);
   uint32_t i;
   for (i = 0; i < n; i++) {
+    uint64_t y;
     uint32_t x;
-    if (v[i].vt == VT_UI4) x = PV_UL(&v[i]);
-    else if (v[i].vt == VT_UI8) x = (uint32_t) PV_UH(&v[i]);
+#ifdef B7_TRACE
+    fprintf(stderr, "blr prop %u vt %u\n", (unsigned) ids[i], (unsigned) v[i].vt);
+#endif
+    if (v[i].vt == VT_UI4) y = PV_UL(&v[i]);
+    else if (v[i].vt == VT_UI8) y = PV_UH(&v[i]);
     else continue;
-    if (ids[i] == K_LEVEL) {
+    x = y > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t) y;
+    if (ids[i] == K_MEM || ids[i] == K_MEMUSE) {
+      y >>= 20;
+      c->mem = y < 16 ? 16 : y > ((uint64_t) 1 << 30) ? (size_t) 1 << 30 : (size_t) y;
+#ifdef B7_TRACE
+      fprintf(stderr, "blr mem %lu MiB\n", (unsigned long) c->mem);
+#endif
+    } else if (ids[i] == K_LEVEL) {
       if (x > 20) return E_INVALIDARG;
       c->level = x ? (int) x : 1;
     } else if (ids[i] == K_THREADS) c->threads = x < 1 ? 1 : x > 64 ? 64 : (int) x;

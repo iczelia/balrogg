@@ -102,10 +102,13 @@ blr_release(arc);  blr_free(h);
 7z x music.7z                                       # needs the codec too
 ```
 
-BLR is a filter: it finds the Ogg Vorbis, Ogg Opus, MP3 and module files in
-the solid stream wherever they start, inside other files too, recompresses
-them, and passes every other byte on. Its output depends only on its input,
-not on the thread count or on how 7-Zip feeds it. On 87 files of music, modules and other data
+BLR is a filter: it finds the Ogg Vorbis, Ogg Opus, MP3, module, Matroska and
+WebM files in the solid stream wherever they start, inside other files too,
+recompresses them, and passes every other byte on. Its output depends only on
+its input, not on the thread count or on how 7-Zip feeds it. Its threads share
+one memory budget, by default 192 MiB a thread within half the machine's
+memory; `-m0=BLR:mem=512m` sets it, and extracting never fails for lack of
+it. On 87 files of music, modules and other data
 (11.3 MB), `-m0=BLR -m1=LZMA2 -mx=9` gives 8.41 MB where `-mx=9` gives
 9.42 MB. `make check-plugin` tests it against `SEVENZIP=/path/to/7z`. The
 codec is under GPL version 3 like the rest of balrogg. Its method ID is

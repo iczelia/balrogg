@@ -63,6 +63,7 @@ static buf load(const char * path) {
 
 /*  Code a buffer, feeding it in pieces of step bytes.  */
 static unsigned long n_coded, n_raw;
+static size_t mem_mib;  /* the budget, 0 for the default */
 
 static int code(int enc, const buf * in, buf * out, int threads, int level,
                 size_t step, char * msg) {
@@ -71,7 +72,7 @@ static int code(int enc, const buf * in, buf * out, int threads, int level,
   size_t at = 0;
   int e = BLRF_OK;
   blrf_options_default(&o);
-  o.threads = threads;  o.level = level;
+  o.threads = threads;  o.level = level;  o.memory_mib = mem_mib;
   out->n = 0;
   if (!(f = blrf_new(enc, &o, sink, out))) return BLRF_EMEM;
   while (at < in->n && e == BLRF_OK) {
@@ -192,22 +193,134 @@ static void t_stored(const char * data) {
   char path[4096];
   buf in, fr = { NULL, 0, 0 }, out = { NULL, 0, 0 };
   unsigned long crc;
+  size_t first;
   snprintf(path, sizeof path, "%s/tiny.ogg", data);
   in = load(path);
   if (!in.b) { CHECK(0, "stored set up");  return; }
   crc = crc32c_bits(0, in.b, in.n);
-  put(&fr, "BLRF\1", 5);
+  put(&fr, "BLRF\2", 5);
   put(&fr, "\2", 1);  put_var(&fr, in.n);  put_var(&fr, in.n + 22);
+  put_var(&fr, 1);
   put(&fr, "BALROGG\0\x81\0", 10);
   put_le(&fr, (unsigned long) in.n, 4);  put_le(&fr, 0, 4);
-  put_le(&fr, crc, 4);  put(&fr, in.b, in.n);
+  put_le(&fr, crc, 4);
+  first = fr.n;
+  put(&fr, in.b, in.n);
   put(&fr, "\0", 1);  put_var(&fr, in.n);  put_le(&fr, crc, 4);
   CHECK(code(0, &fr, &out, 2, 2, 7, NULL) == BLRF_OK && out.n == in.n &&
         !memcmp(out.b, in.b, in.n), "a stored archive in a coded record");
-  fr.b[5 + 1 + 2 + 2 + 22] ^= 1;
+  fr.b[first] ^= 1;
   CHECK(code(0, &fr, &out, 2, 2, 7, NULL) != BLRF_OK,
         "a damaged stored archive in a coded record fails");
   free(in.b);  free(fr.b);  free(out.b);
+}
+
+static size_t vint_len(unsigned char c) {
+  size_t w = 1;
+  while (w <= 8 && !(c & (0x80 >> (w - 1)))) w++;
+  return w;
+}
+
+static size_t find4(const buf * b, size_t from, const char * id) {
+  size_t j;
+  for (j = from; j + 4 <= b->n; j++) if (!memcmp(b->b + j, id, 4)) return j;
+  return b->n;
+}
+
+/*  A long Matroska file: the clusters of a small one three times over, in
+    a segment of unknown size, between two Void elements of 10 MiB of
+    noise, which leaves the pieces' bytes fresh.  */
+static void long_mkv(const buf * m, buf * o) {
+  static const unsigned char UNK[8] = { 1, 255, 255, 255, 255, 255, 255, 255 };
+  size_t seg = find4(m, 0, "\x18\x53\x80\x67"), body, c0, j, vn = (size_t) 10 << 20;
+  int r;
+  body = seg + 4 + vint_len(m->b[seg + 4]);
+  c0 = find4(m, body, "\x1F\x43\xB6\x75");
+  put(o, m->b, seg + 4);  put(o, UNK, 8);
+  put(o, m->b + body, c0 - body);
+  for (r = 0; r < 3; r++) {
+    put(o, m->b + c0, m->n - c0);
+    if (r == 2) break;
+    put(o, "\xEC\x01\0\0\0", 5);
+    for (j = 0; j < 4; j++) { unsigned char x = (unsigned char) (vn >> (8 * (3 - j)));  put(o, &x, 1); }
+    for (j = 0; j < vn; j++) {
+      unsigned char x = (unsigned char) rnd();
+      put(o, &x, 1);
+    }
+  }
+}
+
+/*  Matroska and WebM files among other bytes: found, coded in pieces,
+    the same for any feeding and thread count, and back byte for byte.  */
+static void t_matroska(const char * data) {
+  static const char * const MK[] = {
+    "mkv_vorbis.mka", "opus_speech.webm", "av_ffv1.mkv", "opus_live51.webm"
+  };
+  buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
+  buf c = { NULL, 0, 0 };
+  char path[4096], msg[256];
+  size_t i, k;
+  int e;
+  for (i = 0; i < 6; i++) {
+    buf f;
+    snprintf(path, sizeof path, "%s/%s", data,
+             i < 4 ? MK[i] : i == 4 ? "mkv_vorbis.mka" : "tiny.ogg");
+    f = load(path);
+    if (!f.b) { CHECK(0, "%s loads", path);  return; }
+    for (k = rnd() % 3000; k; k--) { unsigned char x = (unsigned char) rnd();  put(&in, &x, 1); }
+    if (i == 4) long_mkv(&f, &in);
+    else put(&in, f.b, i == 3 ? f.n * 2 / 3 : f.n);
+    free(f.b);
+  }
+  e = code(1, &in, &a, 1, 2, 65536, msg);
+  CHECK(e == BLRF_OK && a.n < in.n, "a stream with Matroska encodes: %s", msg);
+  CHECK(n_coded >= 6, "its Matroska files are coded, in pieces (%lu)", n_coded);
+  e = code(1, &in, &b, 4, 2, 3 << 20, msg);
+  CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
+        "four threads and other pieces give the same frame");
+  e = code(1, &in, &b, 3, 2, 777, msg);
+  CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
+        "and small pieces too");
+  e = code(0, &a, &c, 3, 2, 1 << 16, msg);
+  CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
+        "the frame decodes: %s", msg);
+  free(in.b);  free(a.b);  free(b.b);  free(c.b);
+}
+
+/*  A budget given rules what is coded, the same on any thread count; a
+    frame decodes under any budget.  */
+static void t_budget(const char * data) {
+  buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
+  buf c = { NULL, 0, 0 };
+  char path[4096], msg[256];
+  size_t i;
+  int e;
+  for (i = 0; i < sizeof NAMES / sizeof *NAMES; i++) {
+    buf f;
+    snprintf(path, sizeof path, "%s/%s", data, NAMES[i]);
+    f = load(path);
+    if (!f.b) { CHECK(0, "%s loads", NAMES[i]);  return; }
+    put(&in, f.b, f.n);
+    free(f.b);
+  }
+  mem_mib = 16;
+  e = code(1, &in, &a, 1, 2, 65536, msg);
+  CHECK(e == BLRF_OK, "a budget of 16 MiB encodes: %s", msg);
+  e = code(1, &in, &b, 4, 2, 4093, msg);
+  CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
+        "the same on four threads");
+  e = code(0, &a, &c, 4, 2, 1 << 16, msg);
+  CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
+        "and decodes: %s", msg);
+  mem_mib = 0;
+  e = code(1, &in, &a, 4, 12, 65536, msg);
+  CHECK(e == BLRF_OK, "the default budget encodes: %s", msg);
+  mem_mib = 16;
+  e = code(0, &a, &c, 4, 12, 1 << 16, msg);
+  CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
+        "and decodes within 16 MiB: %s", msg);
+  mem_mib = 0;
+  free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
 int main(int argc, char ** argv) {
@@ -218,6 +331,7 @@ int main(int argc, char ** argv) {
     int e;
     FILE * f;
     if (!in.b && in.n) return 3;
+    mem_mib = argc > 6 ? (size_t) atoi(argv[6]) : 0;
     e = code(argv[1][0] == 'e', &in, &out, argc > 4 ? atoi(argv[4]) : 1,
              argc > 5 ? atoi(argv[5]) : 8, 1 << 20, msg);
     if (getenv("BLR_FRAME_STATS"))
@@ -236,6 +350,8 @@ int main(int argc, char ** argv) {
   t_mixed(data);
   t_edges();
   t_stored(data);
+  t_matroska(data);
+  t_budget(data);
   printf("t_frame: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }
