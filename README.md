@@ -29,6 +29,11 @@ remaining path is processed using the available cores and memory. Encoding
 appends `.blr`; decoding removes it. Larger inputs run first. Each archive
 stores the length and CRC-32C of its original file, and decoding checks both.
 
+`--verify` decodes each new archive in memory after writing it and checks the
+result against the input's length and CRC-32C. If the check fails, balrogg
+deletes the archive and exits with status 4. Verification is off by default
+and costs about as much time as decoding, plus memory for the decoded file.
+
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines labeled with
 the input filename.
@@ -69,7 +74,7 @@ The flags `-1` through `-20` select effort.  The default effort level `-8`.
 | 1 | Malformed, unsupported, or unrecognized input |
 | 2 | Usage error |
 | 3 | File access error |
-| 4 | Internal error |
+| 4 | Internal error, or an archive that fails `--verify` |
 
 Batch mode returns the highest nonzero status reported by any file.
 

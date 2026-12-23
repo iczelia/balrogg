@@ -51,13 +51,13 @@ BLR_MOD = src/mod/mod.c src/mod/lay.c src/mod/code.c src/mod/patfast.c \
   src/mod/lstm.c src/mod/lstmw.c
 BLR_IT_PARTS = src/it/st.c src/it/pt.c src/it/xm.c
 BLR_IT = src/it/it.c src/it/lay.c src/it/code.c src/it/s16.c src/it/itz.c
-BLR_SOURCES = $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) $(BLR_OPUS_PARSE)
+BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
 BLR_SOURCES += src/sys/win32.c
 endif
 
 noinst_HEADERS = \
-  src/sys/common.h src/sys/op.h src/sys/map.h src/sys/file.h src/sys/cpu.h src/sys/crc.h src/sys/crchw.h src/sys/prof.h src/sys/win32.h \
+  src/dispatch.h src/sys/common.h src/sys/op.h src/sys/map.h src/sys/file.h src/sys/cpu.h src/sys/crc.h src/sys/crchw.h src/sys/prof.h src/sys/win32.h \
   src/sys/yarg.h \
   src/coder/rc.h src/coder/model.h src/coder/cm.h src/coder/cmmix.h src/coder/acm.h src/coder/squash.h \
   src/fmt/arc.h src/fmt/cmt.h src/fmt/ogg.h \

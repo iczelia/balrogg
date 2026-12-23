@@ -99,6 +99,12 @@ mappings.
 Replace an output that exists.  Without it such a file is kept and
 reported with exit status 3; in batch mode the other files go on.
 .TP
+.B \-\-verify
+After writing each archive, decode it in memory and compare the result with
+the input's length and CRC-32C. A failed check deletes the archive and exits
+with status 4. Off by default; it adds about the time of a decode and memory
+for the decoded file.
+.TP
 .BR \-b ", " \-\-batch
 Every remaining argument is an input. Encoding writes
 .IR file .blr
@@ -138,7 +144,8 @@ A file could not be opened, read or written, the output exists and
 was not given, or the output is the input.
 .TP
 .B 4
-Internal error.
+Internal error, including an archive that fails
+.BR \-\-verify .
 .SH ENVIRONMENT
 .TP
 .B BLR_MEMCAP

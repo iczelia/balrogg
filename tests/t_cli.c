@@ -1679,6 +1679,31 @@ static void t_stored(void) {
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
+static void t_verify(void) {
+  static const char * const NAMES[] = {
+    "tiny.ogg", "chain3.ogg", "silence_st_64k.opus", "cbr128_tags.mp3",
+    "lsf22_mono.mp3"
+  };
+  const char * arc = xt_tmp("ver.blr"), * ref = xt_tmp("ver0.blr");
+  const char * log = xt_tmp("ver.log");
+  char args[8192];
+  int i;
+  xt_section_begin("cli verify");
+  Fi((int) ARRAY_LEN(NAMES),
+    const char * in = xt_fixture(xt_data, NAMES[i]);
+    xt_unlink(ref);
+    sprintf(args, "-2 e \"%s\" \"%s\"", in, ref);
+    CHECK(xt_run(args, log) == 0, "%s encodes", NAMES[i]);
+    xt_unlink(arc);
+    sprintf(args, "--verify -2 e \"%s\" \"%s\"", in, arc);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(arc, ref),
+          "%s: --verify passes and writes the same archive", NAMES[i]));
+  xt_unlink(arc);
+  sprintf(args, "--verify d \"%s\" \"%s\"", ref, arc);
+  CHECK(xt_run(args, log) == 0, "--verify is accepted and idle on decode");
+  xt_unlink(arc);  xt_unlink(ref);  xt_unlink(log);
+}
+
 void xt_run_cli(void) {
   if (!xt_binary || !xt_data) {
     xt_section_begin("cli");
@@ -1706,4 +1731,5 @@ void xt_run_cli(void) {
   t_archive_version();
   t_codec_choices();
   t_levels();
+  t_verify();
 }

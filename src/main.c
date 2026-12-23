@@ -28,6 +28,7 @@
 #include "sys/prof.h"
 #include "sys/op.h"
 #include "sys/file.h"
+#include "dispatch.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -80,6 +81,7 @@ static void usage(FILE * to) {
     "  -p, --progress show tuning and codec progress on stderr\n"
     "  --progress-lines write progress as separate log lines\n"
     "  --no-mmap     use heap arenas and buffered file I/O\n"
+    "  --verify      decode each new archive and check it against its input\n"
     "  -h, --help    show help        -v, --version   show version\n"
     "\n"
     "Exit codes  0 success, 1 refused input, 2 usage, 3 I/O error,\n"
@@ -101,52 +103,6 @@ static void version(void) {
 static void simd_check(void) {
   const char * e = blr_init_error();
   if (e) FATAL_CODE(BLR_EXIT_USAGE, "%s", e);
-}
-
-static int peek(const char * path, u8 * b, int max) {
-  return bf_peek(path, b, (sz) max, NULL);
-}
-
-enum {
-  F_READ = -2, F_BAD = -1, F_UNKNOWN = 0, F_VORBIS = 1, F_OPUS = 2, F_MP3 = 3,
-  F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7
-};
-
-#define BLR_MP3_PEEK (1 << 20)
-
-static int sniff_mp3(const char * path) {
-  u8 * b = xmalloc(BLR_MP3_PEEK);
-  int n = peek(path, b, BLR_MP3_PEEK),
-      r = n > 0 && mp3_sniff(b, (sz) n, n < BLR_MP3_PEEK);
-  xfree(b);
-  return r ? F_MP3 : F_UNKNOWN;
-}
-
-static int sniff_ogg(const char * path) {
-  blr_file * f = bf_open(path, 0);
-  sz head;
-  int k = ogg_probe(f, &head);
-  bf_close(f);
-  return k == OGG_VORBIS ? F_VORBIS : k == OGG_OPUS ? F_OPUS : F_UNKNOWN;
-}
-
-static int sniff(const char * path) {
-  u8 b[512];
-  int n = peek(path, b, (int) sizeof b), k;
-  if (n < 0) return n;
-  if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4)) return sniff_ogg(path);
-  k = it_sniff(path);
-  if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
-  if (mod_sniff(path)) return F_MOD;
-  k = n >= OGG_HDRMIN ? sniff_ogg(path) : F_UNKNOWN;
-  return k ? k : sniff_mp3(path);
-}
-
-static int arc_is_opus(const char * path) {
-  u8 b[ARC_HDRLEN];
-  int n = peek(path, b, (int) sizeof b);
-  return n >= (int) ARC_HDRLEN && arc_is(b, (sz) n) &&
-         b[ARC_MAGLEN + 1] & ARC_KOPUS;
 }
 
 typedef unsigned long long bytes_t;
@@ -238,46 +194,6 @@ static int level_acm(int level) {
   Fi(VC_N, acm |= vb_config_acm(vb_level_cfg(level, i)));
   Fi(OC_N, acm |= opus_config_acm(opus_level_cfg(level, i)));
   return acm;
-}
-
-static int code_one(int enc, const char * in, const char * out,
-                    int level);
-
-static int store_larger(const char * in, const char * out) {
-  bytes_t n = file_size(in), m = file_size(out);
-  if (!n || m <= n + ARC_OGGHDR || bf_special(out)) return BLR_EXIT_OK;
-  return arc_store(in, out);
-}
-
-static int arc_stored(const char * path) {
-  u8 b[ARC_HDRLEN];
-  int n = peek(path, b, (int) sizeof b);
-  return n >= (int) ARC_HDRLEN && arc_is_stored(b, (sz) n);
-}
-
-static int check_sum(const char * in, const char * out) {
-  u8 h[MAX(ARC_OGGHDR, ARC_MP3HDR + ARC_SUMLEN)];
-  u32 want, got;
-  int n = peek(in, h, (int) sizeof h), streamed = 0;
-  if (n < 0 || !arc_sum_peek(h, (sz) n, &want)) {
-    fprintf(stderr, "balrogg: %s: the archive header is truncated\n", in);
-    return BLR_EXIT_REFUSED;
-  }
-  if (!bf_crc_path(out, &got)) {
-    if (!bf_crc_output(&got)) {
-      fprintf(stderr,
-              "balrogg: %s: the output cannot be read back to check it\n", out);
-      return BLR_EXIT_IO;
-    }
-    streamed = 1;
-  }
-  if (got == want) return BLR_EXIT_OK;
-  if (streamed)
-    fprintf(stderr, "balrogg: %s: checksum mismatch: "
-                    "the archive is damaged and %s is wrong\n", in, out);
-  else
-    fprintf(stderr, "balrogg: %s: checksum mismatch: the archive is damaged\n", in);
-  return BLR_EXIT_REFUSED;
 }
 
 /*  Write regular outputs to an exclusive temporary, then rename after
@@ -437,18 +353,12 @@ static int tmp_commit(const char * t, const char * out) {
 
 typedef struct { int enc, level, own;  const char * in, * out; } one_job;
 
+static unsigned blr_flags;
+
 static int one_body(void * p) {
   const one_job * j = p;
-  int rc;
-  bf_doom(j->out);
-  if (j->own) bf_doom_made();
-  arc_sum_set(0);
-  rc = code_one(j->enc, j->in, j->out, j->level);
-  if (!rc && j->enc) rc = store_larger(j->in, j->out);
-  if (!rc && !j->enc) rc = check_sum(j->in, j->out);
-  if (rc) bf_doomed_remove();
-  bf_doom(NULL);
-  return rc;
+  return blr_code(j->enc, j->in, j->out, j->level,
+                  blr_flags | (j->own ? BLR_OWNOUT : 0));
 }
 
 static void cli_say(void * ctx, const char * msg) {
@@ -502,59 +412,6 @@ static int do_one(int enc, const char * in, const char * out,
   }
   tmp_drop();
   return rc;
-}
-
-static int code_one(int enc, const char * in, const char * out,
-                    int level) {
-  int kind;
-  u32 crc;
-  if (!enc) {
-    if (arc_stored(in)) return arc_unstore(in, out);
-    if (arc_is_opus(in)) return opus_unpack(in, out);
-    if (mp3_is_archive(in)) return mp3_unpack(in, out);
-    if (mod_is_archive(in)) return mod_unpack(in, out);
-    if (it_is_archive(in)) return it_unpack(in, out);
-    vb_unpack(in, out);  return BLR_EXIT_OK;
-  }
-  kind = sniff(in);
-  if (kind > F_UNKNOWN) {
-    if (!bf_crc_path(in, &crc)) {
-      fprintf(stderr, "balrogg: %s is not a regular file\n", in);
-      return BLR_EXIT_IO;
-    }
-    arc_sum_set(crc);
-  }
-  switch (kind) {
-  case F_OPUS:
-    { int cfg[OC_N], i;
-      Fi(OC_N, cfg[i] = opus_level_cfg(level, i));
-      return opus_pack_classed(in, out, cfg); }
-  case F_MP3:
-    return mp3_pack(in, out, mp3_level_cfg(level));
-  case F_MOD:
-    return mod_pack(in, out, mod_level_cfg(level), mod_level_scfg(level));
-  case F_IT:
-  case F_S3M:
-  case F_XM:
-    { it_cfg c;
-      int f = kind == F_S3M ? IT_FS3M : kind == F_XM ? IT_FXM : IT_FIT;
-      it_level(level, f, &c);
-      return it_pack(in, out, &c, f); }
-  case F_UNKNOWN:
-    fprintf(stderr, "balrogg: %s is not Ogg Vorbis, Ogg Opus, MP3, MOD, IT, "
-            "S3M or XM\n", in);
-    return BLR_EXIT_REFUSED;
-  case F_BAD:
-    fprintf(stderr, "balrogg: cannot open %s\n", in);
-    return BLR_EXIT_IO;
-  case F_READ:
-    fprintf(stderr, "balrogg: cannot read %s\n", in);
-    return BLR_EXIT_IO;
-  case F_VORBIS:
-    vb_pack(in, out, vb_level_cfg(level, vb_classify(in)));
-    return BLR_EXIT_OK;
-  }
-  return BLR_EXIT_INTERNAL;
 }
 
 #define BLR_JOB_FIXED (72UL << 20)
@@ -626,7 +483,7 @@ static char * out_name(int enc, const char * in) {
   stem = dot && (!sep || dot > sep) ? (sz) (dot - in) : n;
   s = xmalloc(stem + 5);
   memcpy(s, in, stem);
-  strcpy(s + stem, enc ? ".blr" : arc_is_opus(in) ? ".opu"
+  strcpy(s + stem, enc ? ".blr" : blr_is_opus_archive(in) ? ".opu"
                   : mp3_is_archive(in) ? ".mp3"
                   : mod_is_archive(in) ? ".mod"
                   : it_is_archive(in) == IT_FS3M ? ".s3m"
@@ -785,14 +642,15 @@ static void pool_spawn(pool * p, const char * in, const char * out,
   char * qin = winquote(in), * qout = winquote(out),
        * qself = winquote(p->self);
   char * cmd = xmalloc(strlen(qself) + strlen(qin) + strlen(qout) +
-                       strlen(p->lev) + 80);
+                       strlen(p->lev) + 96);
   PROCESS_INFORMATION pi;
   BOOL ok;
   if (p->jobs > MAXIMUM_WAIT_OBJECTS) p->jobs = MAXIMUM_WAIT_OBJECTS;
   while (p->live >= p->jobs) pool_reap(p);
-  sprintf(cmd, "%s %s %s %s %s -- %s %s %s", qself, p->lev,
+  sprintf(cmd, "%s %s %s %s %s %s -- %s %s %s", qself, p->lev,
           blr_progress_enabled ? "--progress-lines" : "",
           blr_no_mmap ? "--no-mmap" : "", blr_force ? "-f" : "",
+          blr_flags & BLR_VERIFY ? "--verify" : "",
           p->enc ? "e" : "d", qin, qout);
   ok = blr_win_spawn(p->self, cmd, &pi);
   xfree(qin);  xfree(qout);  xfree(qself);  xfree(cmd);
@@ -904,6 +762,7 @@ int main(int argc, char ** argv) {
     { 'p', no_argument, "progress" },
     { 256, no_argument, "progress-lines" },
     { 257, no_argument, "no-mmap" },
+    { 258, no_argument, "verify" },
     { '1', no_argument, NULL }, { '2', no_argument, NULL },
     { '3', no_argument, NULL }, { '4', no_argument, NULL },
     { '5', no_argument, NULL }, { '6', no_argument, NULL },
@@ -961,6 +820,7 @@ int main(int argc, char ** argv) {
     if (c == 'p') blr_progress_enabled = 1;
     if (c == 256) blr_progress_enabled = 2;
     if (c == 257) blr_no_mmap = 1;
+    if (c == 258) blr_flags |= BLR_VERIFY;
     if (c == 'j') {
       if (!parse_jobs(r->args[i].arg, &jobs)) {
         fprintf(stderr, "balrogg: --jobs requires a positive count\n");
