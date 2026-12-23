@@ -1315,6 +1315,102 @@ static void t_levels(void) {
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
+static int arc_kind(const char * path) {
+  sz n;
+  u8 * a;
+  int k;
+  if (xt_file_size(path) < 0) return -1;
+  a = slurp(path, &n);
+  k = n > ARC_MAGLEN + 1 ? a[ARC_MAGLEN + 1] : -1;
+  xfree(a);
+  return k;
+}
+
+/*  Encodes IN, expands the archive and compares: the archive kind, -1 when
+    the encoder refuses, -2 when the round trip fails.  */
+static int rt_kind(const char * in, const char * lev, long * size) {
+  char args[8192];
+  const char * log = xt_tmp("rob.log"), * arc = xt_tmp("rob.blr");
+  const char * out = xt_tmp("rob.out");
+  int k;
+  xt_unlink(arc);  xt_unlink(out);
+  sprintf(args, "%s e \"%s\" \"%s\"", lev, in, arc);
+  if (xt_run(args, log)) {
+    k = xt_file_size(arc) < 0 ? -1 : -2;
+    xt_unlink(log);  xt_unlink(arc);
+    return k;
+  }
+  k = arc_kind(arc);
+  if (size) *size = xt_file_size(arc);
+  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  if (xt_run(args, log) || !xt_same_file(in, out)) k = -2;
+  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+  return k;
+}
+
+#define K_OGG(k) ((k) >= 0 && !((k) & ~(ARC_KGAPS | ARC_KOPUS)))
+
+static sz id3_tag(u8 * t, sz size, int footer, xt_rng * r) {
+  sz i, body = size - 10 - (footer ? 10 : 0);
+  memcpy(t, "ID3\4\0", 5);  t[5] = (u8) (footer ? 0x10 : 0);
+  t[6] = (u8) (body >> 21 & 127);  t[7] = (u8) (body >> 14 & 127);
+  t[8] = (u8) (body >> 7 & 127);  t[9] = (u8) (body & 127);
+  Fi(body, t[10 + i] = (u8) xt_next(r, 256));
+  if (footer) { memcpy(t + size - 10, t, 10);  memcpy(t + size - 10, "3DI", 3); }
+  return size;
+}
+
+static void t_leading(void) {
+  const char * in = xt_tmp("lead.ogg");
+  sz na, no, i;
+  u8 * a = slurp(xt_fixture(xt_data, "lowbr.ogg"), &na);
+  u8 * op = slurp(xt_fixture(xt_data, "silk_mono_16k.opus"), &no);
+  u8 * t = xmalloc(80000);
+  long plain = 0, tagged = 0;
+  obuf o;
+  xt_rng r;
+  int k;
+  xt_section_begin("cli leading bytes");
+  xt_seed(&r, 12);
+
+  k = rt_kind(xt_fixture(xt_data, "lowbr.ogg"), "-4", &plain);
+  Fi(2,
+    sz tl = id3_tag(t, i ? 70000 : 3000, (int) i, &r);
+    o.b = NULL;  o.n = o.cap = 0;
+    ob_put(&o, t, tl);  ob_put(&o, a, na);
+    spew(in, o.b, o.n);
+    k = rt_kind(in, "-4", &tagged);
+    CHECK(K_OGG(k) && !(k & ARC_KOPUS) && k & ARC_KGAPS,
+          "Vorbis after a %lu-byte ID3v2 tag: kind %d", (unsigned long) tl, k);
+    CHECK(tagged <= plain + (long) (tl + tl / 50) + 128,
+          "Vorbis after an ID3v2 tag: %ld bytes, %ld without the tag",
+          tagged, plain);
+    xfree(o.b));
+
+  o.b = NULL;  o.n = o.cap = 0;
+  Fi(100, t[i] = (u8) xt_next(&r, 256));
+  ob_put(&o, t, 100);  ob_put(&o, op, no);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KGAPS,
+        "Opus after 100 junk bytes: kind %d", k);
+  xfree(o.b);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  Fi(70000, t[i] = (u8) (xt_next(&r, 255) + 1));
+  ob_put(&o, t, 70000);  ob_put(&o, a, na);
+  spew(in, o.b, o.n);
+  CHECK(rt_kind(in, "-4", NULL) == -1,
+        "an Ogg stream after 70000 junk bytes is not looked for");
+  xfree(o.b);
+
+  k = rt_kind(xt_fixture(xt_data, "cbr128_tags.mp3"), "-4", NULL);
+  CHECK(k == ARC_KMP3, "an MP3 file with an ID3v2 tag: kind %d", k);
+  xfree(a);  xfree(op);  xfree(t);
+  xt_unlink(in);
+}
+
+
 void xt_run_cli(void) {
   if (!xt_binary || !xt_data) {
     xt_section_begin("cli");
@@ -1333,6 +1429,7 @@ void xt_run_cli(void) {
   t_recorded_length();
   t_cut_links();
   t_odd_pages();
+  t_leading();
   t_packet_edges();
   t_progress();
   t_archive_version();

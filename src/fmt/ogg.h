@@ -54,6 +54,11 @@ blr_file * ogg_gaps_view(const ogg_gaps * gs, blr_file * input);
 void ogg_gaps_enc(const ogg_gaps * gs, blr_file * input, blr_file * stream);
 void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len);
 
+#define OGG_VORBIS 1
+#define OGG_OPUS   2
+
+int ogg_probe(blr_file * f, sz * head);
+
 typedef struct {
   model f[OGG_NFIELD];
   model ct;

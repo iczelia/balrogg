@@ -185,19 +185,15 @@ static int hdrrun(const pg_t * pg, const lnk_t * l, sz * off, sz * len) {
 #define VC_XRATE 112000
 
 int vb_classify(const char * in) {
-  u8 b[OGG_HDRMIN + OGG_MAXSEG + 30];
-  const u8 * h;
-  sz n;
+  u8 h[30];
+  blr_file * f = bf_open(in, 0);
+  sz at = 0;
   i32 nominal;
-  int at, ch;
-  FILE * f = fopen(in, "rb");
-  if (!f) return VC_MULTI;
-  n = fread(b, 1, sizeof b, f);
-  fclose(f);
-  if (n < OGG_HDRMIN || memcmp(b, "OggS", 4)) return VC_MULTI;
-  at = OGG_HDRMIN + b[26];
-  if ((sz) at + 30 > n || memcmp(b + at, "\001vorbis", 7)) return VC_MULTI;
-  h = b + at;  ch = h[11];
+  int ch, k = ogg_probe(f, &at);
+  if (k != OGG_VORBIS || f->len - at < sizeof h) { bf_close(f);  return VC_MULTI; }
+  bf_read(f, at, h, sizeof h);
+  bf_close(f);
+  ch = h[11];
   nominal = (i32) rd32le(h + 20);
   if (ch == 7 || ch == 8) return VC_SURR;
   if (ch > 1 && nominal >= (i32) VC_XRATE * ch) return VC_MULTI_X;

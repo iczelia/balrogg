@@ -18,6 +18,7 @@
 #include "sys/yarg.h"
 #include "vorbis/vorbis.h"
 #include "fmt/arc.h"
+#include "fmt/ogg.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
 #include "mod/mod.h"
@@ -122,20 +123,24 @@ static int sniff_mp3(const char * path) {
   return r ? F_MP3 : F_UNKNOWN;
 }
 
+static int sniff_ogg(const char * path) {
+  blr_file * f = bf_open(path, 0);
+  sz head;
+  int k = ogg_probe(f, &head);
+  bf_close(f);
+  return k == OGG_VORBIS ? F_VORBIS : k == OGG_OPUS ? F_OPUS : F_UNKNOWN;
+}
+
 static int sniff(const char * path) {
   u8 b[512];
-  int n = peek(path, b, (int) sizeof b), at;
+  int n = peek(path, b, (int) sizeof b), k;
   if (n < 0) return n;
-  if (n < 28 || memcmp(b, "OggS", 4)) {
-    int k = it_sniff(path);
-    if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
-    return mod_sniff(path) ? F_MOD : sniff_mp3(path);
-  }
-  at = 27 + b[26];
-  if (at + 8 > n) return F_UNKNOWN;
-  if (!memcmp(b + at, "\001vorbis", 7)) return F_VORBIS;
-  if (!memcmp(b + at, "OpusHead", 8)) return F_OPUS;
-  return F_UNKNOWN;
+  if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4)) return sniff_ogg(path);
+  k = it_sniff(path);
+  if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
+  if (mod_sniff(path)) return F_MOD;
+  k = n >= OGG_HDRMIN ? sniff_ogg(path) : F_UNKNOWN;
+  return k ? k : sniff_mp3(path);
 }
 
 static int arc_is_opus(const char * path) {

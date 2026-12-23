@@ -144,12 +144,14 @@ static sz valid_at(blr_file * f, sz at, ogg_page * p, u8 * image) {
 }
 
 #define GAP_BLK 65536
-static sz resync(blr_file * f, sz at, ogg_page * p, u8 * image, u8 * blk) {
+static sz resync(blr_file * f, sz at, sz lim, ogg_page * p, u8 * image,
+                 u8 * blk) {
   sz x = at + 1;
-  while (x + OGG_HDRMIN <= f->len) {
+  while (x < lim && x + OGG_HDRMIN <= f->len) {
     sz n = MIN((sz) GAP_BLK + 3, f->len - x), i;
     bf_read(f, x, blk, n);
     Fi(n - 3,
+      if (x + i >= lim) return f->len;
       if (blk[i] == 'O' && !memcmp(blk + i, "OggS", 4) &&
           valid_at(f, x + i, p, image)) return x + i);
     x += n - 3;
@@ -176,7 +178,7 @@ void ogg_gaps_find(ogg_gaps * gs, blr_file * input, int eos) {
     if (!n) {
       sz next;
       if (!blk) blk = xmalloc(GAP_BLK + 3);
-      next = resync(input, at, &p, image, blk);
+      next = resync(input, at, input->len, &p, image, blk);
       gap_add(gs, clean, at, next - at);  at = next;  continue;
     }
     if (eos && ended && !(p.type & 2)) {
@@ -398,3 +400,5 @@ sz ogg_read(blr_file * file, sz off, ogg_page * p, u8 * image) {
   bf_read(file, off + n, image + n, body);
   return ogg_parse(p, image, n + body);
 }
+
+#include "fmt/demux.c"

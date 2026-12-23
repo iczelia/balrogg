@@ -27,6 +27,7 @@ man1_MANS = balrogg.1
 BLR_SYS = src/sys/common.c src/sys/map.c src/sys/file.c src/sys/cpu.c src/sys/crc.c
 BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c src/coder/acm.c
 BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c
+BLR_FMT_PARTS = src/fmt/demux.c
 BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c
 BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/audio.c src/vorbis/cfg.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
@@ -215,7 +216,7 @@ BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 EXTRA_DIST = \
   bootstrap build-aux/version.sh README.md CITATION.cff src/balrogg.rc src/balrogg.ico \
   src/opus/parse/README src/opus/parse/COPYING \
-  $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
+  $(BLR_FMT_PARTS) $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
   tests/t_harness.h tests/data tests/regress \
   fuzz/harness.h fuzz/fzcfg.h fuzz/fuzz_dec.c fuzz/fuzz_enc.c \
   fuzz/fuzz_ogg.c fuzz/fuzz_opus.c fuzz/fuzz_odec.c fuzz/fuzz_mp3.c fuzz/fuzz_mdec.c \
