@@ -62,6 +62,9 @@ static const struct regression {
   { "m03-lookahead-raw-lsf.mp3", "-3", BLR_EXIT_OK, NULL },
   { "m04-lookahead-raw.mp3", "-8", BLR_EXIT_OK, NULL },
   { "m05-free-format-short-length.mp3", "-8", BLR_EXIT_OK, NULL },
+  { "f01-spliced-streams.flac", "-3", BLR_EXIT_OK, NULL },
+  { "f02-spliced-streams.flac", "-3", BLR_EXIT_OK, NULL },
+  { "f03-spliced-streams.flac", "-1", BLR_EXIT_OK, NULL },
   { "f06-streaminfo-of-1-bit.flac", "-3", BLR_EXIT_OK, NULL },
   { NULL, NULL, 0, NULL }
 };

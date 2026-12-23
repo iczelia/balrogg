@@ -251,10 +251,11 @@ static void code_rice(fl_side * S, fl_rc * rc, fl_blk * k, int c) {
 
 static void code_sub(fl_side * S, fl_rc * rc, fl_frame * f, int c) {
   fl_sub * s = f->sub + c, * ps = S->pf.sub + c;
-  int cc = MIN(c, FL_MAXCH - 1), j, pt = S->have ? ps->type : 0;
+  int hv = S->have && c < S->pf.nch;
+  int cc = MIN(c, FL_MAXCH - 1), j, pt = hv ? ps->type : 0;
   s->bps = fl_sub_bps(f, c);
   s->type = (u8) fl_sym(rc, S->typ[cc][pt], 2, s->type);
-  s->wasted = (u8) fl_sym(rc, S->wst[cc][S->have ? ps->wasted : 0], 5,
+  s->wasted = (u8) fl_sym(rc, S->wst[cc][hv ? ps->wasted : 0], 5,
                           s->wasted);
   if (rc->d)
     FATAL_UNLESS(s->wasted < s->bps, "corrupt FLAC wasted bits");
@@ -272,27 +273,27 @@ static void code_sub(fl_side * S, fl_rc * rc, fl_frame * f, int c) {
   }
   if (s->type == FT_VERB) return;
   if (s->type == FT_FIXED) {
-    s->order = (u8) fl_sym(rc, S->ofix[S->have && pt == FT_FIXED ? ps->order
+    s->order = (u8) fl_sym(rc, S->ofix[hv && pt == FT_FIXED ? ps->order
                                                                 : 5], 3,
                            s->order);
     if (rc->d) FATAL_UNLESS(s->order <= 4, "corrupt FLAC fixed order");
     return;
   }
-  s->order = (u8) (1 + fl_sym(rc, S->olpc[S->have && pt == FT_LPC ? ps->order
+  s->order = (u8) (1 + fl_sym(rc, S->olpc[hv && pt == FT_LPC ? ps->order
                                                                  : 0], 5,
                               s->order - 1u));
-  s->prec = (u8) (1 + fl_sym(rc, S->prec[S->have && pt == FT_LPC ? ps->prec
+  s->prec = (u8) (1 + fl_sym(rc, S->prec[hv && pt == FT_LPC ? ps->prec
                                                                 : 16], 4,
                              s->prec - 1u));
   if (rc->d) FATAL_UNLESS(s->prec <= 15, "corrupt FLAC precision");
-  s->shift = (int) fl_sym(rc, S->shf[S->have && pt == FT_LPC ? ps->shift : 16],
+  s->shift = (int) fl_sym(rc, S->shf[hv && pt == FT_LPC ? ps->shift : 16],
                           5, (u32) s->shift);
   if (rc->d) FATAL_UNLESS(s->shift <= 15, "corrupt FLAC shift");
   FL_SITE(P_LCOEF);
   Fj(s->order,
     i64 pr = 0;
     i32 lo = -(i32) (1u << (s->prec - 1)), hi = (i32) (1u << (s->prec - 1)) - 1;
-    int have = S->have && pt == FT_LPC && j < ps->order;
+    int have = hv && pt == FT_LPC && j < ps->order;
     if (have) {
       int d = s->shift - ps->shift;
       pr = ps->coef[j];

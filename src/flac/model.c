@@ -473,9 +473,10 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
     v = P + e;
     if (rc->d) v = CLAMP(v, lo, hi);
     b = (int) blr_ilog((u32) a);
-    s->ef += (a * 32 - s->ef) >> 2;
-    s->es += (a * 32 - s->es) >> 4;
-    s->eu += (a * 32 - s->eu) >> 7;
+    { int a32 = MIN(a, 1 << 25) * 32;
+      s->ef += (a32 - s->ef) >> 2;
+      s->es += (a32 - s->es) >> 4;
+      s->eu += (a32 - s->eu) >> 7; }
     s->b1 = b;
   }
   x = (i32) ((u32) v << t);

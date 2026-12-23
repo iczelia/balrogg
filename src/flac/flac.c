@@ -275,7 +275,7 @@ static void meta_body(fx * x, int type, u8 * b, sz n) {
   default: xbytes(x, 0, b, n);
   }
 done:
-  if (type == 0 && n >= 18) {
+  if (type == 0 && n >= 18 && !x->bps) {
     x->bps = ((b[12] & 1) << 4 | b[13] >> 4) + 1;
     x->nch = ((b[12] >> 1) & 7) + 1;
   }
