@@ -62,3 +62,15 @@ sz ogg_sec_arcs(const ogg_ext * x, sz most) {
   }
   return n;
 }
+
+void ogg_sec_run(const ogg_ext * x, archive * a, sz own, int from, int upto,
+                 blr_file * out, const char * in) {
+  int i, j;
+  for (i = from; i < upto; i++) {
+    int k = x->sorder[i];
+    sz at = own;
+    if (!k) continue;
+    for (j = 1; j < k; j++) at += x->sec[j].narc;
+    ogg_sec_dec(x->sec + k, a, at, out, in);
+  }
+}

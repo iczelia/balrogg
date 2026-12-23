@@ -54,6 +54,8 @@ sz ogg_gaps_len(const ogg_gaps * gs);
 blr_file * ogg_gaps_view(const ogg_gaps * gs, blr_file * input);
 void ogg_gaps_enc(const ogg_gaps * gs, blr_file * input, blr_file * stream);
 void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len);
+blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
+                          sz clean, const char * out);
 
 #define OGG_VORBIS 1
 #define OGG_OPUS   2
@@ -87,7 +89,10 @@ void ogg_demux_enc(const ogg_demux * d, blr_file * stream);
 void ogg_demux_close(ogg_demux * d);
 
 /*  The extension on the decoding side: load it before the coders run, place
-    their output, then restore strips and page order.  */
+    their output, then restore strips, page order and gaps. The coders write
+    to the output itself unless pages must be reordered or the output takes
+    its bytes only in order; then they write to a scratch file, and the
+    pages and gaps go to the output in one pass.  */
 typedef struct ogg_strip ogg_strip;
 typedef struct {
   rc_dec d;
@@ -97,11 +102,18 @@ typedef struct {
   ogg_strip * pt;
   u8 * pb;
   sz npt, grow, ns, npg, active, size, * cnt;
+  blr_file * dst, * gsrc;
+  const char * path;
+  sz goff, glen;
+  int stage, direct, lead, sorder[OGG_NSEC];
+  u32 * ord;
 } ogg_ext;
 
 void ogg_ext_none(ogg_ext * x);
 void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size);
-void ogg_ext_place(ogg_ext * x, blr_file * out, sz size);
+/*  The file the coders write to; gaps names the gap stream, or is NULL.  */
+blr_file * ogg_ext_place(ogg_ext * x, blr_file * out, const char * path,
+                         sz size, blr_file * gaps, sz goff, sz glen);
 void ogg_ext_finish(ogg_ext * x, blr_file * out);
 void ogg_ext_free(ogg_ext * x);
 

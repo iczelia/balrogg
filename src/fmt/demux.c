@@ -388,7 +388,91 @@ static sz dx_unstrip(const dx_patch * t, const u8 * pb, const u8 * c, u8 * o) {
   return n;
 }
 
-void ogg_ext_none(ogg_ext * x) { memset(x, 0, sizeof *x);  x->nsec = 1; }
+void ogg_ext_none(ogg_ext * x) {
+  int i;
+  memset(x, 0, sizeof *x);  x->nsec = 1;
+  Fi(OGG_NSEC, x->sorder[i] = i);
+}
+
+/*  The page order of an interleaved file, a stream for each page.  */
+static void dx_order(ogg_ext * x) {
+  sz * used = xcalloc(x->ns, sizeof *used), cap = 0, prev = 0, run = 0,
+     open = 0, k, s;
+  int nbit = x->ns > 2 ? (int) blr_ilog((u32) x->ns - 2) : 0;
+  FATAL_UNLESS(x->ns <= 0xFFFFFFFFu, "invalid Ogg stream count");
+  rc_probs_init(x->sp, DX_CTX);
+  for (k = 0; k < x->npg; k++) {
+    if (rc_dec_bit(&x->d, x->sp + dx_ctx(prev, run))) s = prev;
+    else if (nbit) {
+      s = (sz) rc_dec_bits(&x->d, nbit);
+      if (s >= prev) s++;
+    } else s = 1 - prev;
+    FATAL_UNLESS(!rc_dec_spent(&x->d) && s < x->ns && used[s] < x->cnt[s],
+                 "invalid Ogg page order");
+    run = s == prev ? run + 1 : 0;  prev = s;
+    FATAL_UNLESS(used[s] || open++ < x->active,
+                 "the Ogg page order opens more streams than it records");
+    if (++used[s] == x->cnt[s]) open--;
+    x->ord = xgrow(x->ord, &cap, k + 1, sizeof *x->ord, 1024);
+    x->ord[k] = (u32) s;
+  }
+  xfree(used);
+}
+
+static int dx_secof(const ogg_ext * x, sz s) {
+  int i;
+  for (i = x->nsec - 1; i > 0 && s < (sz) x->sec[i].first; i--);
+  return i;
+}
+
+/*  When each stream is one run of pages and each section one run of
+    streams, the sections can be decoded in the order they come in the file,
+    straight to the output: the strips are renumbered to match.  */
+static void dx_direct(ogg_ext * x) {
+  sz * nat, * out, * base, k, run = 0, at = 0, j, n = 0, p;
+  int seen = 0, i, m = 0, so[OGG_NSEC];
+  dx_patch * pt;
+  for (k = 0; k < x->npg; k++) {
+    sz s = x->ord[k], q = k ? x->ord[k - 1] : 0;
+    int c = dx_secof(x, s), cq = dx_secof(x, q);
+    if (k && s == q) { run++;  continue; }
+    if (k && run != x->cnt[q]) return;
+    if (!k || c != cq) {
+      if (k && q + 1 != (sz) (x->sec[cq].first + x->sec[cq].n)) return;
+      if (seen & 1 << c || s != (sz) x->sec[c].first) return;
+      seen |= 1 << c;  so[m++] = c;
+    } else if (s != q + 1) return;
+    run = 1;
+  }
+  if (run != x->cnt[x->ord[x->npg - 1]] || m != x->nsec) return;
+  x->direct = 1;
+  Fi(x->nsec, x->sorder[i] = so[i];  if (!so[i]) x->lead = i);
+  nat = xmalloc(x->ns * sizeof *nat);  out = xmalloc(x->ns * sizeof *out);
+  base = xmalloc(x->ns * sizeof *base);
+  for (k = 0; k < x->ns; k++) { base[k] = at;  at += x->cnt[k]; }
+  at = 0;
+  Fi(x->nsec,
+    const ogg_sec * q = x->sec + x->sorder[i];
+    for (j = 0; j < (sz) q->n; j++) {
+      out[q->first + j] = at;  at += x->cnt[q->first + j];
+    });
+  for (k = 0, p = 0, at = 0; k < x->ns; k++) {
+    nat[k] = p;
+    while (p < x->npt && x->pt[p].idx - at < x->cnt[k]) p++;
+    at += x->cnt[k];
+  }
+  pt = xmalloc((x->npt ? x->npt : 1) * sizeof *pt);
+  Fi(x->nsec,
+    const ogg_sec * q = x->sec + x->sorder[i];
+    for (j = 0; j < (sz) q->n; j++) {
+      sz st = q->first + j, e = st + 1 < x->ns ? nat[st + 1] : x->npt;
+      for (p = nat[st]; p < e; p++) {
+        pt[n] = x->pt[p];  pt[n++].idx = out[st] + x->pt[p].idx - base[st];
+      }
+    });
+  xfree(x->pt);  x->pt = pt;
+  xfree(nat);  xfree(out);  xfree(base);  xfree(x->ord);  x->ord = NULL;
+}
 
 void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
   gap_model m;
@@ -454,21 +538,29 @@ void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
                  "invalid Ogg stream overlap");
     FATAL_UNLESS(!x->npt || x->pt[x->npt - 1].idx < x->npg,
                  "Ogg strips name pages past the last");
-    rc_probs_init(x->sp, DX_CTX);
+    dx_order(x);
+    dx_direct(x);
   }
 }
 
 void ogg_ext_free(ogg_ext * x) {
   if (x->live) rc_dec_free(&x->d);
-  xfree(x->pt);  xfree(x->pb);  xfree(x->cnt);
+  if (x->stage) bf_close(x->dst);
+  xfree(x->pt);  xfree(x->pb);  xfree(x->cnt);  xfree(x->ord);
   ogg_ext_none(x);
 }
 
-void ogg_ext_place(ogg_ext * x, blr_file * out, sz size) {
-  x->size = size;
-  if (!(x->flags & DX_MUX)) { bf_cap(out, size);  return; }
-  FATAL_UNLESS(size <= SIZE_MAX / 2, "cannot place the coded Ogg pages");
-  bf_cap(out, 2 * size);
+blr_file * ogg_ext_place(ogg_ext * x, blr_file * out, const char * path,
+                         sz size, blr_file * gaps, sz goff, sz glen) {
+  x->size = size;  x->path = path;
+  x->gsrc = gaps;  x->goff = goff;  x->glen = glen;
+  bf_cap(out, size);
+  x->stage = (x->flags & DX_MUX && !x->direct) ||
+             (bf_inorder(out) && (gaps || x->flags & DX_PATCH));
+  if (!x->stage) return x->dst = out;
+  x->dst = bf_scratch(path);
+  bf_cap(x->dst, size);
+  return x->dst;
 }
 
 static sz dx_pagelen(blr_file * f, sz at, sz end, u8 * hdr) {
@@ -515,15 +607,61 @@ static void dx_patch_all(const ogg_ext * x, blr_file * out) {
   xfree(c);  xfree(o);  xfree(po);
 }
 
-/*  Interleaved files. The coders wrote each stream's pages in a run; take
-    them in file order through one read buffer for each open stream, write
-    them after the runs, and move them to the start. The codec states are
+/*  Pages for an output written in order. The coders wrote to a scratch
+    file: for interleaved files each stream's pages in a run, taken in file
+    order through one read buffer for each open stream. The codec states are
     freed before this runs. The encoder held an ogg_dxpage for every page
     while it coded; the buffers here stay below that, DX_BUDGET and a
-    quarter of what the operation's memory cap leaves.  */
+    quarter of what the operation's memory cap leaves. Strips are restored
+    as pages pass and the gaps, spooled to a scratch file of their own, are
+    put between them.  */
 #define DX_BUDGET ((sz) 4 << 20)
 #define DX_RMIN   ((sz) 4096)
 #define DX_OUT    ((sz) 256 << 10)
+
+typedef struct {
+  blr_file * out, * gf;
+  const ogg_gap * g;
+  sz ng, gi, clean, wat, wn, size;
+  u8 * w;
+} dx_emit;
+
+static void em_raw(dx_emit * e, const u8 * p, sz n) {
+  FATAL_UNLESS(n <= e->size - e->wat - e->wn,
+               "the Ogg pages outgrow the length the archive records");
+  while (n) {
+    sz k = MIN(n, DX_OUT - e->wn);
+    memcpy(e->w + e->wn, p, k);  e->wn += k;  p += k;  n -= k;
+    if (e->wn == DX_OUT) {
+      bf_write(e->out, e->wat, e->w, e->wn);  e->wat += e->wn;  e->wn = 0;
+    }
+  }
+}
+
+static void em_gaps(dx_emit * e) {
+  while (e->gi < e->ng && e->g[e->gi].at == e->clean) {
+    const ogg_gap * g = e->g + e->gi++;
+    sz j, k;
+    FATAL_UNLESS(g->len <= e->size - e->wat - e->wn,
+                 "the Ogg gaps outgrow the length the archive records");
+    for (j = 0; j < g->len; j += k) {
+      if (e->wn == DX_OUT) {
+        bf_write(e->out, e->wat, e->w, e->wn);  e->wat += e->wn;  e->wn = 0;
+      }
+      k = MIN(g->len - j, DX_OUT - e->wn);
+      bf_read(e->gf, g->src + j, e->w + e->wn, k);  e->wn += k;
+    }
+  }
+}
+
+static void em_page(dx_emit * e, const u8 * p, sz n) {
+  while (n) {
+    sz k = n;
+    em_gaps(e);
+    if (e->gi < e->ng) k = MIN(n, e->g[e->gi].at - e->clean);
+    em_raw(e, p, k);  e->clean += k;  p += k;  n -= k;
+  }
+}
 
 typedef struct { sz end, cur, used, idx, pt, at, len, cap;  u8 * b; } dx_lane;
 
@@ -551,64 +689,101 @@ static sz dx_next(blr_file * f, dx_lane * l, u8 * c) {
   return OGG_HDRMIN + nseg + body;
 }
 
-static void dx_reorder(ogg_ext * x, blr_file * out) {
+static sz dx_lanesize(const ogg_ext * x, sz active) {
+  blr_op * op = blr_op_cur();
+  sz lane = MIN(DX_BUDGET, MAX(x->npg, (sz) 1) * sizeof(ogg_dxpage));
+  if (op->cap) lane = MIN(lane, op->cap > op->used ? (op->cap - op->used) / 4
+                                                   : 0);
+  return CLAMP(lane / active, DX_RMIN, BLR_IO_CHUNK);
+}
+
+/*  Interleaved: decode the order and take each page from its stream.  */
+static void dx_reorder(ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
+                       u8 * o) {
   dx_lane * ln = xcalloc(x->ns, sizeof *ln);
-  u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE), * w = xmalloc(DX_OUT),
-     hdr[OGG_HDRMIN + OGG_MAXSEG];
-  sz at = 0, idx = 0, p = 0, view = out->len, wat = view, wn = 0, prev = 0,
-     run = 0, open = 0, lane, i, k, s;
-  int nbit = x->ns > 2 ? (int) blr_ilog((u32) x->ns - 2) : 0;
+  u8 hdr[OGG_HDRMIN + OGG_MAXSEG];
+  sz at = 0, idx = 0, p = 0, lane, i, k, s;
   Fi(x->ns,
     dx_lane * l = ln + i;
     l->cur = at;  l->idx = idx;
     while (p < x->npt && x->pt[p].idx < idx) p++;
     l->pt = p;
-    Fk(x->cnt[i], at += dx_pagelen(out, at, view, hdr));
+    Fk(x->cnt[i], at += dx_pagelen(v, at, v->len, hdr));
     l->end = at;  idx += x->cnt[i]);
-  FATAL_UNLESS(at == view,
+  FATAL_UNLESS(at == v->len,
                "the Ogg coders wrote %lu bytes past the pages they count",
-               (unsigned long) (view - at));
-  lane = MIN(DX_BUDGET, x->npg * sizeof(ogg_dxpage));
-  { blr_op * op = blr_op_cur();
-    if (op->cap) lane = MIN(lane, op->cap > op->used ? (op->cap - op->used) / 4
-                                                     : 0); }
-  lane /= x->active;
-  lane = CLAMP(lane, DX_RMIN, BLR_IO_CHUNK);
+               (unsigned long) (v->len - at));
+  lane = dx_lanesize(x, x->active);
   Fk(x->npg,
     dx_lane * l;
     const u8 * src = c;
     sz n;
-    if (rc_dec_bit(&x->d, x->sp + dx_ctx(prev, run))) s = prev;
-    else if (nbit) {
-      s = (sz) rc_dec_bits(&x->d, nbit);
-      if (s >= prev) s++;
-    } else s = 1 - prev;
-    FATAL_UNLESS(!rc_dec_spent(&x->d) && s < x->ns && ln[s].used < x->cnt[s],
-                 "invalid Ogg page order");
-    run = s == prev ? run + 1 : 0;  prev = s;
+    s = x->ord[k];
     l = ln + s;
     if (!l->used) {
-      FATAL_UNLESS(open++ < x->active,
-                   "the Ogg page order opens more streams than it records");
       l->cap = MIN(lane, l->end - l->cur);  l->b = xmalloc(l->cap);
     }
-    n = dx_next(out, l, c);
+    n = dx_next(v, l, c);
     if (l->pt < x->npt && x->pt[l->pt].idx == l->idx + l->used)
       n = dx_unstrip(x->pt + l->pt++, x->pb, c, o), src = o;
-    if (n > DX_OUT - wn) { bf_write(out, wat, w, wn);  wat += wn;  wn = 0; }
-    FATAL_UNLESS(n <= x->size - (wat - view) - wn,
-                 "the Ogg pages outgrow the length the archive records");
-    memcpy(w + wn, src, n);  wn += n;
-    if (++l->used == x->cnt[s]) { xfree(l->b);  l->b = NULL;  open--; });
-  bf_write(out, wat, w, wn);  wat += wn;
-  bf_move(out, 0, view, wat - view);
-  bf_resize(out, wat - view);
+    em_page(e, src, n);
+    if (++l->used == x->cnt[s]) { xfree(l->b);  l->b = NULL; });
   Fi(x->ns, xfree(ln[i].b));
-  xfree(ln);  xfree(c);  xfree(o);  xfree(w);
+  xfree(ln);
+}
+
+/*  In file order already: pages pass through, stripped ones restored.  */
+static void dx_inorder(const ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
+                       u8 * o) {
+  dx_lane l;
+  sz p = 0;
+  memset(&l, 0, sizeof l);
+  l.end = v->len;  l.cap = MIN(dx_lanesize(x, 1), MAX(v->len, (sz) 1));
+  l.b = xmalloc(l.cap);
+  if (!x->npt)
+    for (l.cur = 0; l.cur < l.end; ) {
+      sz n = MIN(l.cap, l.end - l.cur);
+      bf_read(v, l.cur, l.b, n);  em_page(e, l.b, n);  l.cur += n;
+    }
+  else
+    for (; l.cur < l.end; l.used++) {
+      sz n = dx_next(v, &l, c);
+      const u8 * src = c;
+      if (p < x->npt && x->pt[p].idx == l.used)
+        n = dx_unstrip(x->pt + p++, x->pb, c, o), src = o;
+      em_page(e, src, n);
+    }
+  FATAL_UNLESS(p == x->npt, "Ogg strips name pages past the last");
+  xfree(l.b);
+}
+
+static void dx_emit_all(ogg_ext * x, blr_file * out) {
+  dx_emit e;
+  ogg_gaps gs;
+  u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE);
+  blr_file * v = x->dst;
+  memset(&e, 0, sizeof e);  memset(&gs, 0, sizeof gs);
+  FATAL_UNLESS(v->len <= SIZE_MAX - x->grow, "invalid Ogg strips");
+  if (x->gsrc)
+    e.gf = ogg_gaps_spool(&gs, x->gsrc, x->goff, x->glen, v->len + x->grow,
+                          x->path);
+  e.out = out;  e.g = gs.g;  e.ng = gs.n;  e.size = x->size;
+  e.w = xmalloc(DX_OUT);
+  if (x->flags & DX_MUX && !x->direct) dx_reorder(x, v, &e, c, o);
+  else dx_inorder(x, v, &e, c, o);
+  em_gaps(&e);
+  FATAL_UNLESS(e.gi == e.ng, "invalid Ogg gap");
+  bf_write(out, e.wat, e.w, e.wn);
+  xfree(e.w);  xfree(c);  xfree(o);  xfree(gs.g);
+  bf_close(e.gf);
 }
 
 void ogg_ext_finish(ogg_ext * x, blr_file * out) {
-  if (x->flags & DX_MUX) dx_reorder(x, out);
-  else if (x->flags & DX_PATCH) dx_patch_all(x, out);
-  bf_cap(out, x->size);
+  if (!x->stage) {
+    if (x->flags & DX_PATCH) dx_patch_all(x, out);
+    if (x->gsrc) ogg_gaps_dec(out, x->gsrc, x->goff, x->glen);
+    return;
+  }
+  dx_emit_all(x, out);
+  bf_close(x->dst);  x->dst = NULL;  x->stage = 0;
 }

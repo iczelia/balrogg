@@ -638,11 +638,10 @@ void vb_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * ob,
 }
 
 void vb_unpack(const char * in, const char * out) {
-  blr_file * input = bf_open(in, 0), * ob;
+  blr_file * input = bf_open(in, 0), * ob, * dst;
   archive a;
   ogg_ext x;
-  sz gap, ext, n0, at;
-  int i;
+  sz gap, ext, n0;
 
   arc_read(&a, input);
   blr_progress_begin(in, "decoding", input->len);
@@ -658,14 +657,14 @@ void vb_unpack(const char * in, const char * out) {
   FATAL_UNLESS(n0 % 3 == 1, "%s: %lu streams, expected %d + 3k", in,
                (unsigned long) a.n, (int) (1 + gap + ext));
   ob = bf_open(out, 1);
-  ogg_ext_place(&x, ob, (sz) a.size);
-  dec_links(&a, 0, n0, VB_CFG0 + a.cfg, ob, in);
-  for (at = n0, i = 1; i < x.nsec; at += x.sec[i++].narc)
-    ogg_sec_dec(x.sec + i, &a, at, ob, in);
+  dst = ogg_ext_place(&x, ob, out, (sz) a.size,
+                      gap ? a.s[a.n - 1 - ext].file : NULL,
+                      gap ? a.s[a.n - 1 - ext].off : 0,
+                      gap ? a.s[a.n - 1 - ext].len : 0);
+  ogg_sec_run(&x, &a, n0, 0, x.lead, dst, in);
+  dec_links(&a, 0, n0, VB_CFG0 + a.cfg, dst, in);
+  ogg_sec_run(&x, &a, n0, x.lead + 1, x.nsec, dst, in);
   ogg_ext_finish(&x, ob);
-  if (a.gaps)
-    ogg_gaps_dec(ob, a.s[a.n - 1 - ext].file, a.s[a.n - 1 - ext].off,
-                 a.s[a.n - 1 - ext].len);
   FATAL_UNLESS(ob->len == a.size,
                "%s: %lu bytes decoded, the archive records %lu", in,
                (unsigned long) ob->len, (unsigned long) a.size);

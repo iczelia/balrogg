@@ -274,7 +274,7 @@ int opus_unpack(const char * in, const char * out) {
   ogg_ext x;
   int i, err = 0, rc = BLR_EXIT_REFUSED, links = 0, more, ndec = 0, gap, ext;
   u32 u = 0;
-  sz own = 0, si;
+  sz own = 0;
 
   opus_enter();
   cx = xcalloc(256, sizeof *cx);
@@ -316,8 +316,12 @@ int opus_unpack(const char * in, const char * out) {
     om_acm = opa_new(om_opaf(cf.feat));  opa_bind(om_acm, om_acm_bit, NULL);
   }
   blr_progress_begin(in, "decoding", a.s[0].len);
-  output = bf_open(out, 1);  w.output = output;
-  ogg_ext_place(&x, output, (sz) a.size);
+  output = bf_open(out, 1);
+  w.output = ogg_ext_place(&x, output, out, (sz) a.size,
+                           gap ? a.s[a.n - 1 - ext].file : NULL,
+                           gap ? a.s[a.n - 1 - ext].off : 0,
+                           gap ? a.s[a.n - 1 - ext].len : 0);
+  ogg_sec_run(&x, &a, own, 0, x.lead, w.output, in);
   w.page = xmalloc(OGG_HDRMIN + OGG_MAXSEG + 65025);
   for (;;) {
     FATAL_UNLESS(!rc_dec_spent(&d), "%s: the Opus stream ran out", in);
@@ -426,12 +430,8 @@ int opus_unpack(const char * in, const char * out) {
     goto done;
   }
   om_free();  opa_free(om_acm);  om_acm = NULL;
-  for (si = own, i = 1; i < x.nsec; si += x.sec[i++].narc)
-    ogg_sec_dec(x.sec + i, &a, si, output, in);
+  ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, w.output, in);
   ogg_ext_finish(&x, output);
-  if (gap)
-    ogg_gaps_dec(output, a.s[a.n - 1 - ext].file, a.s[a.n - 1 - ext].off,
-                 a.s[a.n - 1 - ext].len);
   FATAL_UNLESS(output->len == a.size,
                "%s: %lu bytes decoded, the archive records %lu", in,
                (unsigned long) output->len, (unsigned long) a.size);

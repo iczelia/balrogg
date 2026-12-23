@@ -270,39 +270,75 @@ void ogg_gaps_enc(const ogg_gaps * gs, blr_file * input, blr_file * stream) {
   rc_enc_finish(&e);  rc_enc_free(&e);  xfree(b);
 }
 
+/*  The gap table: positions in the pages restored without gaps (clean bytes
+    of them) and lengths; returns the bytes the gaps add.  */
+static sz gaps_table(rc_dec * d, ogg_gaps * gs, sz len, sz clean) {
+  sz n, at = 0, total = 0, i;
+  gs->g = NULL;  gs->n = gs->cap = 0;
+  n = gap_num_dec(d);
+  Fi(n,
+    sz da = gap_num_dec(d), gl = gap_num_dec(d);
+    FATAL_UNLESS(!rc_dec_spent(d), "the Ogg gap table ran out");
+    FATAL_UNLESS(da <= clean - at && gl < SIZE_MAX - clean - total,
+                 "invalid Ogg gap");
+    at += da;  total += gl + 1;
+    gs->g = xgrow(gs->g, &gs->cap, gs->n + 1, sizeof *gs->g, 4);
+    gs->g[gs->n].at = at;  gs->g[gs->n++].len = gl + 1);
+  FATAL_UNLESS(total / GAP_RATIO <= len + RC_SPENT_SLACK,
+               "the Ogg gaps claim more bytes than their stream codes");
+  return total;
+}
+
+/*  The bytes of the gaps come from the last; gap i goes to f at its src.  */
+static void gaps_bytes(rc_dec * d, gap_model * m, const ogg_gaps * gs,
+                       blr_file * f) {
+  u8 * b = xmalloc(GAP_BLK);
+  sz i, j;
+  for (i = gs->n; i-- > 0;)
+    for (j = 0; j < gs->g[i].len; j += GAP_BLK) {
+      sz k, c = MIN((sz) GAP_BLK, gs->g[i].len - j);
+      Fk(c, b[k] = (u8) gm_dec(m, d));
+      FATAL_UNLESS(!rc_dec_spent(d), "the Ogg gap bytes ran out");
+      bf_write(f, gs->g[i].src + j, b, c);
+    }
+  xfree(b);
+}
+
 void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len) {
   rc_dec d;
   gap_model m;
   ogg_gaps gs;
-  sz i, j, n, at = 0, total = 0, clean = out->len, shift;
-  u8 * b = xmalloc(GAP_BLK);
+  sz i, clean = out->len, total, shift;
   rc_dec_file(&d, f, off, len);  gm_init(&m);
-  gs.g = NULL;  gs.n = gs.cap = 0;
-  n = gap_num_dec(&d);
-  Fi(n,
-    sz da = gap_num_dec(&d), gl = gap_num_dec(&d);
-    FATAL_UNLESS(!rc_dec_spent(&d), "the Ogg gap table ran out");
-    FATAL_UNLESS(da <= clean - at && gl < SIZE_MAX - clean - total,
-                 "invalid Ogg gap");
-    at += da;  total += gl + 1;
-    gs.g = xgrow(gs.g, &gs.cap, gs.n + 1, sizeof *gs.g, 4);
-    gs.g[gs.n].at = at;  gs.g[gs.n++].len = gl + 1);
-  FATAL_UNLESS(total / GAP_RATIO <= len + RC_SPENT_SLACK,
-               "the Ogg gaps claim more bytes than their stream codes");
+  total = gaps_table(&d, &gs, len, clean);
   bf_resize(out, clean + total);
   shift = total;
   for (i = gs.n; i-- > 0;) {
     sz end = i + 1 < gs.n ? gs.g[i + 1].at : clean;
     bf_move(out, gs.g[i].at + shift, gs.g[i].at, end - gs.g[i].at);
     shift -= gs.g[i].len;
-    for (j = 0; j < gs.g[i].len; j += GAP_BLK) {
-      sz k, c = MIN((sz) GAP_BLK, gs.g[i].len - j);
-      Fk(c, b[k] = (u8) gm_dec(&m, &d));
-      FATAL_UNLESS(!rc_dec_spent(&d), "the Ogg gap bytes ran out");
-      bf_write(out, gs.g[i].at + shift + j, b, c);
-    }
+    gs.g[i].src = gs.g[i].at + shift;
   }
-  xfree(b);  xfree(gs.g);  rc_dec_free(&d);
+  gaps_bytes(&d, &m, &gs, out);
+  xfree(gs.g);  rc_dec_free(&d);
+}
+
+/*  The gaps for an output written in order: their table, and their bytes
+    in file order in a scratch file, gap i from gs->g[i].src.  */
+blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
+                          sz clean, const char * out) {
+  rc_dec d;
+  gap_model m;
+  blr_file * s;
+  sz i, at = 0;
+  rc_dec_file(&d, f, off, len);  gm_init(&m);
+  gaps_table(&d, gs, len, clean);
+  Fi(gs->n, gs->g[i].src = at;  at += gs->g[i].len);
+  s = bf_scratch(out);
+  bf_resize(s, at);
+  gaps_bytes(&d, &m, gs, s);
+  rc_dec_free(&d);
+  return s;
 }
 
 static const mdl_cfg FCFG[OGG_NFIELD] = {
