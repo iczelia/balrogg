@@ -25,6 +25,7 @@
 #include "mod/mod.h"
 #include "it/it.h"
 #include "fmt/mkv.h"
+#include "flac/flac.h"
 
 static int peek(const char * path, u8 * b, int max) {
   return bf_peek(path, b, (sz) max, NULL);
@@ -54,7 +55,9 @@ int blr_sniff(const char * path) {
   if (n < 0) return n;
   if (n >= 4 && rd32be(b) == 0x1A45DFA3u)
     return mkv_sniff(b, (sz) n) ? F_MKV : F_UNKNOWN;
-  if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4)) return sniff_ogg(path);
+  if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4))
+    return flac_kind(b, (sz) n) == FLAC_OGG ? F_FLAC : sniff_ogg(path);
+  if (flac_sniff(path)) return F_FLAC;
   k = it_sniff(path);
   if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
   if (mod_sniff(path)) return F_MOD;
@@ -386,6 +389,7 @@ static int code_one(int enc, const char * in, const char * out, int level) {
     if (arc_stored(in)) return arc_unstore(in, out);
     if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
     if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);
+    if (flac_is_archive(in)) return flac_unpack(in, out);
     if (blr_is_opus_archive(in)) return opus_unpack(in, out);
     if (mp3_is_archive(in)) return mp3_unpack(in, out);
     if (mod_is_archive(in)) return mod_unpack(in, out);
@@ -423,8 +427,10 @@ static int code_one(int enc, const char * in, const char * out, int level) {
       return it_pack(in, out, &c, f); }
   case F_MKV:
     return mkv_pack(in, out, level);
+  case F_FLAC:
+    return flac_pack(in, out, flac_level_cfg(level));
   case F_UNKNOWN:
-    blr_say("%s is not Ogg Vorbis, Ogg Opus, MP3, MOD, IT, S3M, XM or "
+    blr_say("%s is not Ogg Vorbis, Ogg Opus, FLAC, MP3, MOD, IT, S3M, XM or "
             "Matroska", in);
     return BLR_EXIT_REFUSED;
   case F_BAD:

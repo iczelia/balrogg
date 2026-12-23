@@ -1,0 +1,490 @@
+/*  Copyright (C) 2026 Kamila Szewczyk
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, version 3.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+/*  The samples of a FLAC stream, coded one at a time.  A least-squares
+    predictor over the channel's past and its neighbour's, a cascade of
+    sign-LMS filters over what it leaves, and a second least-squares stage
+    that weighs those against FLAC's own predictor give a guess; the miss is
+    coded by its length, top bits and sign, each bit from a mix of counters
+    chosen by how large the misses have lately been.  Integers only, so the
+    same on every machine.  */
+
+#include "flac/fm.h"
+#include "coder/acm.h"
+
+#if defined(HAVE_SSE2) && defined(__SSE2__)
+#include <emmintrin.h>
+#define FM_SSE2 1
+#else
+#define FM_SSE2 0
+#endif
+
+typedef int64_t i64;
+
+#define NM 32
+#define NX 3
+#define NA (NM + NX)
+#define HN 64
+#define NNWIN 1024
+#define GN 5
+#define GFS 8
+#define RS 20
+#define SFE 4096
+#define NQ 64
+#define NB 32
+#define NI 6
+#define WMX (1 << 23)
+
+typedef struct { i64 m;  int e; } sf;
+
+typedef struct {
+  int n, m, kk, fs, cnt, rp;
+  i64 r[NM + 1], rh[NM][NM + 1], c[NM][NX], g[NX][NX], bx[NX];
+  i32 w[NA];
+} ols;
+
+typedef struct {
+  int n, cnt, k;
+  i64 r[GN][GN], b[GN];
+  i32 w[GN];
+} gls;
+
+typedef struct {
+  i16 * w, * h, * ad;
+  int n, q, avg, sh, dt;
+} nlf;
+
+typedef struct {
+  ols o;
+  gls g;
+  nlf f[3];
+  i32 hx[2 * HN];
+  int pos, ef, es, eu, b1, s1, fe;
+} chs;
+
+typedef struct {
+  u32 bt[NQ][NB], b1[NQ][NB][NB], b2[NQ][16][NB], b3[16][NQ / 4][NB],
+      b4[2][16][NQ / 4][NB], mt[NB][NQ][4], sg[8][16][3];
+  i32 mw[NQ][NB][NI];
+  u16 apm[NQ][NB][33];
+} rcm;
+
+struct fl_mdl {
+  fl_cfg c;
+  int nch, nsh, sc;
+  chs ch[FL_MAXCH];
+  i32 cur[FL_MAXCH];
+  rcm r;
+  i64 A[NA][NA];
+  sf L[NA][NA];
+};
+
+static const fl_cfg CFGS[] = {
+  /* on om kk fs   nn            ns          gn gk sse two */
+  {  0, 0, 0, 0, {  16,   0, 0 }, { 11,  0, 0 }, 0, 0, 0, 0 },
+  {  8, 2, 6, 9, {  16,   0, 0 }, { 11,  0, 0 }, 5, 4, 0, 0 },
+  { 16, 3, 6, 10, { 256,  16, 0 }, { 13, 11, 0 }, 5, 4, 0, 0 },
+  { 16, 3, 5, 10, { 256,  16, 0 }, { 13, 11, 0 }, 5, 4, 1, 0 },
+  { 32, 3, 5, 10, { 512, 256, 16 }, { 14, 13, 11 }, 5, 3, 1, 0 },
+  { 32, 3, 4, 11, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 3, 1, 0 },
+};
+
+const fl_cfg * fl_cfg_of(int cfg) {
+  return cfg >= 0 && cfg < (int) ARRAY_LEN(CFGS) ? CFGS + cfg : NULL;
+}
+
+/*  Soft floats for the solves: m * 2^e, |m| in [2^61, 2^62) or zero.  */
+static INLINE i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
+
+static INLINE sf sfn(i64 m, int e) {
+  sf r;
+  int s;
+  r.m = 0;  r.e = -SFE;
+  if (!m) return r;
+  s = (int) blr_ilog64(m < 0 ? 0 - (uint64_t) m : (uint64_t) m) - 62;
+  if (s > 0) m >>= s;
+  else m *= (i64) 1 << -s;
+  if (e + s < -SFE) return r;
+  r.m = m;  r.e = MIN(e + s, SFE);
+  return r;
+}
+
+static INLINE sf sfmul(sf a, sf b) {
+  return sfn((a.m >> 31) * (b.m >> 31), a.e + b.e + 62);
+}
+
+static INLINE sf sfsub(sf a, sf b) {
+  int d;
+  b.m = -b.m;
+  if (!b.m) return a;
+  if (!a.m) return b;
+  if (a.e < b.e) { sf t = a;  a = b;  b = t; }
+  d = a.e - b.e;
+  if (d > 62) return a;
+  return sfn((a.m >> 1) + (b.m >> 1 >> d), a.e + 1);
+}
+
+static INLINE sf sfinv(sf a) {
+  return sfn(((i64) 1 << 62) / (a.m >> 30), -92 - a.e);
+}
+
+static INLINE int sfgt(sf a, sf b) {
+  if (a.m <= 0 || b.m <= 0) return a.m > b.m;
+  return a.e != b.e ? a.e > b.e : a.m > b.m;
+}
+
+static INLINE i64 sffix(sf a, int q, i64 lim) {
+  int sh = a.e + q;
+  if (!a.m || sh < -62) return 0;
+  if (sh >= 0) return a.m < 0 ? -lim : lim;
+  return cl64(a.m >> -sh, lim);
+}
+
+/*  A w = b for the symmetric A in m->A (lower triangle), by LDL' with a
+    small ridge; w keeps its old value when the answer is out of range.  */
+static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
+  i64 (*A)[NA] = m->A, em = 1;
+  sf (*L)[NA] = m->L, D[NA], ID[NA], v[NA], y[NA], d, t, reg, dmin;
+  int i, j, k;
+  Fi(n, em = MAX(em, A[i][i]));
+  reg = sfn(em, -RS);  dmin = sfn(em, -RS - 2);
+  Fj(n,
+    d = sfsub(sfn(A[j][j], 0), sfn(-reg.m, reg.e));
+    Fk(j, v[k] = sfmul(L[j][k], D[k]);  d = sfsub(d, sfmul(L[j][k], v[k])));
+    D[j] = sfgt(d, dmin) ? d : dmin;
+    ID[j] = sfinv(D[j]);
+    for (i = j + 1; i < n; i++) {
+      t = sfn(A[i][j], 0);
+      Fk(j, t = sfsub(t, sfmul(L[i][k], v[k])));
+      L[i][j] = sfmul(t, ID[j]);
+    });
+  Fi(n,
+    t = sfn(b[i], 0);
+    Fk(i, t = sfsub(t, sfmul(L[i][k], y[k])));
+    y[i] = t);
+  Fi(n, y[i] = sfmul(y[i], ID[i]));
+  for (i = n - 1; i >= 0; i--) {
+    t = y[i];
+    for (k = i + 1; k < n; k++) t = sfsub(t, sfmul(L[k][i], y[k]));
+    y[i] = t;
+  }
+  Fi(n, if (y[i].m && y[i].e >= -51) return);
+  Fi(n, w[i] = (i32) sffix(y[i], 16, (i64) 1 << 26));
+}
+
+static void ols_solve(fl_mdl * m, ols * o) {
+  i64 (*A)[NA] = m->A, b[NA];
+  int n = o->n, x = o->m, i, j;
+  Fi(n,
+    const i64 * h = o->rh[(o->rp + n - 1 - i) % n];
+    for (j = i; j < n; j++) A[j][i] = h[j - i];
+    b[i] = o->r[i + 1]);
+  Fj(x,
+    Fi(n, A[n + j][i] = o->c[i][j]);
+    Fi(j + 1, A[n + j][n + i] = o->g[i][j]);
+    b[n + j] = o->bx[j]);
+  ldl(m, b, n + x, o->w);
+}
+
+static void ols_upd(fl_mdl * m, ols * o, const i32 * h, const i32 * g) {
+  int n = o->n, x = o->m, k, j, v = h[0], fs = o->fs;
+  Fj(x,
+    Fk(n, o->c[k][j] += (i64) h[k + 1] * g[j] - (o->c[k][j] >> fs));
+    Fk(j + 1, o->g[k][j] += (i64) g[k] * g[j] - (o->g[k][j] >> fs));
+    o->bx[j] += (i64) v * g[j] - (o->bx[j] >> fs));
+  memcpy(o->rh[o->rp], o->r, (sz) (n + 1) * sizeof (i64));
+  o->rp = (o->rp + 1) % n;
+  Fk(n + 1, o->r[k] += (i64) v * h[k] - (o->r[k] >> fs));
+  if (++o->cnt >= 1 << o->kk) { o->cnt = 0;  ols_solve(m, o); }
+}
+
+static INLINE i64 ols_pred(const ols * o, const i32 * h, const i32 * g) {
+  i64 p = 0;
+  int j;
+  Fj(o->n, p += (i64) o->w[j] * h[j]);
+  Fj(o->m, p += (i64) o->w[o->n + j] * g[j]);
+  return p;
+}
+
+static void gls_upd(fl_mdl * m, gls * g, const i32 * u, i32 x) {
+  int i, j, n = g->n;
+  i64 b[GN];
+  Fi(n,
+    Fj(i + 1, g->r[i][j] += (i64) u[i] * u[j] - (g->r[i][j] >> GFS));
+    g->b[i] += (i64) u[i] * x - (g->b[i] >> GFS));
+  if (++g->cnt < 1 << g->k) return;
+  g->cnt = 0;
+  Fi(n, Fj(i + 1, m->A[i][j] = g->r[i][j]);  b[i] = g->b[i]);
+  ldl(m, b, n, g->w);
+}
+
+static INLINE i64 gls_pred(const gls * g, const i32 * u) {
+  i64 p = 0;
+  int i;
+  Fi(g->n, p += (i64) g->w[i] * u[i]);
+  return p >> 16;
+}
+
+static INLINE int vdot(const i16 * w, const i16 * h, int n) {
+  int j;
+#if FM_SSE2
+  __m128i t = _mm_setzero_si128();
+  for (j = 0; j < n; j += 8)
+    t = _mm_add_epi32(t, _mm_madd_epi16(_mm_loadu_si128((const void *) (w + j)),
+                                        _mm_loadu_si128((const void *) (h + j))));
+  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0x4E));
+  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0xB1));
+  return _mm_cvtsi128_si32(t);
+#else
+  u32 t = 0;
+  Fj(n, t += (u32) (w[j] * h[j]));
+  return (int) t;
+#endif
+}
+
+static INLINE int vupd(i16 * w, const i16 * d, const i16 * h, int n, int sg) {
+  int j;
+#if FM_SSE2
+  __m128i k = _mm_set1_epi16((short) sg), t = _mm_setzero_si128(), x;
+  for (j = 0; j < n; j += 8) {
+    x = _mm_add_epi16(_mm_loadu_si128((const void *) (w + j)),
+          _mm_mullo_epi16(_mm_loadu_si128((const void *) (d + j)), k));
+    _mm_storeu_si128((void *) (w + j), x);
+    t = _mm_add_epi32(t, _mm_madd_epi16(x, _mm_loadu_si128((const void *) (h + j))));
+  }
+  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0x4E));
+  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0xB1));
+  return _mm_cvtsi128_si32(t);
+#else
+  u32 t = 0;
+  Fj(n, w[j] = (i16) (w[j] + d[j] * sg);  t += (u32) (w[j] * h[j]));
+  return (int) t;
+#endif
+}
+
+static void nl_init(nlf * f, int n, int sh) {
+  f->n = n;  f->sh = sh;  f->q = NNWIN;  f->avg = 0;  f->dt = 0;
+  f->w = xcalloc((sz) n, sizeof (i16));
+  f->h = xcalloc((sz) (NNWIN + n), sizeof (i16));
+  f->ad = xcalloc((sz) (NNWIN + n), sizeof (i16));
+}
+
+static void nl_free(nlf * f) { xfree(f->w);  xfree(f->h);  xfree(f->ad); }
+
+static INLINE int nl_pred(const nlf * f) {
+  return (int) (((i64) f->dt + (1 << (f->sh - 1))) >> f->sh);
+}
+
+static INLINE void nl_upd(nlf * f, int u, int r) {
+  int q = f->q, p = q, au = ABS(u), c, sg = (r > 0) - (r < 0);
+  c = au > 3 * f->avg ? 32 : 3 * au > 4 * f->avg ? 16 : au ? 8 : 0;
+  f->avg += (au - f->avg) / 16;
+  if (!q) {
+    memcpy(f->h + NNWIN, f->h, (sz) f->n * sizeof (i16));
+    memcpy(f->ad + NNWIN, f->ad, (sz) f->n * sizeof (i16));
+    q = NNWIN;
+  }
+  f->q = --q;
+  f->h[q] = (i16) CLAMP(u, -32768, 32767);
+  f->dt = sg ? vupd(f->w, f->ad + p, f->h + q, f->n, sg)
+             : vdot(f->w, f->h + q, f->n);
+  f->ad[q] = (i16) (u > 0 ? c : -c);
+  f->ad[q + 1] = (i16) (f->ad[q + 1] >> 1);
+  f->ad[q + 2] = (i16) (f->ad[q + 2] >> 1);
+  f->ad[q + 8] = (i16) (f->ad[q + 8] >> 1);
+}
+
+static void rcm_init(rcm * r) {
+  int i, j, k;
+  memset(r, 0, sizeof *r);
+  Fi(NQ, Fj(NB, Fk(NI, r->mw[i][j][k] = k < 5 ? 65536 / 4 : 0)));
+  Fi(NQ, Fj(NB, Fk(33, r->apm[i][j][k] =
+    (u16) (acm_squash(CLAMP(k * 128 - 2048, -2047, 2047)) * 16))));
+}
+
+fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh) {
+  fl_mdl * m = xcalloc(1, sizeof *m);
+  int i, k;
+  m->c = *c;  m->nch = nch;  m->nsh = nsh;  m->sc = nsh;
+  Fk(nch,
+    chs * s = m->ch + k;
+    s->o.n = c->on;  s->o.m = nch > 1 ? c->om : 0;
+    s->o.kk = c->kk;  s->o.fs = c->fs;
+    s->g.n = c->gn;  s->g.k = c->gk;
+    if (c->gn) s->g.w[0] = 65536;
+    Fi(3, if (c->nn[i]) nl_init(s->f + i, c->nn[i], c->ns[i])));
+  rcm_init(&m->r);
+  return m;
+}
+
+void fl_mdl_free(fl_mdl * m) {
+  int i, k;
+  if (!m) return;
+  Fk(m->nch, Fi(3, if (m->ch[k].f[i].n) nl_free(m->ch[k].f + i)));
+  xfree(m);
+}
+
+static INLINE int qlog(i32 e) {
+  u32 v = (u32) e + 1, b = blr_ilog(v);
+  int q = b < 2 ? 0 : (int) (2 * b - 3 + (v >> (b - 2) & 1));
+  return MIN(q, NQ - 1);
+}
+
+static INLINE int mixbit(fl_rc * c, u32 ** cs, int nc, i32 * w, u16 * apm,
+                         int bit) {
+  int st[NI], p, err, i, d;
+  i64 dot = 0;
+  Fi(nc, st[i] = acm_str[(65536 - rc_packed_prob(*cs[i])) >> 4]);
+  st[nc] = 256;
+  Fi(nc + 1, dot += (i64) w[i] * st[i]);
+  d = (int) cl64(dot >> 16, 2047);
+  p = acm_squash(d);
+  if (apm) {
+    u32 u = (u32) (d + 2048), k = u >> 7, a = u & 127;
+    int pa = (int) ((apm[k] * (128 - a) + apm[k + 1] * a) >> 11);
+    int pf = (p * 3 + pa + 2) >> 2;
+    bit = fl_bitp(c, (u32) CLAMP(65536 - pf * 16, 32, 65504), bit);
+    { int t = bit ? 65535 : 0;
+      apm[k] = (u16) (apm[k] + ((t - apm[k]) * (128 - (int) a) >> 13));
+      apm[k + 1] = (u16) (apm[k + 1] + ((t - apm[k + 1]) * (int) a >> 13)); }
+  } else bit = fl_bitp(c, (u32) CLAMP(65536 - p * 16, 32, 65504), bit);
+  err = ((bit << 12) - p) * 2;
+  Fi(nc + 1, w[i] = CLAMP(w[i] + ((st[i] * err) >> 14), -WMX, WMX));
+  Fi(nc, *cs[i] = rc_adapt_packed(*cs[i], i ? 255 : FL_LIM, bit));
+  return bit;
+}
+
+static INLINE int cbit(fl_rc * c, u32 * s, int bit) {
+  return fl_bit(c, s, bit);
+}
+
+void fl_mdl_known(fl_mdl * m, int ch, i32 x) {
+  fl_hint h;
+  h.on = 2;  h.v = x;
+  fl_mdl_sample(m, NULL, ch, 0, h, x, 24);
+}
+
+/*  One sample of channel ch: coded as (x >> t) unless the hint is exact;
+    every filter then learns it.  */
+i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
+                  int bps) {
+  chs * s = m->ch + ch;
+  ols * o = &s->o;
+  rcm * r = &m->r;
+  const i32 * h = s->hx + s->pos;
+  i32 g[NX] = { 0, 0, 0 }, gu[GN];
+  i64 po;
+  int j, base, P16, P, f, fl, e = 0, a = 0, b = 0, pn[3], u, sg = 0,
+      sc = m->sc, q1 = qlog(s->ef), q2 = qlog(s->es), q3 = qlog(s->eu),
+      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v;
+  if (o->m) {
+    int rf = ch ? ch - 1 : 1;
+    const i32 * rh = m->ch[rf].hx + m->ch[rf].pos;
+    if (ch) { g[0] = m->cur[rf];  g[1] = rh[0];  g[2] = rh[1]; }
+    else { g[0] = rh[0];  g[1] = rh[1];  g[2] = rh[2]; }
+  }
+  po = o->n ? ols_pred(o, h, g) : (i64) h[0] * 65536;
+  po = cl64(po, (i64) 1 << 40);
+  base = (int) CLAMP((po + 32768) >> 16, -(1 << 25), 1 << 25);
+  P16 = (int) (po >> 12);
+  Fj(3, pn[j] = s->f[j].n ? nl_pred(s->f + j) * (1 << m->nsh) : 0;
+        P16 += pn[j] * 16);
+  if (s->g.n) {
+    gu[0] = P16 >> sc;  gu[1] = (int) (po >> 12) >> sc;
+    gu[2] = h[0] * 16 >> sc;  gu[3] = h[1] * 16 >> sc;
+    gu[4] = (hint.on ? (int) CLAMP(hint.v * 16, -(1 << 29), 1 << 29) : P16)
+            >> sc;
+    P16 = (int) cl64(gls_pred(&s->g, gu) << sc, (i64) 1 << 29);
+  }
+  if (hint.on == 2) v = (int) hint.v >> t;
+  else {
+    int pv16 = P16 >> t, dq, cx;
+    P = (pv16 + 8) >> 4;
+    P = CLAMP(P, lo, hi);
+    f = CLAMP(pv16 - 16 * P, -127, 127);
+    fl = f < 0;
+    if (hint.on) {
+      i64 dd = hint.v * 16 - P16;
+      dd = (dd < 0 ? -dd : dd) >> t >> 4;
+      dq = MIN((int) blr_ilog64((uint64_t) dd), 15);
+    } else dq = 0;
+    cx = MIN((int) blr_ilog((u32) s->fe >> t >> 5), 15);
+    if (!rc->d) {
+      v = x >> t;
+      e = v - P;
+      if (fl) e = -e;
+      a = ABS(e);
+      b = (int) blr_ilog((u32) a);
+    }
+    { u32 node = 1, * cs[5];
+      int nc = 5, l = 0, hb = NB;
+      while (hb - l > 1) {
+        int mid = l + (hb - l) / 2, bit;
+        cs[0] = &r->bt[q1][node];
+        cs[1] = &r->b1[q2][MIN(s->b1, NB - 1)][node];
+        cs[2] = &r->b2[q3][MIN((int) blr_ilog((u32) ABS(f)), 15)][node];
+        cs[3] = &r->b3[dq][q1 >> 2][node];
+        cs[4] = &r->b4[hint.on != 0][cx][q1 >> 2][node];
+        bit = mixbit(rc, cs, nc, r->mw[q1][node],
+                     m->c.sse ? r->apm[q1][node] : NULL, b >= mid);
+        if (bit) l = mid; else hb = mid;
+        node = node * 2 + (u32) bit;
+      }
+      b = l; }
+    if (b > 1) {
+      int nb = b - 1, vv = 2, bit;
+      bit = cbit(rc, &r->mt[b][q1][0], a >> (nb - 1) & 1);
+      vv += bit;
+      if (nb > 1) {
+        bit = cbit(rc, &r->mt[b][q1][2 + bit], a >> (nb - 2) & 1);
+        vv = vv * 2 + bit;
+        if (nb > 2)
+          vv = (int) ((u32) vv << (nb - 2) |
+                      (u32) fl_raw(rc, (u32) a & ((1u << (nb - 2)) - 1),
+                                   nb - 2));
+      }
+      a = vv;
+    } else a = b;
+    if (a) sg = cbit(rc, &r->sg[MIN(b, 7)][MIN(ABS(f) >> 3, 15)][s->s1],
+                     e < 0);
+    e = sg ? -a : a;
+    if (fl) e = -e;
+    v = P + e;
+    if (rc->d) v = CLAMP(v, lo, hi);
+    b = (int) blr_ilog((u32) a);
+    s->ef += (a * 32 - s->ef) >> 2;
+    s->es += (a * 32 - s->es) >> 4;
+    s->eu += (a * 32 - s->eu) >> 7;
+    s->b1 = b;  s->s1 = e ? 1 + (e < 0) : 0;
+  }
+  x = (i32) ((u32) v << t);
+  if (hint.on) {
+    i64 d = x - hint.v;
+    d = ABS(d);
+    s->fe += (int) ((MIN(d, 1 << 24) * 32 - s->fe) >> 4);
+  }
+  m->cur[ch] = x;
+  s->pos = (s->pos + HN - 1) & (HN - 1);
+  s->hx[s->pos] = s->hx[s->pos + HN] = x;
+  h = s->hx + s->pos;
+  if (o->n) ols_upd(m, o, h, g);
+  u = (x - base) >> m->nsh;
+  Fj(3, if (s->f[j].n) {
+    int pj = pn[j] >> m->nsh;
+    nl_upd(s->f + j, u, u - pj);
+    u -= pj;
+  });
+  if (s->g.n) gls_upd(m, &s->g, gu, x * 16 >> sc);
+  return x;
+}

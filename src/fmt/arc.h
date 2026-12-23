@@ -38,6 +38,8 @@
 #define ARC_KMKV      0x83
 /*  One piece of a Matroska file on its own, as the frame format holds it.  */
 #define ARC_KMKVP     0x8B
+/*  FLAC: another kind no other archive uses, without the Opus bit.  */
+#define ARC_KFLAC     0x89
 #define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
 #define ARC_MODHDR    ARC_MP3HDR
@@ -79,6 +81,7 @@ int arc_store(const char * in, const char * out);
 int arc_unstore(const char * in, const char * out);
 int arc_is_mkv(const u8 * h, sz n);
 int arc_is_mkv_piece(const u8 * h, sz n);
+int arc_is_flac(const u8 * h, sz n);
 
 void arc_init(archive * a, int opus, int cfg);
 void arc_begin(archive * a, blr_file * output);

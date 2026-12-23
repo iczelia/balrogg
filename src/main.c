@@ -23,6 +23,7 @@
 #include "mp3/mp3.h"
 #include "mod/mod.h"
 #include "it/it.h"
+#include "flac/flac.h"
 #include "sys/cpu.h"
 #include "sys/crc.h"
 #include "sys/prof.h"
@@ -68,7 +69,7 @@ static void usage(FILE * to) {
   banner(to);
   fprintf(to,
     "\n"
-    "usage: balrogg [-1..-%d] e IN OUT      compress Ogg/MP3/MOD/IT/S3M/XM\n"
+    "usage: balrogg [-1..-%d] e IN OUT      compress Ogg/FLAC/MP3/MOD/IT/S3M/XM\n"
     "       balrogg d IN OUT                expand archive to OUT\n"
     "       balrogg [-1..-%d] -b e|d FILE... process files in parallel\n"
     "       balrogg -h | -v\n"
@@ -473,7 +474,9 @@ static char * out_name(int enc, const char * in) {
                   : mod_is_archive(in) ? ".mod"
                   : it_is_archive(in) == IT_FS3M ? ".s3m"
                   : it_is_archive(in) == IT_FXM ? ".xm"
-                  : it_is_archive(in) ? ".it" : ".ogg");
+                  : it_is_archive(in) ? ".it"
+                  : flac_is_archive(in) == FLAC_OGG ? ".oga"
+                  : flac_is_archive(in) ? ".fla" : ".ogg");
   return s;
 }
 #else

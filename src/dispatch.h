@@ -19,7 +19,7 @@
 /*  What a file holds, as the dispatcher sees it.  */
 enum {
   F_READ = -2, F_BAD = -1, F_UNKNOWN = 0, F_VORBIS = 1, F_OPUS = 2, F_MP3 = 3,
-  F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7, F_MKV = 8
+  F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7, F_MKV = 8, F_FLAC = 9
 };
 
 int blr_sniff(const char * path);
