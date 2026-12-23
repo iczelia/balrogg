@@ -1626,8 +1626,8 @@ static void t_mux(void) {
   interleave(&o, a, na, x, nx);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KGAPS && !(k & ARC_KOPUS),
-        "Vorbis with an Opus stream: kind %d", k);
+  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && !(k & ARC_KGAPS),
+        "Vorbis with an Opus stream codes both: kind %d", k);
   xfree(o.b);
   xfree(a);  xfree(b);  xfree(tv);  xfree(x);  xfree(y);
   xt_unlink(in);

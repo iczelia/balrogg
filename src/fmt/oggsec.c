@@ -1,0 +1,64 @@
+/*  Copyright (C) 2026 Kamila Szewczyk
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, version 3.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+#include "fmt/oggsec.h"
+#include "vorbis/vorbis.h"
+#include "opus/opus.h"
+
+typedef char ogg_ncls_fits[VC_N <= OGG_NCLS && OC_N <= OGG_NCLS ? 1 : -1];
+
+/*  The first section of a file holding Opus is Opus: its coder may start
+    over, and the sections after it then start over with it.  */
+int ogg_pack_all(const char * in, const char * out, const ogg_cfgs * c,
+                 int probe) {
+  blr_file * raw = bf_open(in, 0);
+  ogg_demux d;
+  int k;
+  ogg_demux_open(&d, raw, OGG_VORBIS | OGG_OPUS, OGG_OPUS);
+  k = d.codecs;
+  ogg_demux_close(&d);  bf_close(raw);
+  if (!k) k = probe;
+  if (k & OGG_OPUS) return opus_pack_mix(in, out, c->opus, c);
+  vb_pack(in, out, c->vorbis[vb_classify(in)]);
+  return BLR_EXIT_OK;
+}
+
+void ogg_sec_enc(ogg_demux * d, int i, archive * a, const ogg_cfgs * c,
+                 const char * in) {
+  switch (d->sec[i].codec) {
+  case OGG_VORBIS:  vb_sec_enc(d, i, a, c->vorbis, in);  return;
+  }
+  FATAL_CODE(BLR_EXIT_INTERNAL, "internal: no coder for Ogg section %d", i);
+}
+
+void ogg_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * out,
+                 const char * in) {
+  FATAL_UNLESS(first <= a->n && q->narc <= a->n - first,
+               "%s: an Ogg section names missing streams", in);
+  switch (q->codec) {
+  case OGG_VORBIS:  vb_sec_dec(q, a, first, out, in);  return;
+  }
+  FATAL("%s: no coder for an Ogg section of codec %d", in, q->codec);
+}
+
+sz ogg_sec_arcs(const ogg_ext * x, sz most) {
+  sz n = 0;
+  int i;
+  for (i = 1; i < x->nsec; i++) {
+    FATAL_UNLESS(x->sec[i].narc <= most - n,
+                 "the Ogg sections name more streams than the archive has");
+    n += x->sec[i].narc;
+  }
+  return n;
+}

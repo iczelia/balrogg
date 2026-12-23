@@ -14,6 +14,7 @@
 
 #include "fmt/ogg.h"
 #include "sys/cpu.h"
+#include "sys/op.h"
 
 static u32 CRC[8][256];
 static int crc_ready;
@@ -228,6 +229,7 @@ static sz gap_num_dec(rc_dec * d) {
 typedef struct { u16 p[3][256];  u8 c[3][256];  int prev; } gap_model;
 
 static void gm_init(gap_model * m) {
+  rc_adapt_init();
   rc_probs_init(m->p[0], 3 * 256);  memset(m->c, 0, sizeof m->c);  m->prev = 0;
 }
 static int gm_cls(int b) { return !b ? 0 : b == 255 ? 1 : 2; }

@@ -16,6 +16,7 @@
 #include "fmt/arc.h"
 #include "fmt/cmt.h"
 #include "fmt/ogg.h"
+#include "fmt/oggsec.h"
 #include "opus/ent.h"
 #include "coder/rc.h"
 #include "coder/cm.h"

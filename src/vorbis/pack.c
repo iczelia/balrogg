@@ -15,6 +15,7 @@
 #include "vorbis/vorbis.h"
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
+#include "fmt/oggsec.h"
 #include "vorbis/vb.h"
 #include "sys/file.h"
 
@@ -185,22 +186,6 @@ static int hdrrun(const pg_t * pg, const lnk_t * l, sz * off, sz * len) {
 #define VC_HIRATE 64000
 #define VC_XRATE 112000
 
-int vb_classify(const char * in) {
-  u8 h[30];
-  blr_file * f = bf_open(in, 0);
-  sz at = 0;
-  i32 nominal;
-  int ch, k = ogg_probe(f, &at);
-  if (k != OGG_VORBIS || f->len - at < sizeof h) { bf_close(f);  return VC_MULTI; }
-  bf_read(f, at, h, sizeof h);
-  bf_close(f);
-  ch = h[11];
-  nominal = (i32) rd32le(h + 20);
-  if (ch == 7 || ch == 8) return VC_SURR;
-  if (ch > 1 && nominal >= (i32) VC_XRATE * ch) return VC_MULTI_X;
-  return (ch == 1 ? VC_MONO : VC_MULTI) + (nominal >= (i32) VC_HIRATE * ch);
-}
-
 static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
                      const lnk_t * l, blr_file * input) {
   rc_enc et, em, eb;
@@ -278,8 +263,8 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
   rc_enc_free(&et);  rc_enc_free(&em);  rc_enc_free(&eb);
 }
 
-static archive pack_once(blr_file * input, const char * in, int cfg,
-                         const ogg_demux * dx, blr_file * output) {
+static void enc_links(blr_file * input, const char * in, int cfg,
+                      archive * s) {
   vb_tune tu;
   int lev;
   sz len = input->len;
@@ -291,7 +276,6 @@ static archive pack_once(blr_file * input, const char * in, int cfg,
   model lrep, hrep;
   rc_enc e0;
   u16 cp[C_NPROB];
-  archive a;
   sz at = 0, got, cap = 0, lcap = 0;
   int np = 0, nl = 0, i, j, k, eos = 1, prev = 0;
   int nrec = 0, nkeep = 0, * recl, * keepl;
@@ -349,14 +333,11 @@ static archive pack_once(blr_file * input, const char * in, int cfg,
         pg[k].skip = 1);
 
   lev = vb_config_tune(cfg, &tu);
-  arc_init(&a, 0, cfg - VB_CFG0);  a.gaps = dx->gaps.n != 0;
-  a.ext = (u8) ogg_demux_ext(dx);  a.size = dx->raw->len;
-  arc_begin(&a, output);
   mdl_adapt();
-  vb_init(&v);  vb_tune_set(&v, &tu);  v.olen = a.size;  vb_level(&v, lev);
+  vb_init(&v);  vb_tune_set(&v, &tu);  v.olen = s->size;  vb_level(&v, lev);
   ogg_hdr_init(&h);
   mdl_init(&lrep, &BACKCFG);  mdl_init(&hrep, &BACKCFG);
-  rc_enc_file(&e0, arc_newstream(&a));
+  rc_enc_file(&e0, arc_newstream(s));
   rc_probs_init(cp, C_NPROB);
   recl = xmalloc((sz) nl * sizeof *recl);
   keepl = xmalloc((sz) nl * sizeof *keepl);
@@ -389,22 +370,68 @@ static archive pack_once(blr_file * input, const char * in, int cfg,
       rc_enc_bits(&e0, pages, 32); }
     { u32 had = v.nsu;
       lk[i].setup = lk[i].hdup >= 0 ? lk[lk[i].hdup].setup : -1;
-      enc_link(&v, &h, &a, pg, lk + i, input);
+      enc_link(&v, &h, s, pg, lk + i, input);
       if (v.nsu > had) lk[i].setup = (int) v.nsu - 1; }
     if (lk[i].rec) recl[nrec++] = i;
     if (lk[i].keep) keepl[nkeep++] = i);
   rc_enc_bit(&e0, cp + C_CONT + prev, 0);
 
   rc_enc_finish(&e0);
-  if (dx->gaps.n) ogg_gaps_enc(&dx->gaps, dx->raw, arc_newstream(&a));
-  if (a.ext) ogg_demux_enc(dx, arc_newstream(&a));
-  arc_finish(&a);
 
   xfree(recl);  xfree(keepl);
   rc_enc_free(&e0);  mdl_free(&lrep);  mdl_free(&hrep);
   vb_free(&v);  ogg_hdr_free(&h);
   xfree(lk);  xfree(pg);
+}
+
+static archive pack_once(blr_file * input, const char * in, int cfg,
+                         const ogg_demux * dx, blr_file * output) {
+  archive a;
+  arc_init(&a, 0, cfg - VB_CFG0);  a.gaps = dx->gaps.n != 0;
+  a.ext = (u8) ogg_demux_ext(dx);  a.size = dx->raw->len;
+  arc_begin(&a, output);
+  enc_links(input, in, cfg, &a);
+  if (dx->gaps.n) ogg_gaps_enc(&dx->gaps, dx->raw, arc_newstream(&a));
+  if (a.ext) ogg_demux_enc(dx, arc_newstream(&a));
+  arc_finish(&a);
   return a;
+}
+
+static int class_at(blr_file * f, sz at) {
+  u8 h[30];
+  i32 nominal;
+  int ch;
+  if (f->len < at || f->len - at < sizeof h) return VC_MULTI;
+  bf_read(f, at, h, sizeof h);
+  if (memcmp(h, "\001vorbis", 7)) return VC_MULTI;
+  ch = h[11];
+  nominal = (i32) rd32le(h + 20);
+  if (ch == 7 || ch == 8) return VC_SURR;
+  if (ch > 1 && nominal >= (i32) VC_XRATE * ch) return VC_MULTI_X;
+  return (ch == 1 ? VC_MONO : VC_MULTI) + (nominal >= (i32) VC_HIRATE * ch);
+}
+
+void vb_sec_enc(ogg_demux * d, int i, archive * a, const int * cfg,
+                const char * in) {
+  ogg_sec * q = d->sec + i;
+  u8 * page = xmalloc(PAGE_BYTES);
+  ogg_page p;
+  sz n0 = a->n, got = ogg_read(q->view, 0, &p, page);
+  int c = cfg[got ? class_at(q->view, OGG_HDRMIN + (sz) p.nseg) : VC_MULTI];
+  xfree(page);
+  FATAL_UNLESS(cfg_find(c) != NULL && c - VB_CFG0 >= 0 && c - VB_CFG0 < 256,
+               "%s: no Vorbis configuration %d", in, c);
+  q->cfg = c - VB_CFG0;
+  enc_links(q->view, in, c, a);
+  q->narc = a->n - n0;
+}
+
+int vb_classify(const char * in) {
+  blr_file * f = bf_open(in, 0);
+  sz at = 0;
+  int k = ogg_probe(f, &at), c = k == OGG_VORBIS ? class_at(f, at) : VC_MULTI;
+  bf_close(f);
+  return c;
 }
 
 void vb_pack(const char * in, const char * out, int cfg) {
@@ -412,11 +439,11 @@ void vb_pack(const char * in, const char * out, int cfg) {
   ogg_demux dx;
   archive a;
 
-  FATAL_UNLESS(!ogg_demux_open(&dx, raw, OGG_VORBIS),
+  FATAL_UNLESS(!ogg_demux_open(&dx, raw, OGG_VORBIS, OGG_VORBIS),
                "%s holds no complete Vorbis stream", in);
   output = bf_open(out, 1);
-  blr_progress_begin(in, "encoding", dx.view->len);
-  a = pack_once(dx.view, in, cfg, &dx, output);
+  blr_progress_begin(in, "encoding", dx.sec[0].view->len);
+  a = pack_once(dx.sec[0].view, in, cfg, &dx, output);
   bf_resize(output, arc_size(&a));
   arc_free(&a);
   ogg_demux_close(&dx);
@@ -426,44 +453,32 @@ void vb_pack(const char * in, const char * out, int cfg) {
 
 typedef struct { sz off, len;  int setup, npk; } run_t;
 
-void vb_unpack(const char * in, const char * out) {
+static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
+                      const char * in) {
   sz progress_base = 0;
   u8 * pagebuf, * body, * jb = NULL, * page = xmalloc(PAGE_BYTES);
-  blr_file * input = bf_open(in, 0);
   sz jc = 0, dirty = 0, crec = 0, ckeep = 0;
-  archive a;
   rc_dec d0;
   u16 cp[C_NPROB];
   vb_ctx v;
   ogg_hdr h;
   model lrep, hrep;
-  blr_file * ob;
   run_t * rec = NULL, * keep = NULL;
-  sz len, si = 1, gap, ext;
+  sz si = s0 + 1;
   int prev = 0, nrec = 0, nkeep = 0;
 
-  len = input->len;
-  arc_read(&a, input);
-  blr_progress_begin(in, "decoding", len);
-  FATAL_UNLESS(!a.opus, "%s: not a Vorbis archive", in);
-  gap = a.gaps;  ext = a.ext;
-  FATAL_UNLESS(a.n >= 1 + gap + ext && (a.n - gap - ext) % 3 == 1,
-               "%s: %lu streams, expected %d + 3k", in, (unsigned long) a.n,
-               (int) (1 + gap + ext));
-  gap += ext;
-  rc_dec_file(&d0, a.s[0].file, a.s[0].off, a.s[0].len);
+  rc_dec_file(&d0, a->s[s0].file, a->s[s0].off, a->s[s0].len);
   rc_probs_init(cp, C_NPROB);
   mdl_adapt();
-  vb_init(&v);  v.olen = a.size;
+  vb_init(&v);  v.olen = a->size;
   { vb_tune tu;
     int lev;
-    FATAL_UNLESS(cfg_find(VB_CFG0 + a.cfg) != NULL,
-                 "%s: no Vorbis configuration %d", in, VB_CFG0 + a.cfg);
-    lev = vb_config_tune(VB_CFG0 + a.cfg, &tu);
+    FATAL_UNLESS(cfg_find(cfg) != NULL,
+                 "%s: no Vorbis configuration %d", in, cfg);
+    lev = vb_config_tune(cfg, &tu);
     vb_tune_set(&v, &tu);  vb_level(&v, lev); }
   ogg_hdr_init(&h);
   mdl_init(&lrep, &BACKCFG);  mdl_init(&hrep, &BACKCFG);
-  ob = bf_open(out, 1);  bf_cap(ob, (sz) a.size);
   pagebuf = xcalloc(PAGE_BYTES, 1);
   body = pagebuf + OGG_HDRMIN + OGG_MAXSEG;
 
@@ -502,10 +517,10 @@ void vb_unpack(const char * in, const char * out) {
 
     pages = (u32) rc_dec_bits(&d0, 32);
     FATAL_UNLESS(pages, "%s: a link has no coded pages", in);
-    FATAL_UNLESS(si + 2 < a.n - gap, "%s: incomplete stream chain", in);
-    rc_dec_file(&dt, a.s[si].file, a.s[si].off, a.s[si].len);
-    rc_dec_file(&dm, a.s[si + 1].file, a.s[si + 1].off, a.s[si + 1].len);
-    rc_dec_file(&db, a.s[si + 2].file, a.s[si + 2].off, a.s[si + 2].len);
+    FATAL_UNLESS(si + 2 < s0 + ns, "%s: incomplete stream chain", in);
+    rc_dec_file(&dt, a->s[si].file, a->s[si].off, a->s[si].len);
+    rc_dec_file(&dm, a->s[si + 1].file, a->s[si + 1].off, a->s[si + 1].len);
+    rc_dec_file(&db, a->s[si + 2].file, a->s[si + 2].off, a->s[si + 2].len);
     si += 3;
     vb_link(&v);  ogg_hdr_reset(&h);
     if (cur >= 0) vb_use(&v, (u32) cur);
@@ -609,21 +624,52 @@ void vb_unpack(const char * in, const char * out) {
       keep[nkeep].setup = cur;  keep[nkeep].npk = npk;  nkeep++;
     }
   }
-  FATAL_UNLESS(si == a.n - gap, "%s: %lu unused streams", in,
-               (unsigned long) (a.n - gap - si));
+  FATAL_UNLESS(si == s0 + ns, "%s: %lu unused streams", in,
+               (unsigned long) (s0 + ns - si));
+  xfree(rec);  xfree(keep);  xfree(pagebuf);  xfree(jb);  xfree(page);
+  mdl_free(&lrep);  mdl_free(&hrep);
+  vb_free(&v);  ogg_hdr_free(&h);
+  rc_dec_free(&d0);
+}
+
+void vb_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * ob,
+                const char * in) {
+  dec_links(a, first, q->narc, VB_CFG0 + q->cfg, ob, in);
+}
+
+void vb_unpack(const char * in, const char * out) {
+  blr_file * input = bf_open(in, 0), * ob;
+  archive a;
+  ogg_ext x;
+  sz gap, ext, n0, at;
+  int i;
+
+  arc_read(&a, input);
+  blr_progress_begin(in, "decoding", input->len);
+  FATAL_UNLESS(!a.opus, "%s: not a Vorbis archive", in);
+  gap = a.gaps;  ext = a.ext;
+  FATAL_UNLESS(a.n >= 1 + gap + ext, "%s: %lu streams, expected %d + 3k", in,
+               (unsigned long) a.n, (int) (1 + gap + ext));
   if (ext)
-    ogg_demux_dec(ob, a.s[a.n - 1].file, a.s[a.n - 1].off, a.s[a.n - 1].len);
+    ogg_ext_load(&x, a.s[a.n - 1].file, a.s[a.n - 1].off, a.s[a.n - 1].len,
+                 (sz) a.size);
+  else ogg_ext_none(&x);
+  n0 = a.n - gap - ext - ogg_sec_arcs(&x, a.n - gap - ext - 1);
+  FATAL_UNLESS(n0 % 3 == 1, "%s: %lu streams, expected %d + 3k", in,
+               (unsigned long) a.n, (int) (1 + gap + ext));
+  ob = bf_open(out, 1);
+  ogg_ext_place(&x, ob, (sz) a.size);
+  dec_links(&a, 0, n0, VB_CFG0 + a.cfg, ob, in);
+  for (at = n0, i = 1; i < x.nsec; at += x.sec[i++].narc)
+    ogg_sec_dec(x.sec + i, &a, at, ob, in);
+  ogg_ext_finish(&x, ob);
   if (a.gaps)
     ogg_gaps_dec(ob, a.s[a.n - 1 - ext].file, a.s[a.n - 1 - ext].off,
                  a.s[a.n - 1 - ext].len);
   FATAL_UNLESS(ob->len == a.size,
                "%s: %lu bytes decoded, the archive records %lu", in,
                (unsigned long) ob->len, (unsigned long) a.size);
-  bf_close(ob);  ob = NULL;
+  bf_close(ob);
   blr_progress_end();
-  xfree(rec);  xfree(keep);  bf_close(ob);  xfree(pagebuf);  xfree(jb);
-  xfree(page);
-  mdl_free(&lrep);  mdl_free(&hrep);
-  vb_free(&v);  ogg_hdr_free(&h);
-  rc_dec_free(&d0);  arc_free(&a);  bf_close(input);
+  ogg_ext_free(&x);  arc_free(&a);  bf_close(input);
 }

@@ -16,6 +16,8 @@
 #define BLR_CODEC_H
 
 #include "vorbis/vb.h"
+#include "fmt/arc.h"
+#include "fmt/ogg.h"
 
 #define VB_CFG0 100
 int vb_nconfig(void);
@@ -29,5 +31,9 @@ int vb_level_cfg(int level, int cls);
 
 void vb_pack(const char * in, const char * out, int cfg);
 void vb_unpack(const char * in, const char * out);
+void vb_sec_enc(ogg_demux * d, int i, archive * a, const int * cfg,
+                const char * in);
+void vb_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * ob,
+                const char * in);
 
 #endif

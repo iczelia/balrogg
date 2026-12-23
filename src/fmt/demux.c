@@ -12,8 +12,9 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  Part of ogg.c. Chain matching streams for the codec; store other bytes
-    as gaps. Save incomplete packet segments and page order for decoding.  */
+/*  Part of ogg.c. Group the logical streams of each codec into a section
+    for its coder; store other bytes as gaps. Save incomplete packet segments
+    and the page order for decoding.  */
 
 #define DX_SPAN   65536
 #define DX_LIVE   64
@@ -28,7 +29,7 @@ struct ogg_dxpage {
   u8 type, nseg, lead, trail, ends, x, pre, suf;
 };
 
-typedef struct { u32 serial;  int first, last; } dx_stream;
+typedef struct { u32 serial;  int first, last, codec; } dx_stream;
 
 static int dx_head(const ogg_page * p, const u8 * body) {
   if (!(p->type & 2) || p->type & 1 || !p->np) return 0;
@@ -115,7 +116,7 @@ static void dx_repair(ogg_demux * d, const dx_stream * s) {
   if (open) dx_cut(d, start, -1);
 }
 
-static int dx_whole(const ogg_demux * d, const dx_stream * s, int codec) {
+static int dx_whole(const ogg_demux * d, const dx_stream * s) {
   int i, n = 0;
   if (d->pg[s->first].stream < 0) return 0;
   for (i = s->first; i >= 0; i = d->pg[i].next) {
@@ -123,7 +124,7 @@ static int dx_whole(const ogg_demux * d, const dx_stream * s, int codec) {
     if (q->stream < 0) continue;
     n += q->ends - (q->pre != 0);
   }
-  return n >= (codec == OGG_VORBIS ? 3 : 2);
+  return n >= (s->codec == OGG_VORBIS ? 3 : 2);
 }
 
 static sz dx_strip(blr_file * raw, const ogg_dxpage * q, u8 * image,
@@ -144,7 +145,7 @@ static sz dx_strip(blr_file * raw, const ogg_dxpage * q, u8 * image,
   return n;
 }
 
-static blr_file * dx_view(ogg_demux * d) {
+static blr_file * dx_view(ogg_demux * d, int k0, int k1) {
   u8 * image = NULL, * page = NULL;
   blr_file * v;
   sz from = 0, n = 0;
@@ -153,9 +154,9 @@ static blr_file * dx_view(ogg_demux * d) {
   v = bf_splice(d->raw);
   if (d->npatch) {
     image = xmalloc(DX_PAGE);  page = xmalloc(DX_PAGE);
-    d->strip = bf_heap();  bf_splice_more(v, d->strip);
+    bf_splice_more(v, d->strip);
   }
-  Fk(d->nkept,
+  for (k = k0; k < k1; k++) {
     const ogg_dxpage * q = d->pg + d->order[k];
     sz at = q->off, len = q->len;
     if (q->pre || q->suf) {
@@ -164,17 +165,34 @@ static blr_file * dx_view(ogg_demux * d) {
       bf_write(d->strip, d->strip->len, page, len);
     }
     if (n && from + n == at) n += len;
-    else { bf_splice_add(v, from, n);  from = at;  n = len; });
+    else { bf_splice_add(v, from, n);  from = at;  n = len; }
+  }
   bf_splice_add(v, from, n);
   xfree(image);  xfree(page);
   return v;
 }
 
-int ogg_demux_open(ogg_demux * d, blr_file * raw, int codec) {
+/*  The most streams open at once when pages are taken in file order: the
+    decoder keeps a read buffer for each.  */
+static int dx_active(const ogg_demux * d) {
+  int * left = xcalloc((sz) d->nstream, sizeof *left), * seen,
+      i, open = 0, most = 0;
+  seen = xcalloc((sz) d->nstream, sizeof *seen);
+  Fi(d->nkept, left[d->pg[d->order[i]].stream]++);
+  Fi(d->npg,
+    int s = d->pg[i].stream;
+    if (s < 0) continue;
+    if (!seen[s]++ && ++open > most) most = open;
+    if (seen[s] == left[s]) open--);
+  xfree(left);  xfree(seen);
+  return most;
+}
+
+int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead) {
   u8 * image = xmalloc(DX_PAGE), * blk = NULL;
   dx_stream * st = NULL;
-  int live[DX_LIVE], * id = NULL;
-  int nlive = 0, nst = 0, foreign = 0, i, j, k;
+  int live[DX_LIVE], cs[OGG_NSEC], k0[OGG_NSEC], k1[OGG_NSEC], * id = NULL;
+  int nlive = 0, nst = 0, foreign = 0, nc = 0, i, j, k;
   sz at = 0, cap = 0, scap = 0, clean = 0, end = 0;
 
   memset(d, 0, sizeof *d);
@@ -196,20 +214,22 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codec) {
     Fj(nlive, if (st[live[j]].serial == p.serial) break);
     if (p.type & 2 && h) {
       if (j < nlive) live[j] = live[--nlive];
-      if (h == codec && nlive < DX_LIVE) {
+      if (h & codecs && nlive < DX_LIVE) {
         st = xgrow(st, &scap, (sz) nst + 1, sizeof *st, 8);
         st[nst].serial = p.serial;  st[nst].first = st[nst].last = -1;
+        st[nst].codec = h;
         live[nlive++] = s = nst++;
       } else foreign = 1;
     } else if (j < nlive) s = live[j];
     else if (p.type & 2) foreign = 1;
-    else if (codec == OGG_VORBIS && nlive == 1 && !foreign) s = live[0];
+    else if (nlive == 1 && st[live[0]].codec == OGG_VORBIS && !foreign)
+      s = live[0];
     if (s >= 0) {
       q->stream = s;
       if (st[s].last >= 0) d->pg[st[s].last].next = d->npg;
       else st[s].first = d->npg;
       st[s].last = d->npg;
-      if (p.type & 4 && codec == OGG_VORBIS)
+      if (p.type & 4 && st[s].codec == OGG_VORBIS)
         Fj(nlive, if (live[j] == s) { live[j] = live[--nlive];  break; });
     }
     d->npg++;  at += n;
@@ -224,19 +244,35 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codec) {
       if ((q->pre || q->suf) && q->pre + q->suf >= q->nseg) dx_drop(d, j);
     }
     id[i] = -1;
-    if (!dx_whole(d, st + i, codec))
+    if (!dx_whole(d, st + i))
       for (j = st[i].first; j >= 0; j = d->pg[j].next) dx_drop(d, j);
-    else id[i] = d->nstream++);
+    else id[i] = 0);
+  cs[nc++] = lead;
+  for (k = 1; k <= codecs; k <<= 1)
+    if (k & codecs && k != lead && nc < OGG_NSEC) cs[nc++] = k;
   d->order = xmalloc((sz) (d->npg ? d->npg : 1) * sizeof *d->order);
-  Fi(nst,
-    if (id[i] < 0) continue;
-    for (j = st[i].first; j >= 0; j = d->pg[j].next)
-      if (d->pg[j].stream >= 0) {
-        d->pg[j].stream = id[i];  d->order[d->nkept++] = j;
-        if (d->pg[j].pre || d->pg[j].suf) d->npatch++;
-      });
+  Fk(nc,
+    ogg_sec * q = d->sec + d->nsec;
+    q->codec = cs[k];  q->first = d->nstream;  q->n = 0;
+    k0[d->nsec] = d->nkept;
+    Fi(nst,
+      if (id[i] < 0 || st[i].codec != cs[k]) continue;
+      id[i] = d->nstream++;  q->n++;
+      for (j = st[i].first; j >= 0; j = d->pg[j].next)
+        if (d->pg[j].stream >= 0) {
+          d->pg[j].stream = id[i];  d->order[d->nkept++] = j;
+          if (d->pg[j].pre || d->pg[j].suf) d->npatch++;
+        });
+    if (q->n) { k1[d->nsec++] = d->nkept;  d->codecs |= cs[k]; });
+  d->mux = d->nsec > 1;
   Fk(d->nkept, if (k && d->order[k] < d->order[k - 1]) d->mux = 1);
   xfree(id);  xfree(st);
+  if (d->mux) {
+    d->active = dx_active(d);
+    if (d->active > DX_LIVE)
+      FATAL_CODE(BLR_EXIT_INTERNAL, "internal: %d Ogg streams open at once",
+                 d->active);
+  }
 
   Fi(d->npg,
     const ogg_dxpage * q = d->pg + i;
@@ -245,22 +281,25 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codec) {
     else gap_add(&d->gaps, clean, q->off, q->len);
     end = q->off + q->len);
   if (raw->len > end) gap_add(&d->gaps, clean, end, raw->len - end);
-  if (!d->nkept) return 1;
-  d->view = dx_view(d);
+  if (!d->nkept || d->sec[0].codec != lead) return 1;
+  if (d->npatch) d->strip = bf_heap();
+  Fi(d->nsec, d->sec[i].view = dx_view(d, k0[i], k1[i]));
   return 0;
 }
 
 int ogg_demux_ext(const ogg_demux * d) { return d->mux || d->npatch; }
 
 void ogg_demux_close(ogg_demux * d) {
-  if (d->view && d->view != d->raw) bf_close(d->view);
+  int i;
+  Fi(d->nsec,
+    if (d->sec[i].view && d->sec[i].view != d->raw) bf_close(d->sec[i].view));
   bf_close(d->strip);
   ogg_gaps_free(&d->gaps);
   xfree(d->pg);  xfree(d->order);
   memset(d, 0, sizeof *d);
 }
 
-#define DX_CTX 32
+#define DX_CTX OGG_DXCTX
 static int dx_ctx(sz prev, sz run) { return (int) (prev & 7) * 4 + (int) MIN(run, 3); }
 
 void ogg_demux_enc(const ogg_demux * d, blr_file * stream) {
@@ -294,6 +333,16 @@ void ogg_demux_enc(const ogg_demux * d, blr_file * stream) {
     Fk(d->nkept, cnt[d->pg[d->order[k]].stream]++);
     gap_num_enc(&e, (sz) d->nstream);
     Fk(d->nstream, gap_num_enc(&e, cnt[k]));
+    gap_num_enc(&e, (sz) d->nsec - 1);
+    for (k = 1; k < d->nsec; k++) {
+      const ogg_sec * q = d->sec + k;
+      if (!q->narc || q->cfg < 0 || q->cfg > 255)
+        FATAL_CODE(BLR_EXIT_INTERNAL, "internal: Ogg section %d is unset", k);
+      rc_enc_bits(&e, blr_ilog((u32) q->codec), 4);
+      rc_enc_bits(&e, (uint64_t) q->cfg, 8);
+      gap_num_enc(&e, (sz) q->n);  gap_num_enc(&e, q->narc);
+    }
+    gap_num_enc(&e, (sz) d->active);
     rc_probs_init(sp, DX_CTX);
     Fk(d->npg,
       int same;
@@ -308,7 +357,8 @@ void ogg_demux_enc(const ogg_demux * d, blr_file * stream) {
   rc_enc_finish(&e);  rc_enc_free(&e);  xfree(image);
 }
 
-typedef struct { sz idx, at;  u8 pre, suf, x; } dx_patch;
+struct ogg_strip { sz idx, at;  u8 pre, suf, x; };
+typedef struct ogg_strip dx_patch;
 
 static sz dx_grow(const dx_patch * t) {
   return (sz) t->pre + t->suf + (sz) t->suf * OGG_MAXSEG +
@@ -338,122 +388,227 @@ static sz dx_unstrip(const dx_patch * t, const u8 * pb, const u8 * c, u8 * o) {
   return n;
 }
 
-void ogg_demux_dec(blr_file * out, blr_file * f, sz off, sz len) {
-  rc_dec d;
+void ogg_ext_none(ogg_ext * x) { memset(x, 0, sizeof *x);  x->nsec = 1; }
+
+void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
   gap_model m;
-  dx_patch * pt = NULL;
-  u8 * pb = NULL, * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE),
-     hdr[OGG_HDRMIN + OGG_MAXSEG];
-  sz * po = NULL, * cnt = NULL, * first = NULL, npt = 0, nb = 0, bcap = 0,
-     pcap = 0, npg = 0, at = 0, ns = 0, grow = 0, i, j, k,
-     most = out->len / OGG_HDRMIN;
-  int flags;
-  rc_dec_file(&d, f, off, len);  gm_init(&m);
-  flags = (int) rc_dec_bits(&d, 2);
-  FATAL_UNLESS(flags, "an empty Ogg extension");
-  if (flags & DX_PATCH) {
-    npt = gap_num_dec(&d);
-    FATAL_UNLESS(npt && npt <= most, "invalid Ogg strip table");
-    pt = xmalloc(npt * sizeof *pt);
-    Fi(npt,
-      sz dl = gap_num_dec(&d), b;
-      dx_patch * t = pt + i;
-      FATAL_UNLESS(dl <= most && (!i || pt[i - 1].idx < most - dl),
+  sz most = size / OGG_HDRMIN, nb = 0, bcap = 0, i, j;
+  ogg_ext_none(x);
+  rc_dec_file(&x->d, f, off, len);  x->live = 1;  gm_init(&m);
+  x->flags = (int) rc_dec_bits(&x->d, 2);
+  FATAL_UNLESS(x->flags, "an empty Ogg extension");
+  if (x->flags & DX_PATCH) {
+    x->npt = gap_num_dec(&x->d);
+    FATAL_UNLESS(x->npt && x->npt <= most, "invalid Ogg strip table");
+    x->pt = xmalloc(x->npt * sizeof *x->pt);
+    Fi(x->npt,
+      sz dl = gap_num_dec(&x->d), b;
+      dx_patch * t = x->pt + i;
+      FATAL_UNLESS(dl <= most && (!i || x->pt[i - 1].idx < most - dl),
                    "invalid Ogg strip");
-      t->idx = i ? pt[i - 1].idx + 1 + dl : dl;
-      t->pre = (u8) rc_dec_bits(&d, 8);  t->suf = (u8) rc_dec_bits(&d, 8);
-      t->x = t->pre ? (u8) rc_dec_bits(&d, 8) : 0;
-      FATAL_UNLESS(!rc_dec_spent(&d), "the Ogg strip table ran out");
+      t->idx = i ? x->pt[i - 1].idx + 1 + dl : dl;
+      t->pre = (u8) rc_dec_bits(&x->d, 8);  t->suf = (u8) rc_dec_bits(&x->d, 8);
+      t->x = t->pre ? (u8) rc_dec_bits(&x->d, 8) : 0;
+      FATAL_UNLESS(!rc_dec_spent(&x->d), "the Ogg strip table ran out");
       FATAL_UNLESS((t->pre || t->suf) && t->x < OGG_MAXSEG &&
                    t->pre + t->suf <= OGG_MAXSEG, "invalid Ogg strip");
       b = dx_grow(t) - t->pre - t->suf;
-      pb = xgrow(pb, &bcap, nb + b + 1, 1, 4096);
+      x->pb = xgrow(x->pb, &bcap, nb + b + 1, 1, 4096);
       t->at = nb;
-      Fj(b, pb[nb + j] = (u8) gm_dec(&m, &d));
-      nb += b;  grow += dx_grow(t);
-      FATAL_UNLESS(!rc_dec_spent(&d) && nb / GAP_RATIO <= len + RC_SPENT_SLACK,
+      Fj(b, x->pb[nb + j] = (u8) gm_dec(&m, &x->d));
+      nb += b;  x->grow += dx_grow(t);
+      FATAL_UNLESS(!rc_dec_spent(&x->d) &&
+                   nb / GAP_RATIO <= len + RC_SPENT_SLACK,
                    "the Ogg strips claim more bytes than their stream codes"));
   }
-  if (flags & DX_MUX) {
-    sz total = 0;
-    ns = gap_num_dec(&d);
-    FATAL_UNLESS(ns && ns <= most, "invalid Ogg stream count");
-    cnt = xmalloc(ns * sizeof *cnt);  first = xmalloc(ns * sizeof *first);
-    Fi(ns,
-      cnt[i] = gap_num_dec(&d);
-      FATAL_UNLESS(!rc_dec_spent(&d) && cnt[i] && cnt[i] <= most - total,
-                   "invalid Ogg page count");
-      first[i] = total;  total += cnt[i]);
+  if (x->flags & DX_MUX) {
+    sz rest, v;
+    x->ns = gap_num_dec(&x->d);
+    FATAL_UNLESS(x->ns && x->ns <= most, "invalid Ogg stream count");
+    x->cnt = xmalloc(x->ns * sizeof *x->cnt);
+    Fi(x->ns,
+      x->cnt[i] = gap_num_dec(&x->d);
+      FATAL_UNLESS(!rc_dec_spent(&x->d) && x->cnt[i] &&
+                   x->cnt[i] <= most - x->npg, "invalid Ogg page count");
+      x->npg += x->cnt[i]);
+    v = gap_num_dec(&x->d);
+    FATAL_UNLESS(!rc_dec_spent(&x->d) && v < OGG_NSEC,
+                 "invalid Ogg section count");
+    x->nsec = (int) v + 1;  rest = x->ns;
+    for (i = 1; i < (sz) x->nsec; i++) {
+      ogg_sec * q = x->sec + i;
+      int c = (int) rc_dec_bits(&x->d, 4);
+      FATAL_UNLESS(c >= 1 && c <= OGG_NCODEC, "invalid Ogg section codec");
+      q->codec = 1 << (c - 1);  q->cfg = (int) rc_dec_bits(&x->d, 8);
+      v = gap_num_dec(&x->d);  q->narc = gap_num_dec(&x->d);
+      FATAL_UNLESS(!rc_dec_spent(&x->d) && v && v < rest && q->narc &&
+                   q->narc <= most, "invalid Ogg section");
+      q->n = (int) v;  rest -= v;
+    }
+    x->sec[0].n = (int) rest;
+    for (i = 1; i < (sz) x->nsec; i++)
+      x->sec[i].first = x->sec[i - 1].first + x->sec[i - 1].n;
+    x->active = gap_num_dec(&x->d);
+    FATAL_UNLESS(!rc_dec_spent(&x->d) && x->active &&
+                 x->active <= MIN(x->ns, (sz) DX_LIVE),
+                 "invalid Ogg stream overlap");
+    FATAL_UNLESS(!x->npt || x->pt[x->npt - 1].idx < x->npg,
+                 "Ogg strips name pages past the last");
+    rc_probs_init(x->sp, DX_CTX);
   }
+}
 
+void ogg_ext_free(ogg_ext * x) {
+  if (x->live) rc_dec_free(&x->d);
+  xfree(x->pt);  xfree(x->pb);  xfree(x->cnt);
+  ogg_ext_none(x);
+}
+
+void ogg_ext_place(ogg_ext * x, blr_file * out, sz size) {
+  x->size = size;
+  if (!(x->flags & DX_MUX)) { bf_cap(out, size);  return; }
+  FATAL_UNLESS(size <= SIZE_MAX / 2, "cannot place the coded Ogg pages");
+  bf_cap(out, 2 * size);
+}
+
+static sz dx_pagelen(blr_file * f, sz at, sz end, u8 * hdr) {
+  sz nseg, body = 0, i;
+  FATAL_UNLESS(at <= end && end - at >= OGG_HDRMIN,
+               "a coded Ogg page is cut short");
+  bf_read(f, at, hdr, OGG_HDRMIN);
+  nseg = hdr[26];
+  FATAL_UNLESS(!memcmp(hdr, "OggS", 4) && end - at - OGG_HDRMIN >= nseg,
+               "a coded Ogg page is cut short");
+  bf_read(f, at + OGG_HDRMIN, hdr + OGG_HDRMIN, nseg);
+  Fi(nseg, body += hdr[OGG_HDRMIN + i]);
+  FATAL_UNLESS(end - at - OGG_HDRMIN - nseg >= body,
+               "a coded Ogg page is cut short");
+  return OGG_HDRMIN + nseg + body;
+}
+
+/*  Cut files without interleaving: grow the stripped pages in place, from
+    the last, keeping only their offsets.  */
+static void dx_patch_all(const ogg_ext * x, blr_file * out) {
+  u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE),
+     hdr[OGG_HDRMIN + OGG_MAXSEG];
+  sz * po = xmalloc(2 * x->npt * sizeof *po), at = 0, npg = 0, k = 0, end,
+     shift = x->grow;
   while (at < out->len) {
-    sz nseg, body = 0;
-    FATAL_UNLESS(out->len - at >= OGG_HDRMIN, "a coded Ogg page is cut short");
-    bf_read(out, at, hdr, OGG_HDRMIN);
-    nseg = hdr[26];
-    FATAL_UNLESS(!memcmp(hdr, "OggS", 4) &&
-                 out->len - at - OGG_HDRMIN >= nseg,
-                 "a coded Ogg page is cut short");
-    bf_read(out, at + OGG_HDRMIN, hdr + OGG_HDRMIN, nseg);
-    Fi(nseg, body += hdr[OGG_HDRMIN + i]);
-    FATAL_UNLESS(out->len - at - OGG_HDRMIN - nseg >= body,
-                 "a coded Ogg page is cut short");
-    po = xgrow(po, &pcap, npg + 2, sizeof *po, 256);
-    po[npg++] = at;  at += OGG_HDRMIN + nseg + body;
+    sz n = dx_pagelen(out, at, out->len, hdr);
+    if (k < x->npt && x->pt[k].idx == npg) {
+      po[2 * k] = at;  po[2 * k + 1] = at + n;  k++;
+    }
+    at += n;  npg++;
   }
-  po = xgrow(po, &pcap, npg + 1, sizeof *po, 256);
-  po[npg] = at;
-  FATAL_UNLESS(!npt || pt[npt - 1].idx < npg,
-               "Ogg strips name pages past the last");
+  FATAL_UNLESS(k == x->npt, "Ogg strips name pages past the last");
+  end = out->len;
+  bf_resize(out, out->len + x->grow);
+  while (k-- > 0) {
+    const dx_patch * t = x->pt + k;
+    sz s = po[2 * k], e = po[2 * k + 1], n;
+    bf_move(out, e + shift, e, end - e);
+    end = s;  shift -= dx_grow(t);
+    bf_read(out, s, c, e - s);
+    n = dx_unstrip(t, x->pb, c, o);
+    bf_write(out, s + shift, o, n);
+  }
+  xfree(c);  xfree(o);  xfree(po);
+}
 
-  if (!(flags & DX_MUX)) {
-    sz end = out->len, shift = grow;
-    bf_resize(out, out->len + grow);
-    for (k = npt; k-- > 0;) {
-      const dx_patch * t = pt + k;
-      sz s = po[t->idx], e = po[t->idx + 1], n;
-      bf_move(out, e + shift, e, end - e);
-      end = s;  shift -= dx_grow(t);
-      bf_read(out, s, c, e - s);
-      n = dx_unstrip(t, pb, c, o);
-      bf_write(out, s + shift, o, n);
+/*  Interleaved files. The coders wrote each stream's pages in a run; take
+    them in file order through one read buffer for each open stream, write
+    them after the runs, and move them to the start. The codec states are
+    freed before this runs. The encoder held an ogg_dxpage for every page
+    while it coded; the buffers here stay below that, DX_BUDGET and a
+    quarter of what the operation's memory cap leaves.  */
+#define DX_BUDGET ((sz) 4 << 20)
+#define DX_RMIN   ((sz) 4096)
+#define DX_OUT    ((sz) 256 << 10)
+
+typedef struct { sz end, cur, used, idx, pt, at, len, cap;  u8 * b; } dx_lane;
+
+static void dx_take(blr_file * f, dx_lane * l, u8 * dst, sz n) {
+  while (n) {
+    sz take;
+    if (l->cur < l->at || l->cur - l->at >= l->len) {
+      l->at = l->cur;  l->len = MIN(l->cap, l->end - l->cur);
+      FATAL_UNLESS(l->len, "a coded Ogg page is cut short");
+      bf_read(f, l->at, l->b, l->len);
     }
-  } else {
-    u8 * g = xmalloc(out->len + grow + 1);
-    sz * go = xmalloc((npg + 1) * sizeof *go), gl = 0, w = 0, prev = 0,
-       run = 0, s, * used = xcalloc(ns, sizeof *used);
-    u16 sp[DX_CTX];
-    int nbit = ns > 2 ? (int) blr_ilog((u32) ns - 2) : 0;
-    FATAL_UNLESS(first[ns - 1] + cnt[ns - 1] == npg,
-                 "the Ogg page order covers %lu pages, the coder wrote %lu",
-                 (unsigned long) (first[ns - 1] + cnt[ns - 1]),
-                 (unsigned long) npg);
-    for (i = k = 0; i < npg; i++) {
-      sz n = po[i + 1] - po[i];
-      go[i] = gl;
-      if (k < npt && pt[k].idx == i) {
-        bf_read(out, po[i], c, n);
-        gl += dx_unstrip(pt + k++, pb, c, g + gl);
-      } else { bf_read(out, po[i], g + gl, n);  gl += n; }
-    }
-    go[npg] = gl;
-    rc_probs_init(sp, DX_CTX);
-    Fi(npg,
-      sz t;
-      if (rc_dec_bit(&d, sp + dx_ctx(prev, run))) s = prev;
-      else if (nbit) {
-        s = (sz) rc_dec_bits(&d, nbit);
-        if (s >= prev) s++;
-      } else s = 1 - prev;
-      FATAL_UNLESS(!rc_dec_spent(&d) && s < ns && used[s] < cnt[s],
-                   "invalid Ogg page order");
-      run = s == prev ? run + 1 : 0;  prev = s;
-      t = first[s] + used[s]++;
-      bf_write(out, w, g + go[t], go[t + 1] - go[t]);
-      w += go[t + 1] - go[t]);
-    xfree(g);  xfree(go);  xfree(used);
+    take = MIN(n, l->len - (l->cur - l->at));
+    memcpy(dst, l->b + (l->cur - l->at), take);
+    dst += take;  n -= take;  l->cur += take;
   }
-  xfree(c);  xfree(o);  xfree(po);  xfree(pt);  xfree(pb);  xfree(cnt);
-  xfree(first);
-  rc_dec_free(&d);
+}
+
+static sz dx_next(blr_file * f, dx_lane * l, u8 * c) {
+  sz nseg, body = 0, i;
+  dx_take(f, l, c, OGG_HDRMIN);
+  nseg = c[26];
+  dx_take(f, l, c + OGG_HDRMIN, nseg);
+  Fi(nseg, body += c[OGG_HDRMIN + i]);
+  dx_take(f, l, c + OGG_HDRMIN + nseg, body);
+  return OGG_HDRMIN + nseg + body;
+}
+
+static void dx_reorder(ogg_ext * x, blr_file * out) {
+  dx_lane * ln = xcalloc(x->ns, sizeof *ln);
+  u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE), * w = xmalloc(DX_OUT),
+     hdr[OGG_HDRMIN + OGG_MAXSEG];
+  sz at = 0, idx = 0, p = 0, view = out->len, wat = view, wn = 0, prev = 0,
+     run = 0, open = 0, lane, i, k, s;
+  int nbit = x->ns > 2 ? (int) blr_ilog((u32) x->ns - 2) : 0;
+  Fi(x->ns,
+    dx_lane * l = ln + i;
+    l->cur = at;  l->idx = idx;
+    while (p < x->npt && x->pt[p].idx < idx) p++;
+    l->pt = p;
+    Fk(x->cnt[i], at += dx_pagelen(out, at, view, hdr));
+    l->end = at;  idx += x->cnt[i]);
+  FATAL_UNLESS(at == view,
+               "the Ogg coders wrote %lu bytes past the pages they count",
+               (unsigned long) (view - at));
+  lane = MIN(DX_BUDGET, x->npg * sizeof(ogg_dxpage));
+  { blr_op * op = blr_op_cur();
+    if (op->cap) lane = MIN(lane, op->cap > op->used ? (op->cap - op->used) / 4
+                                                     : 0); }
+  lane /= x->active;
+  lane = CLAMP(lane, DX_RMIN, BLR_IO_CHUNK);
+  Fk(x->npg,
+    dx_lane * l;
+    const u8 * src = c;
+    sz n;
+    if (rc_dec_bit(&x->d, x->sp + dx_ctx(prev, run))) s = prev;
+    else if (nbit) {
+      s = (sz) rc_dec_bits(&x->d, nbit);
+      if (s >= prev) s++;
+    } else s = 1 - prev;
+    FATAL_UNLESS(!rc_dec_spent(&x->d) && s < x->ns && ln[s].used < x->cnt[s],
+                 "invalid Ogg page order");
+    run = s == prev ? run + 1 : 0;  prev = s;
+    l = ln + s;
+    if (!l->used) {
+      FATAL_UNLESS(open++ < x->active,
+                   "the Ogg page order opens more streams than it records");
+      l->cap = MIN(lane, l->end - l->cur);  l->b = xmalloc(l->cap);
+    }
+    n = dx_next(out, l, c);
+    if (l->pt < x->npt && x->pt[l->pt].idx == l->idx + l->used)
+      n = dx_unstrip(x->pt + l->pt++, x->pb, c, o), src = o;
+    if (n > DX_OUT - wn) { bf_write(out, wat, w, wn);  wat += wn;  wn = 0; }
+    FATAL_UNLESS(n <= x->size - (wat - view) - wn,
+                 "the Ogg pages outgrow the length the archive records");
+    memcpy(w + wn, src, n);  wn += n;
+    if (++l->used == x->cnt[s]) { xfree(l->b);  l->b = NULL;  open--; });
+  bf_write(out, wat, w, wn);  wat += wn;
+  bf_move(out, 0, view, wat - view);
+  bf_resize(out, wat - view);
+  Fi(x->ns, xfree(ln[i].b));
+  xfree(ln);  xfree(c);  xfree(o);  xfree(w);
+}
+
+void ogg_ext_finish(ogg_ext * x, blr_file * out) {
+  if (x->flags & DX_MUX) dx_reorder(x, out);
+  else if (x->flags & DX_PATCH) dx_patch_all(x, out);
+  bf_cap(out, x->size);
 }

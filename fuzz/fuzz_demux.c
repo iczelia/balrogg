@@ -17,22 +17,30 @@ static void fixcrc(u8 * b, sz n) {
 int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   blr_file * raw, * out, * s;
   ogg_demux d;
+  ogg_ext x;
   u8 * b;
   sz n = size - 1, at;
+  int codecs, lead, i;
   if (size < 2 || size > (1u << 20)) return 0;
   b = xmalloc(n);
   memcpy(b, data + 1, n);
   if (!(data[0] & 2)) fixcrc(b, n);
   raw = bf_memory(b, n);
-  if (!ogg_demux_open(&d, raw, data[0] & 1 ? OGG_OPUS : OGG_VORBIS)) {
-    out = bf_heap();
-    bf_copy(out, d.view, 0, d.view->len);
+  codecs = data[0] & 4 ? OGG_VORBIS | OGG_OPUS
+         : data[0] & 1 ? OGG_OPUS : OGG_VORBIS;
+  lead = data[0] & 1 ? OGG_OPUS : OGG_VORBIS;
+  if (!ogg_demux_open(&d, raw, codecs, lead)) {
+    out = bf_heap();  s = NULL;
+    Fi(d.nsec, d.sec[i].narc = 1);
     if (ogg_demux_ext(&d)) {
       s = bf_heap();
       ogg_demux_enc(&d, s);
-      ogg_demux_dec(out, s, 0, s->len);
-      bf_close(s);
-    }
+      ogg_ext_load(&x, s, 0, s->len, n);
+    } else ogg_ext_none(&x);
+    ogg_ext_place(&x, out, n);
+    Fi(d.nsec, bf_copy(out, d.sec[i].view, 0, d.sec[i].view->len));
+    ogg_ext_finish(&x, out);
+    ogg_ext_free(&x);  bf_close(s);
     if (d.gaps.n) {
       s = bf_heap();
       ogg_gaps_enc(&d.gaps, raw, s);

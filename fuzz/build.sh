@@ -48,8 +48,9 @@ build() {               # object, flags..., source
 }
 rm -f "$OBJ/failed"
 for s in sys/common sys/map sys/file sys/cpu sys/crc coder/rc coder/model \
-         coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg vorbis/pack \
-         vorbis/vb vorbis/acm vorbis/zc vorbis/dict mp3/mp3 mp3/tab mp3/z \
+         coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg fmt/oggsec \
+         vorbis/pack vorbis/vb vorbis/acm vorbis/zc vorbis/dict mp3/mp3 \
+         mp3/tab mp3/z \
          mod/mod mod/lay mod/code mod/patfast mod/patcm mod/smpfast mod/smpls \
          mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz; do
   build "$OBJ/$(echo "$s" | tr / _).o" "$TOP/src/$s.c"

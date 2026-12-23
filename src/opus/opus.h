@@ -26,6 +26,9 @@ int opus_level_cfg(int level, int cls);
 int opus_classify(const char * in);
 int opus_pack_classed(const char * in, const char * out, const int * cfg);
 int opus_pack(const char * in, const char * out, int n);
+struct ogg_cfgs;
+int opus_pack_mix(const char * in, const char * out, const int * cfg,
+                  const struct ogg_cfgs * c);
 int opus_unpack(const char * in, const char * out);
 
 const char * opus_mode_version(void);

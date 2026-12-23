@@ -63,8 +63,10 @@ static void dx_gen(dx_buf * o, xt_rng * r, int codec) {
   ogg_page p;
   Fi(ns,
     st[i].serial = xt_next(r, 0xFFFFFFFFUL);  st[i].seq = 0;  st[i].left = 0;
-    st[i].kind = i == 0 || xt_next(r, 3) ? (codec == OGG_VORBIS ? 0 : 1)
-                                         : 2 + (int) xt_next(r, 2);
+    st[i].kind = i == 0 || xt_next(r, 3)
+                 ? (codec == OGG_VORBIS ? 0 : codec == OGG_OPUS ? 1
+                                            : (int) xt_next(r, 2))
+                 : 2 + (int) xt_next(r, 2);
     st[i].live = 1);
   Fi(ns,
     sz m = strlen(MAGIC[st[i].kind]);
@@ -117,26 +119,30 @@ static void dx_gen(dx_buf * o, xt_rng * r, int codec) {
   xfree(body);
 }
 
-static int dx_trip(const u8 * img, sz n, int codec, int * mux, int * strip,
-                   int * kept) {
-  blr_file * raw = bf_memory(img, n), * out, * s;
+static int dx_trip(const u8 * img, sz n, int codecs, int lead, int * mux,
+                   int * strip, int * kept, int * mixed) {
+  blr_file * raw = bf_memory(img, n), * out, * s = NULL;
   ogg_demux d;
-  int same = 1;
+  ogg_ext x;
+  int same = 1, i;
   sz at;
-  if (ogg_demux_open(&d, raw, codec)) {
+  if (ogg_demux_open(&d, raw, codecs, lead)) {
     ogg_demux_close(&d);  bf_close(raw);
     return 1;
   }
   (*kept)++;
-  *mux += d.mux != 0;  *strip += d.npatch != 0;
+  *mux += d.mux != 0;  *strip += d.npatch != 0;  *mixed += d.nsec > 1;
   out = bf_heap();
-  bf_copy(out, d.view, 0, d.view->len);
+  Fi(d.nsec, d.sec[i].narc = 1);
   if (ogg_demux_ext(&d)) {
     s = bf_heap();
     ogg_demux_enc(&d, s);
-    ogg_demux_dec(out, s, 0, s->len);
-    bf_close(s);
-  }
+    ogg_ext_load(&x, s, 0, s->len, n);
+  } else ogg_ext_none(&x);
+  ogg_ext_place(&x, out, n);
+  Fi(d.nsec, bf_copy(out, d.sec[i].view, 0, d.sec[i].view->len));
+  ogg_ext_finish(&x, out);
+  ogg_ext_free(&x);  bf_close(s);
   if (d.gaps.n) {
     s = bf_heap();
     ogg_gaps_enc(&d.gaps, raw, s);
@@ -151,22 +157,24 @@ static int dx_trip(const u8 * img, sz n, int codec, int * mux, int * strip,
 
 static void t_demux(void) {
   xt_rng r;
-  int i, bad = 0, mux = 0, strip = 0, kept = 0;
+  int i, bad = 0, mux = 0, strip = 0, kept = 0, mixed = 0;
   xt_section_begin("Ogg demultiplexer");
   xt_seed(&r, 20261223UL);
   Fi(xt_level > 1 ? 3000 : 600,
     dx_buf o;
-    int codec = i & 1 ? OGG_OPUS : OGG_VORBIS;
+    int codec = i % 3 == 2 ? OGG_VORBIS | OGG_OPUS
+              : i & 1 ? OGG_OPUS : OGG_VORBIS;
     o.b = NULL;  o.n = o.cap = 0;
     dx_gen(&o, &r, codec);
-    if (!dx_trip(o.b, o.n, codec, &mux, &strip, &kept)) {
+    if (!dx_trip(o.b, o.n, codec, codec == OGG_VORBIS ? OGG_VORBIS : OGG_OPUS,
+                 &mux, &strip, &kept, &mixed)) {
       if (!bad++) CHECK(0, "random Ogg stream %d does not survive the demultiplexer", i);
     }
     xfree(o.b));
   CHECK(!bad, "%d random Ogg streams of %d do not round-trip", bad, i);
-  CHECK(kept > i / 2 && mux > 10 && strip > 10,
-        "random streams: %d kept, %d interleaved, %d stripped", kept, mux,
-        strip);
+  CHECK(kept > i / 2 && mux > 10 && strip > 10 && mixed > 10,
+        "random streams: %d kept, %d interleaved, %d stripped, %d mixed",
+        kept, mux, strip, mixed);
 }
 
 static xt_rng rng;

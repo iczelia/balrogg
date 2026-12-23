@@ -18,6 +18,7 @@
 #include "sys/crc.h"
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
+#include "fmt/oggsec.h"
 #include "vorbis/vorbis.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
@@ -401,9 +402,14 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   }
   switch (kind) {
   case F_OPUS:
-    { int cfg[OC_N], i;
-      Fi(OC_N, cfg[i] = opus_level_cfg(level, i));
-      return opus_pack_classed(in, out, cfg); }
+  case F_VORBIS:
+    { ogg_cfgs c;
+      int i;
+      memset(&c, 0, sizeof c);
+      Fi(OC_N, c.opus[i] = opus_level_cfg(level, i));
+      Fi(VC_N, c.vorbis[i] = vb_level_cfg(level, i));
+      return ogg_pack_all(in, out, &c,
+                          kind == F_VORBIS ? OGG_VORBIS : OGG_OPUS); }
   case F_MP3:
     return mp3_pack(in, out, mp3_level_cfg(level));
   case F_MOD:
@@ -427,9 +433,6 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   case F_READ:
     blr_say("cannot read %s", in);
     return BLR_EXIT_IO;
-  case F_VORBIS:
-    vb_pack(in, out, vb_level_cfg(level, vb_classify(in)));
-    return BLR_EXIT_OK;
   }
   return BLR_EXIT_INTERNAL;
 }

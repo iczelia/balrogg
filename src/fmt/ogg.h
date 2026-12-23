@@ -57,23 +57,53 @@ void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len);
 
 #define OGG_VORBIS 1
 #define OGG_OPUS   2
+#define OGG_NCODEC 2
+#define OGG_NSEC   4
+#define OGG_DXCTX  32
 
 int ogg_probe(blr_file * f, sz * head);
 
+/*  A section holds the logical streams of one codec, coded together; the
+    first is the archive's own kind, the others follow its streams.  */
+typedef struct {
+  int codec, cfg, first, n;
+  sz narc;
+  blr_file * view;
+} ogg_sec;
+
 typedef struct ogg_dxpage ogg_dxpage;
 typedef struct {
-  blr_file * raw, * view, * strip;
+  blr_file * raw, * strip;
   ogg_gaps gaps;
   ogg_dxpage * pg;
-  int npg, nkept, nstream, npatch, mux;
+  int npg, nkept, nstream, npatch, mux, active, codecs, nsec;
   int * order;
+  ogg_sec sec[OGG_NSEC];
 } ogg_demux;
 
-int ogg_demux_open(ogg_demux * d, blr_file * raw, int codec);
+int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead);
 int ogg_demux_ext(const ogg_demux * d);
 void ogg_demux_enc(const ogg_demux * d, blr_file * stream);
 void ogg_demux_close(ogg_demux * d);
-void ogg_demux_dec(blr_file * out, blr_file * f, sz off, sz len);
+
+/*  The extension on the decoding side: load it before the coders run, place
+    their output, then restore strips and page order.  */
+typedef struct ogg_strip ogg_strip;
+typedef struct {
+  rc_dec d;
+  u16 sp[OGG_DXCTX];
+  int flags, live, nsec;
+  ogg_sec sec[OGG_NSEC];
+  ogg_strip * pt;
+  u8 * pb;
+  sz npt, grow, ns, npg, active, size, * cnt;
+} ogg_ext;
+
+void ogg_ext_none(ogg_ext * x);
+void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size);
+void ogg_ext_place(ogg_ext * x, blr_file * out, sz size);
+void ogg_ext_finish(ogg_ext * x, blr_file * out);
+void ogg_ext_free(ogg_ext * x);
 
 typedef struct {
   model f[OGG_NFIELD];
