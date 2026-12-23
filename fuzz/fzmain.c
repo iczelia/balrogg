@@ -70,7 +70,7 @@ static void mutate(u8 * b, sz * n, sz cap) {
     break;
   case 6: {
     sz from = *n ? rnd((u32) *n) : 0;
-    len = 1 + rnd(1 + (u32) MIN(*n - from, (sz) 512));
+    len = 1 + rnd(1 + (u32) MIN(*n - from, (sz) 511));
     if (from + len <= *n && *n + len <= cap) {
       u8 t[512];
       memcpy(t, b + from, len);  memmove(b + at + len, b + at, *n - at);

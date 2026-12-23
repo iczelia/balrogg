@@ -49,7 +49,9 @@ build() {               # object, flags..., source
 rm -f "$OBJ/failed"
 for s in sys/common sys/map sys/file sys/cpu sys/crc coder/rc coder/model \
          coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg vorbis/pack \
-         vorbis/vb vorbis/acm vorbis/zc vorbis/dict mp3/mp3 mp3/tab mp3/z; do
+         vorbis/vb vorbis/acm vorbis/zc vorbis/dict mp3/mp3 mp3/tab mp3/z \
+         mod/mod mod/lay mod/code mod/patfast mod/patcm mod/smpfast mod/smpls \
+         mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz; do
   build "$OBJ/$(echo "$s" | tr / _).o" "$TOP/src/$s.c"
 done
 for s in "$TOP"/src/opus/opus.c "$TOP"/src/opus/acm.c "$TOP"/src/opus/parse/*.c; do
@@ -61,6 +63,9 @@ fi
 if grep -q '^#define HAVE_AVX2' "$BUILD/config.h"; then
   build "$OBJ/cmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/cmmix.c"
   build "$OBJ/acmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/acmmix.c"
+  for s in mod/smpfast mod/smpls it/s16; do
+    build "$OBJ/$(echo "$s" | tr / _)_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/$s.c"
+  done
 fi
 if grep -q '^#define HAVE_SSE42' "$BUILD/config.h"; then
   build "$OBJ/crcx86.o" -msse4.2 "$TOP/src/sys/crcx86.c"
