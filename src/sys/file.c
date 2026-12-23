@@ -54,6 +54,10 @@ void bf_doom(const char * path) {
   memset(&osum, 0, sizeof osum);
 }
 
+void bf_doom_made(void) {
+  if (doom[0].path) doom[0].made = 1;
+}
+
 void bf_doom_temp(const char * path, int on) {
   int i;
   for (i = 1; i < DOOM_N; i++)

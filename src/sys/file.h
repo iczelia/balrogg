@@ -64,6 +64,7 @@ void bf_doomed_remove(void);
 #ifndef BLR_WIN32
 void bf_doomed_unlink(void);
 #endif
+void bf_doom_made(void);
 void bf_doom_temp(const char * path, int on);
 FILE * bf_fopen(const char * path, const char * mode);
 int bf_fclose(FILE * f);

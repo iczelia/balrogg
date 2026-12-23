@@ -324,7 +324,6 @@ static void on_signal(int sig) {
 #endif
 
 static void tmp_hooks(void) {
-  atexit(tmp_drop);
 #if defined(BLR_WIN32)
   SetConsoleCtrlHandler(on_ctrl, TRUE);
 #else
@@ -335,11 +334,14 @@ static void tmp_hooks(void) {
 #endif
 }
 
-static unsigned long tmp_seed(void) {
-  unsigned long s = (unsigned long) time(NULL) * 2654435761UL;
-#if defined(BLR_WIN32)
+/*  Only a starting point: the temporary is created exclusively and the
+    name retried, so no clock is needed (none is in the Windows runtime).  */
+static unsigned long tmp_seed(const char * out) {
+  unsigned long s = (unsigned long) (size_t) &out * 2654435761UL;
+  while (*out) s = (s ^ (unsigned char) *out++) * 16777619UL;
+#if defined(BLR_WIN32) && !defined(BLR_WIN_LEGACY)
   s ^= (unsigned long) GetCurrentProcessId();
-#elif !defined(BLR_DOS)
+#elif !defined(BLR_WIN32) && !defined(BLR_DOS)
   s ^= (unsigned long) getpid() << 8;
 #endif
   return s;
@@ -367,7 +369,7 @@ static char * tmp_open(const char * out) {
   sz dn = (sz) (base - out);
   char * t = xmalloc(dn + strlen(base) + 24);
   int i, r;
-  if (!k) k = tmp_seed();
+  if (!k) k = tmp_seed(out);
   memcpy(t, out, dn);
   for (i = 0; i < 64; i++) {
     k = k * 1103515245UL + 12345;
@@ -434,10 +436,13 @@ static int tmp_commit(const char * t, const char * out) {
 #endif
 }
 
+/*  own: to is a temporary balrogg made, removed on any failure, also a
+    fatal one before the codec opens it.  */
 static int run_one(int enc, const char * in, const char * to,
-                   int level) {
+                   int level, int own) {
   int rc;
   bf_doom(to);
+  if (own) bf_doom_made();
   arc_sum_set(0);
   rc = code_one(enc, in, to, level);
   if (!rc && enc) rc = store_larger(in, to);
@@ -455,7 +460,7 @@ static int do_one(int enc, const char * in, const char * out,
     fprintf(stderr, "balrogg: %s is both input and output\n", in);
     return BLR_EXIT_IO;
   }
-  if (bf_special(out)) return run_one(enc, in, out, level);
+  if (bf_special(out)) return run_one(enc, in, out, level, 0);
   if (!blr_force && exists(out)) {
     fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
     return BLR_EXIT_IO;
@@ -466,7 +471,7 @@ static int do_one(int enc, const char * in, const char * out,
     return BLR_EXIT_IO;
   }
   live_tmp = t;
-  rc = run_one(enc, in, t, level);
+  rc = run_one(enc, in, t, level, 1);
   if (!rc) {
     int c = tmp_commit(t, out);
     if (c > 0)

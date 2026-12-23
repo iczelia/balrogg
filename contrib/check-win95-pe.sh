@@ -62,7 +62,7 @@ if grep -Eq 'GetFileInformationByHandleEx|GetFileSizeEx|'\
   exit 1
 fi
 
-#  Allowed runtime, mapping, batch, trial-thread and profiler imports.
+#  Allowed runtime, mapping, batch, trial-thread, output and profiler imports.
 allowed=' CloseHandle CreateDirectoryA CreateFileA CreateFileMappingA CreateProcessA DeleteFileA ExitProcess
 CreateThread InterlockedExchange Sleep
 FlushFileBuffers FlushViewOfFile MapViewOfFile UnmapViewOfFile
@@ -70,6 +70,7 @@ GetCommandLineA GetEnvironmentVariableA GetExitCodeProcess
 FlushConsoleInputBuffer GetConsoleMode GetConsoleScreenBufferInfo
 GetFileAttributesA GetFileInformationByHandle GetFileSize GetFileType GetLastError
 GetModuleFileNameA GetProcessHeap GetStdHandle GetSystemInfo
+MoveFileA SetConsoleCtrlHandler
 GlobalMemoryStatus HeapAlloc HeapFree HeapReAlloc ReadFile
 ReadConsoleInputA SetEndOfFile SetFilePointer SetLastError
 WaitForMultipleObjects WriteFile '
