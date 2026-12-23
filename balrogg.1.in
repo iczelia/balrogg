@@ -189,7 +189,8 @@ with bad checksums, and the pages of other logical streams, such as Theora,
 Skeleton, FLAC or Speex, are kept as bytes. The first page is looked for in
 the first 64 KiB of the file, or in the 64 KiB after an ID3v2 tag. A file cut
 off inside a page or a packet is accepted; a file cut inside its codec headers
-is refused.
+is refused. Decoding a file whose streams interleave needs disk room for about
+twice the output.
 .PP
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.

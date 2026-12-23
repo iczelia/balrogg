@@ -7,8 +7,11 @@ v1.8 (??-??-????)
 - Accept Ogg Vorbis and Opus files cut off inside a page or a packet, such as
   interrupted downloads.
 - Demultiplex Ogg: every Vorbis or Opus stream goes through the models, also
-  when streams interleave, and other streams (Theora, Skeleton, FLAC, Speex)
-  are kept as bytes.
+  when streams interleave or one file holds both codecs, and other streams
+  (Theora, Skeleton, FLAC, Speex) are kept as bytes.
+- Decoding a file whose streams interleave no longer holds it in memory; it
+  needs disk room for about twice the output while it runs. Archives of such
+  files from development builds before this change do not decode.
 - Store a file as it is when its archive would be larger.
 - Archives of ordinary files are unchanged; archives that use these features
   cannot be read by v1.7.
