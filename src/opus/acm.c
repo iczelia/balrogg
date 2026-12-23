@@ -70,6 +70,7 @@ struct opa {
   acm * q;
   fstate F[4];
   int fi, lastfs, tfcur, lastsite[128], sitehist[128];
+  int sklast[4][OREC_S_SILK_SIGN + 1], skhist[4][OREC_S_SILK_SIGN + 1];
   i32 prev[2], Eold[2][PB];
   int lastsg, lastsgd, hist[8];
   u32 * U;
@@ -497,6 +498,29 @@ static void cx_generic(opa * m, acm_dec * d, int site, int b, int c) {
   d->apm[1] = PH3(site, b, pv);
 }
 
+/* SILK symbols: the parser's context, the history of the site on the same
+   channel and frame kind, the position in the frame and the stream layout.
+   CELT's frame state does not apply to them. */
+static void cx_silk(opa * m, acm_dec * d, int site, acm_h tab) {
+  int fr = orec_sfr & 3, sc = orec_sctx, pos = orec_spos & 31;
+  int last = m->sklast[fr][site], h2 = m->skhist[fr][site] & 0xFF;
+  int lay = orec_sinfo & 0x1FFF;
+  acm_h st = PH2(site, tab);
+  d->ncx = 0;
+  CX(PH2(st, 1));
+  CX(PH3(st, sc, 2));
+  CX(PH4(st, last, fr, 3));
+  CX(PH3(st, h2, 4));
+  CX(PH5(st, sc, last, fr, 5));
+  CX(PH5(st, pos, last, fr, 6));
+  CX(PH4(st, lay, fr, 7));
+  CX(PH4(st, sc, pos, 8));
+  CX(PH5(st, sc, lay, fr, 9));
+  sel_set(d, PH2(st, 1), PH2(st, sc), PH3(st, last, fr), PH2(st, h2 & 0xF),
+          PH2(st, lay));
+  d->apm[1] = PH3(st, sc, last);
+}
+
 #define LPW 40
 static void lap_pmf(unsigned fs0, int decay, uint64_t * pm) {
   unsigned fs;
@@ -880,6 +904,12 @@ static void code_pvq(opa * m, oprec * op, int b, int dec) {
 }
 
 static void site_note(opa * m, int site, int v) {
+  if (site <= OREC_S_SILK_SIGN) {
+    int fr = orec_sfr & 3;
+    m->sklast[fr][site] = v;
+    m->skhist[fr][site] = (int) ((unsigned) m->skhist[fr][site] << 4 |
+                                 (unsigned) (v & 15));
+  }
   m->lastsite[site & 127] = v;
   m->sitehist[site & 127] = (int) ((unsigned) m->sitehist[site & 127] << 4 |
                                    (unsigned) (v & 15));
@@ -887,6 +917,7 @@ static void site_note(opa * m, int site, int v) {
 
 void opa_op(opa * m, oprec * op, int dec, const opa_pri * ap) {
   acm_dec * d = acm_d(m->q);
+  acm_h tab = 0;
   int b = CLAMP(orec_band, 0, PB - 1);
   int c = orec_ch & 1, v = 0;
   fstate * f;
@@ -928,7 +959,13 @@ void opa_op(opa * m, oprec * op, int dec, const opa_pri * ap) {
     return;
   default:
     d->ty = D_GEN;
-    cx_generic(m, d, op->site, b, c);
+    if (op->site <= OREC_S_SILK_SIGN && op->kind == OP_ICDF) {
+      const u8 * t = op->pdf;
+      int k = 0;
+      tab = 1;
+      do tab = PH2(tab, t[k]); while (t[k++] && k < 64);
+      cx_silk(m, d, op->site, tab);
+    } else cx_generic(m, d, op->site, b, c);
     if (op->kind == OP_LOGP) {
       v = xbit(m, dec ? 0 : op->v, op->ftb < 16 ? 65536u >> op->ftb : 1,
                PH2(0x10, op->site), apbit(m));
@@ -943,7 +980,8 @@ void opa_op(opa * m, oprec * op, int dec, const opa_pri * ap) {
         if (!cur || n >= 64) break;
       }
       v = (int) xqtree(m, dec ? 0 : (u32) op->v, pmf, (u32) n,
-                       PH3(0x20, op->site, n), 5, 0, apcum(m, (u32) n));
+                       tab ? PH4(0x20, op->site, n, tab) : PH3(0x20, op->site, n),
+                       5, 0, apcum(m, (u32) n));
     } else if (op->kind == OP_UINT) {
       v = (int) xutree(m, dec ? 0 : (u32) op->v, op->nsym,
                        PH3(0x30, op->site, op->nsym), apcum(m, op->nsym));
