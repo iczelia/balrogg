@@ -47,7 +47,7 @@ int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     fz_put_ogg(data + 2, size - 2, data[1] & 2);
     rename(FZ_IN, FZ_ORIG);
     fz_put_ogg(data + 2, size - 2, data[1] & 2);
-    if (!run("batch encode", 0, FZ_INB, "-b", "e", FZ_IN) &&
+    if (!run("batch encode", 0, FZ_INB, "-b", "e", FZ_IN) && !remove(FZ_IN) &&
         !run("batch decode", 1, FZ_IN, "-b", "d", FZ_INB))
       fz_same(FZ_ORIG, FZ_IN);
     remove(FZ_INB);  remove(FZ_ORIG);

@@ -331,7 +331,7 @@ static int split_args(char * s, char ** argv, int cap) {
   return n;
 }
 
-int xt_run(const char * args, const char * out) {
+static int run_args(const char * args, const char * out) {
   char buf[16384], * argv[256];
   int fd, save_out, save_err, rc = -1;
   if (!xt_binary) return -1;
@@ -353,7 +353,7 @@ int xt_run(const char * args, const char * out) {
 }
 #else
 
-int xt_run(const char * args, const char * out) {
+static int run_args(const char * args, const char * out) {
   char cmd[16384];
   int st, n;
   if (!xt_binary) return -1;
@@ -380,6 +380,19 @@ int xt_run(const char * args, const char * out) {
 }
 
 #endif
+
+/*  The suite reuses its scratch names, so its runs replace outputs as
+    with -f; xt_run_safe leaves -f out to test that outputs are kept.  */
+int xt_run_safe(const char * args, const char * out) {
+  return run_args(args, out);
+}
+
+int xt_run(const char * args, const char * out) {
+  char buf[16384];
+  if (strlen(args) + 4 > sizeof buf) return -1;
+  sprintf(buf, "-f %s", args);
+  return run_args(buf, out);
+}
 
 int xt_file_contains(const char * path, const char * needle) {
   sz n, m = strlen(needle), i;

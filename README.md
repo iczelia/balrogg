@@ -29,6 +29,15 @@ remaining path is processed using the available cores and memory. Encoding
 appends `.blr`; decoding removes it. Larger inputs run first. Each archive
 stores the length and CRC-32C of its original file, and decoding checks both.
 
+An existing output is kept unless `-f` (`--force`) is given. Output goes to a
+temporary file beside it, which is synced and renamed into place only when it
+is complete and checked, so a failure or a crash never leaves a partial file
+under the output's name; on a failure or Ctrl-C the temporary is removed too.
+Devices and pipes such as `/dev/null` are written directly. balrogg
+refuses to write over its own input under any name or link, and a batch in
+which two files would write one output, or one file's output would replace
+another's input, writes nothing.
+
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines labeled with
 the input filename.
@@ -67,8 +76,8 @@ The flags `-1` through `-20` select effort.  The default effort level `-8`.
 | --- | --- |
 | 0 | Success |
 | 1 | Malformed, unsupported, or unrecognized input |
-| 2 | Usage error |
-| 3 | File access error |
+| 2 | Usage error, or batch outputs that clash |
+| 3 | File access error, an existing output without `-f`, or an output that is the input |
 | 4 | Internal error |
 
 Batch mode returns the highest nonzero status reported by any file.

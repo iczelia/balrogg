@@ -58,6 +58,7 @@ int xt_same_file(const char * a, const char * b);
 long xt_file_size(const char * path);
 
 int xt_run(const char * args, const char * out);
+int xt_run_safe(const char * args, const char * out);
 
 sz xt_ogg_emit(const ogg_page * p, u8 * out, const u8 * body);
 int xt_file_contains(const char * path, const char * needle);

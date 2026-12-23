@@ -25,8 +25,13 @@
 #elif !defined(BLR_DOS)
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <signal.h>
+#include <time.h>
+#include <sys/wait.h>
 #define xt_mkdir(p) mkdir(p, 0700)
 #define xt_rmdir(p) rmdir(p)
+#define XT_POSIX 1
 #endif
 
 static const struct regression {
@@ -258,6 +263,110 @@ static void t_batch(void) {
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_before(log, large, small), "batch starts larger files first");
   xt_unlink(small);  xt_unlink(large);  xt_unlink(log);
+}
+
+#ifdef XT_POSIX
+static int temporaries(void) {
+  DIR * d = opendir(".");
+  struct dirent * e;
+  int n = 0;
+  if (!d) return -1;
+  while ((e = readdir(d))) if (strstr(e->d_name, ".blr-tmp.")) n++;
+  closedir(d);
+  return n;
+}
+
+/*  Interrupt an encode while its temporary exists: the signal must
+    still kill it, and neither the temporary nor the output may stay.  */
+static void t_interrupt(const char * fx, const char * arc) {
+  struct timespec ms = { 0, 1000000L };
+  int st, i, seen = 0;
+  pid_t c;
+  xt_unlink(arc);
+  fflush(stdout);  fflush(stderr);
+  if ((c = fork()) < 0) { CHECK(0, "fork for the interrupt check");  return; }
+  if (!c) {
+    execl(xt_binary, xt_binary, "-20", "e", fx, arc, (char *) NULL);
+    _exit(127);
+  }
+  for (i = 0; i < 20000 && !seen; i++) {
+    if (waitpid(c, &st, WNOHANG) == c) break;
+    seen = temporaries() > 0;
+    if (!seen) nanosleep(&ms, NULL);
+  }
+  if (seen) {
+    kill(c, SIGINT);
+    while (waitpid(c, &st, 0) < 0) {}
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGINT,
+          "SIGINT still ends an encode");
+    CHECK(temporaries() == 0 && xt_file_size(arc) < 0,
+          "SIGINT leaves no temporary and no output");
+  } else
+    CHECK(temporaries() == 0 && xt_file_size(arc) > 0,
+          "an encode too quick to interrupt leaves no temporary");
+  xt_unlink(arc);
+}
+#endif
+
+static void t_safe_output(void) {
+  char args[8192];
+  const char * fx = xt_fixture(xt_data, "tiny.ogg");
+  const char * log = xt_tmp("cli.log"), * arc = xt_tmp("cli.blr");
+  const char * arc2 = xt_tmp("cli2.blr"), * out = xt_tmp("cli.out");
+  xt_section_begin("cli safe output");
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
+  sprintf(args, "-3 e \"%s\" \"%s\"", fx, arc);
+  CHECK(xt_run_safe(args, log) == 0 && xt_file_size(arc) > 0,
+        "a new output needs no -f");
+  spew(arc2, (const u8 *) "keep me", 7);
+  sprintf(args, "-3 e \"%s\" \"%s\"", fx, arc2);
+  CHECK(xt_run_safe(args, log) == BLR_EXIT_IO &&
+        xt_file_contains(log, "use -f") && xt_file_size(arc2) == 7 &&
+        xt_file_contains(arc2, "keep me"),
+        "an existing output is kept without -f");
+  sprintf(args, "-f -3 e \"%s\" \"%s\"", fx, arc2);
+  CHECK(xt_run_safe(args, log) == 0 && xt_same_file(arc, arc2),
+        "-f replaces an existing output");
+  sprintf(args, "--no-mmap -f -3 e \"%s\" \"%s\"", fx, arc2);
+  CHECK(xt_run_safe(args, log) == 0 && xt_same_file(arc, arc2),
+        "--no-mmap -f replaces an existing output");
+  spew(out, (const u8 *) "keep me", 7);
+  sprintf(args, "-f e \"%s\" \"%s\"", out, out);
+  CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(out) == 7,
+        "-f never writes over the input");
+  sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run_safe(args, log) == 0 && xt_same_file(fx, out),
+        "-f d replaces an existing output");
+  { sz n;
+    u8 * b = slurp(arc, &n);
+    spew(arc2, b, n / 2);  xfree(b); }
+  spew(out, (const u8 *) "keep me", 7);
+  sprintf(args, "-f d \"%s\" \"%s\"", arc2, out);
+  CHECK(xt_run_safe(args, log) != 0 && xt_file_size(out) == 7 &&
+        xt_file_contains(out, "keep me"),
+        "a failed decode leaves the old output whole");
+  { const char * a = xt_tmp("safe1.ogg"), * b = xt_tmp("safe2.ogg");
+    char ab[4096], bb[4096];
+    sz n;
+    u8 * d = slurp(fx, &n);
+    spew(a, d, n);  spew(b, d, n);  xfree(d);
+    strcpy(ab, xt_batch_name(1, a));  strcpy(bb, xt_batch_name(1, b));
+    xt_unlink(bb);
+    spew(ab, (const u8 *) "keep me", 7);
+    sprintf(args, "-3 -b e %s %s", a, b);
+    CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(ab) == 7 &&
+          xt_file_size(bb) > 0, "batch keeps an existing output, does the rest");
+    sprintf(args, "-f -3 -b e %s %s", a, b);
+    CHECK(xt_run_safe(args, log) == 0 && xt_same_file(ab, bb),
+          "batch -f replaces it");
+    xt_unlink(a);  xt_unlink(b);  xt_unlink(ab);  xt_unlink(bb); }
+#ifdef XT_POSIX
+  CHECK(temporaries() == 0, "no temporary is left after success or failure");
+  sprintf(args, "d \"%s\" /dev/null", arc);
+  CHECK(xt_run_safe(args, log) == 0, "/dev/null needs no -f");
+  t_interrupt(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
+#endif
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }
 
 static void t_packet_edges(void) {
@@ -659,13 +768,15 @@ static void t_checksum(void) {
 }
 
 #ifndef BLR_DOS
+/*  The trials are named after the temporary written beside arc,
+    .ARC.blr-tmp.XXXXXX, with the random part replaced.  */
 static int mp3_block(const char * arc, int c, int make) {
   char p[4096];
   int k, bad = 0;
   for (k = -1; k < 10; k++) {
-    strcpy(p, arc);
-    if (k < 0) sprintf(strrchr(p, '.'), ".b%c", c);
-    else sprintf(strrchr(p, '.'), ".b%c%d", c, k);
+    sprintf(p, ".%s.blr-tmp", arc);
+    if (k < 0) sprintf(p + strlen(p), ".b%c", c);
+    else sprintf(p + strlen(p), ".b%c%d", c, k);
     if (make) bad |= xt_mkdir(p) != 0;
     else xt_rmdir(p);
   }
@@ -1213,6 +1324,7 @@ void xt_run_cli(void) {
   t_options();
   t_verbs();
   t_batch();
+  t_safe_output();
   t_damaged();
   t_mp3_damaged();
   t_checksum();

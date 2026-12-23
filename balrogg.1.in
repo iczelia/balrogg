@@ -18,17 +18,20 @@ balrogg \- lossless Ogg Vorbis and Ogg Opus recompressor
 .B balrogg
 .RB [ \-1 .. \-20 ]
 .RB [ \-p ]
+.RB [ \-f ]
 .B e
 .I input output
 .br
 .B balrogg
 .RB [ \-p ]
+.RB [ \-f ]
 .B d
 .I input output
 .br
 .B balrogg
 .RB [ \-1 .. \-20 ]
 .RB [ \-p ]
+.RB [ \-f ]
 .RB [ \-j
 .IR N ]
 .B \-b
@@ -60,6 +63,16 @@ to
 .IR output .
 The archive stores the length and CRC-32C of the original file; a decoded file
 that does not match them is refused and removed.
+.PP
+A regular
+.I output
+is written to a temporary file beside it, which takes the real name only
+once it is complete and checked, so a failure or a crash never leaves a
+partial file under that name, and an output that existed before is kept
+whole until then.  A failure or an interrupt removes the temporary.  Devices, pipes and other special files, such as
+.IR /dev/null ,
+are written directly.  The output can never be the input, under any name
+or link.
 .SH OPTIONS
 .TP
 .BR \-1 " .. " \-20
@@ -78,6 +91,10 @@ Write progress checkpoints as separate lines, suitable for log files.
 Use heap memory for model arenas and buffered file I/O instead of memory
 mappings.
 .TP
+.BR \-f ", " \-\-force
+Replace an output that exists.  Without it such a file is kept and
+reported with exit status 3; in batch mode the other files go on.
+.TP
 .BR \-b ", " \-\-batch
 Every remaining argument is an input. Encoding writes
 .IR file .blr
@@ -85,6 +102,8 @@ beside each input and decoding strips the suffix, or appends
 .B .out
 when there is none. Files run in separate processes within CPU and memory
 limits. Larger inputs start first. Remaining files continue after a refusal.
+Nothing is written when two files would write one output, or when one
+file's output would replace another's input.
 .TP
 .BR \-j ", " \-\-jobs = \fIN\fR
 Run
@@ -107,10 +126,12 @@ its checksum. In batch mode, at least one
 file was refused and no higher status occurred.
 .TP
 .B 2
-Usage error.
+Usage error, including a batch whose outputs clash.
 .TP
 .B 3
-A file could not be opened, read or written.
+A file could not be opened, read or written, the output exists and
+.B \-f
+was not given, or the output is the input.
 .TP
 .B 4
 Internal error.
