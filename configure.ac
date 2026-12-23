@@ -325,6 +325,43 @@ if test -z "$BLR_TIMEOUT_PROG"; then
 fi
 AC_SUBST([BLR_TIMEOUT_PROG])
 
+dnl  The 7-Zip codec and the shared library: position-independent objects
+dnl  with the normal C runtime and threads, linked as shared objects by
+dnl  ordinary automake rules.  `make plugin` and `make shared` build them
+dnl  on demand; the options add them to `make`.
+AC_ARG_ENABLE([plugin],
+  [AS_HELP_STRING([--enable-plugin],
+    [build the 7-Zip codec (balrogg.so or balrogg.dll) with make])],
+  [blr_plugin=$enableval], [blr_plugin=no])
+AC_ARG_ENABLE([shared-lib],
+  [AS_HELP_STRING([--enable-shared-lib],
+    [build the shared library (libbalrogg.so or libbalrogg.dll) with make])],
+  [blr_shared_lib=$enableval], [blr_shared_lib=no])
+AM_CONDITIONAL([BLR_PLUGIN], [test "x$blr_plugin" = "xyes"])
+AM_CONDITIONAL([BLR_SHARED_LIB], [test "x$blr_shared_lib" = "xyes"])
+BLR_PIC_CPPFLAGS="-DBLR_THREADS -DBLR_PLUGIN"
+BLR_PIC_CFLAGS=""
+if test "x$blr_is_windows" = "xyes"; then
+  BLR_PIC_CPPFLAGS="$BLR_PIC_CPPFLAGS -D_WIN32_WINNT=0x0600 -DWINVER=0x0600 -D__USE_MINGW_ANSI_STDIO=1"
+  BLR_PIC_LDFLAGS="-shared -static-libgcc -Wl,--kill-at"
+  BLR_PIC_LIBS="-loleaut32"
+  BLR_PLUGIN_FILE=balrogg.dll
+  BLR_SHARED_FILE=libbalrogg.dll
+else
+  BLR_PIC_CFLAGS="-fPIC -fvisibility=hidden"
+  BLR_PIC_LDFLAGS="-shared"
+  AX_APPEND_LINK_FLAGS([-Wl,--no-undefined -Wl,-z,defs], [BLR_PIC_LDFLAGS])
+  BLR_PIC_LIBS="-lpthread -lm"
+  BLR_PLUGIN_FILE=balrogg.so
+  BLR_SHARED_FILE=libbalrogg.so
+fi
+AC_SUBST([BLR_PIC_CPPFLAGS])
+AC_SUBST([BLR_PIC_CFLAGS])
+AC_SUBST([BLR_PIC_LDFLAGS])
+AC_SUBST([BLR_PIC_LIBS])
+AC_SUBST([BLR_PLUGIN_FILE])
+AC_SUBST([BLR_SHARED_FILE])
+
 dnl  The date of the source, for the manual page.
 AC_SUBST([BLR_DATE], [m4_esyscmd_s([build-aux/version.sh --date])])
 

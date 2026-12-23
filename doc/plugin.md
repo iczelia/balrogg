@@ -23,8 +23,13 @@ process: out of memory and damaged data come back to 7-Zip as errors
 
 ## Building
 
-`make plugin` (GNU make) compiles the library again as position-independent
-code with the normal C runtime, plus `plugin/frame.c` and `plugin/7zip.c`.
+`make plugin` compiles the library again as position-independent code with
+the normal C runtime, plus `plugin/frame.c` and `plugin/7zip.c`, and links it
+with `-shared`; `make shared` does the same for `libbalrogg.so`.  Configure
+with `--enable-plugin` or `--enable-shared-lib` to have `make` build them.
+The rules are automake's own (each shared object is linked as a program and
+copied to its name), so any POSIX make will do; BSD make builds them as
+GNU make does.
 On Windows, configure with MinGW as for the program; the codec is built with
 `-D_WIN32_WINNT=0x0600` and links `oleaut32` for `SysAllocStringByteLen`.
 `make check-plugin SEVENZIP=/path/to/7z` copies 7-Zip and the codec into a

@@ -21,6 +21,7 @@ AM_CPPFLAGS = $(BLR_WIN_CPPFLAGS) $(BLR_DOS_CPPFLAGS) -I$(top_builddir) \
               -I$(top_srcdir)/src
 
 bin_PROGRAMS = balrogg
+CLEANFILES =
 man1_MANS = balrogg.1
 
 ##  Sources by directory; the parts are included by the file before them.
@@ -134,7 +135,7 @@ balrogg_prof-res.$(OBJEXT): $(top_srcdir)/src/balrogg.rc $(top_srcdir)/src/balro
 	$(AM_V_GEN)$(WINDRES) -I$(top_builddir) -I$(top_srcdir)/src -DBLR_PROFILE \
 	  -i $(top_srcdir)/src/balrogg.rc -O coff -o $@
 
-CLEANFILES = balrogg-res.$(OBJEXT) balrogg_prof-res.$(OBJEXT)
+CLEANFILES += balrogg-res.$(OBJEXT) balrogg_prof-res.$(OBJEXT)
 endif
 
 ##  Optional profiling build with per-component bit accounting and dumps.
@@ -237,7 +238,7 @@ EXTRA_DIST = \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
   contrib/dos/run-suite.sh \
-  plugin/plugin.mk plugin/check-7z.sh plugin/frame.h plugin/thr.h plugin/7zip.c \
+  plugin/check-7z.sh plugin/frame.h plugin/thr.h plugin/7zip.c \
   doc/plugin.md
 
 
@@ -245,47 +246,94 @@ EXTRA_DIST = \
         print-distfiles test-programs plugin shared check-plugin
 
 ##  The 7-Zip codec and the shared library, from position-independent objects
-##  built with the normal C runtime (plugin/plugin.mk).
-BLR_PIC_SRC = $(BLR_SOURCES)
+##  built with the normal C runtime and threads.  Each is linked as a program
+##  with -shared and copied to its real name, so the rules are automake's own
+##  and need no particular make.
+BLR_PIC_CPPFLAGS_ALL = -I$(top_builddir) -I$(top_srcdir)/src \
+                       -I$(top_srcdir)/plugin $(BLR_PIC_CPPFLAGS)
+BLR_PIC_CFLAGS_ALL = -std=c99 $(BLR_WARN_CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_PIC_CFLAGS)
+EXTRA_LIBRARIES = libbalrogg_pic.a
+libbalrogg_pic_a_SOURCES = $(BLR_SOURCES)
+libbalrogg_pic_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libbalrogg_pic_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
+BLR_PIC_LIBA = libbalrogg_pic.a
 if BLR_SSE2
-BLR_PIC_SSE2 = src/coder/cmmix.c
+EXTRA_LIBRARIES += libbalrogg_pic_sse2.a
+libbalrogg_pic_sse2_a_SOURCES = src/coder/cmmix.c
+libbalrogg_pic_sse2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_SSE2
+libbalrogg_pic_sse2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE2_CFLAGS)
+BLR_PIC_LIBA += libbalrogg_pic_sse2.a
 endif
 if BLR_AVX2
-BLR_PIC_AVX2 = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c src/it/s16.c
+EXTRA_LIBRARIES += libbalrogg_pic_avx2.a
+libbalrogg_pic_avx2_a_SOURCES = src/coder/cmmix.c src/coder/acmmix.c \
+                                src/mod/smpfast.c src/mod/smpls.c src/it/s16.c
+libbalrogg_pic_avx2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_AVX2
+libbalrogg_pic_avx2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_AVX2_CFLAGS)
+BLR_PIC_LIBA += libbalrogg_pic_avx2.a
 endif
 if BLR_SSE42
-BLR_PIC_SSE42 = src/sys/crcx86.c
+EXTRA_LIBRARIES += libbalrogg_pic_sse42.a
+libbalrogg_pic_sse42_a_SOURCES = src/sys/crcx86.c
+libbalrogg_pic_sse42_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libbalrogg_pic_sse42_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE42_CFLAGS)
+BLR_PIC_LIBA += libbalrogg_pic_sse42.a
 endif
 if BLR_CLMUL
-BLR_PIC_CLMUL = src/fmt/oggclmul.c
+EXTRA_LIBRARIES += libbalrogg_pic_clmul.a
+libbalrogg_pic_clmul_a_SOURCES = src/fmt/oggclmul.c
+libbalrogg_pic_clmul_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libbalrogg_pic_clmul_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_CLMUL_CFLAGS)
+BLR_PIC_LIBA += libbalrogg_pic_clmul.a
 endif
 if BLR_ARMCRC
-BLR_PIC_ARMCRC = src/sys/crcarm.c
+EXTRA_LIBRARIES += libbalrogg_pic_armcrc.a
+libbalrogg_pic_armcrc_a_SOURCES = src/sys/crcarm.c
+libbalrogg_pic_armcrc_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libbalrogg_pic_armcrc_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_ARMCRC_CFLAGS)
+BLR_PIC_LIBA += libbalrogg_pic_armcrc.a
 endif
-BLR_PIC_MAKE = $(MAKE) -f $(top_srcdir)/plugin/plugin.mk \
-  top_srcdir='$(top_srcdir)' top_builddir='$(top_builddir)' \
-  CC='$(CC)' CFLAGS='$(CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_SAN_CFLAGS)' \
-  LDFLAGS='$(LDFLAGS) $(BLR_SAN_LDFLAGS)' WARN_CFLAGS='$(BLR_WARN_CFLAGS)' \
-  WINDOWS='$(BLR_IS_WINDOWS_YN)' SOURCES='$(BLR_PIC_SRC)' \
-  SSE2_SOURCES='$(BLR_PIC_SSE2)' SSE2_CFLAGS='$(BLR_SSE2_CFLAGS)' \
-  AVX2_SOURCES='$(BLR_PIC_AVX2)' AVX2_CFLAGS='$(BLR_AVX2_CFLAGS)' \
-  SSE42_SOURCES='$(BLR_PIC_SSE42)' SSE42_CFLAGS='$(BLR_SSE42_CFLAGS)' \
-  CLMUL_SOURCES='$(BLR_PIC_CLMUL)' CLMUL_CFLAGS='$(BLR_CLMUL_CFLAGS)' \
-  ARMCRC_SOURCES='$(BLR_PIC_ARMCRC)' ARMCRC_CFLAGS='$(BLR_ARMCRC_CFLAGS)'
 
-plugin:
-	+$(BLR_PIC_MAKE) plugin
+EXTRA_PROGRAMS += blr7z blrlib
+blr7z_SOURCES = plugin/7zip.c plugin/frame.c
+blr7z_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+blr7z_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
+blr7z_LDFLAGS = $(BLR_PIC_LDFLAGS)
+blr7z_LDADD = $(BLR_PIC_LIBA) $(BLR_PIC_LIBS)
+blr7z_DEPENDENCIES = $(BLR_PIC_LIBA)
+##  The library's entry points, exported; the archive's own copy of api.c
+##  is never pulled in, as these define every symbol it would.
+blrlib_SOURCES = src/api.c
+blrlib_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_SHARED
+blrlib_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
+blrlib_LDFLAGS = $(BLR_PIC_LDFLAGS)
+blrlib_LDADD = $(BLR_PIC_LIBA) $(BLR_PIC_LIBS)
+blrlib_DEPENDENCIES = $(BLR_PIC_LIBA)
 
-shared:
-	+$(BLR_PIC_MAKE) shared
+$(BLR_PLUGIN_FILE): blr7z$(EXEEXT)
+	cp blr7z$(EXEEXT) $@
+$(BLR_SHARED_FILE): blrlib$(EXEEXT)
+	cp blrlib$(EXEEXT) $@
+
+plugin: $(BLR_PLUGIN_FILE)
+shared: $(BLR_SHARED_FILE)
+
+BLR_ALL_LOCAL =
+if BLR_PLUGIN
+BLR_ALL_LOCAL += $(BLR_PLUGIN_FILE)
+endif
+if BLR_SHARED_LIB
+BLR_ALL_LOCAL += $(BLR_SHARED_FILE)
+endif
+all-local: $(BLR_ALL_LOCAL)
+
+CLEANFILES += $(EXTRA_LIBRARIES) blr7z$(EXEEXT) blrlib$(EXEEXT) \
+              $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE)
 
 ##  Round trips through 7-Zip with the codec; skipped without 7z.
 check-plugin: plugin balrogg$(EXEEXT)
 	SEVENZIP='$(SEVENZIP)' BLR_TEST_DATA='$(abs_top_srcdir)/tests/data' \
 	  $(SHELL) $(top_srcdir)/plugin/check-7z.sh '$(abs_top_builddir)'
-
-clean-local:
-	-$(BLR_PIC_MAKE) clean >/dev/null 2>&1
 
 ##  Full tests also scan BLR_TEST_CORPUS.
 check-full:

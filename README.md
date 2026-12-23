@@ -65,7 +65,8 @@ refused, as is a file whose track is damaged.
 ## Library
 
 `make` also builds `libbalrogg.a`, and `make shared` builds `libbalrogg.so`
-(GNU make). Both have the API in `src/balrogg.h`, which works on memory or
+(`libbalrogg.dll` on Windows; `./configure --enable-shared-lib` makes `make`
+build it too). Both have the API in `src/balrogg.h`, which works on memory or
 callbacks, is thread-safe with one handle for each thread, has a memory cap
 for each call, and returns error codes instead of exiting:
 
@@ -83,7 +84,8 @@ blr_release(arc);  blr_free(h);
 
 ## 7-Zip codec
 
-`make plugin` builds `balrogg.so` (`balrogg.dll` on Windows), a codec for
+`make plugin` builds `balrogg.so` (`balrogg.dll` on Windows;
+`./configure --enable-plugin` makes `make` build it too), a codec for
 7-Zip 23 or later and 7-Zip-zstd. Put it in a `Codecs` folder next to 7-Zip
 (`7z.so`/`7z.dll`), and put BLR first in the chain:
 
