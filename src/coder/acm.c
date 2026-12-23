@@ -92,9 +92,11 @@ static u16 SQ[4095];
 static u32 REC[1025];
 static int LR[4096];
 
+static int acm_done;
+
 void acm_prepare(void) {
   int x, pi = 0, i;
-  if (REC[0]) return;
+  if (acm_done) return;
   cm_prepare();
 #if defined(HAVE_AVX2)
   if (blr_cpu_avx2()) {
@@ -111,6 +113,7 @@ void acm_prepare(void) {
   Fi(4095, SQ[i] = (u16) acm_squash(i - 2047));
   for (i = 0; i <= 1024; i++) REC[i] = 131072u / (u32) (2 * i + 3);
   Fi(4096, LR[i] = 983 * 200 / (200 + 16 * i));
+  acm_done = 1;
 }
 
 static sz tbytes(void) { return ((sz) 1 << TBITS) * sizeof (slot); }

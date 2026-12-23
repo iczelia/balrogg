@@ -57,6 +57,7 @@ void xt_init(void) {
   xt_regress = env("BLR_TEST_REGRESS");
   xt_corpus = env("BLR_TEST_CORPUS");
   xt_binary = env("BLR");
+  blr_init();
   rc_adapt_init();
 }
 

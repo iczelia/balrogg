@@ -34,6 +34,7 @@ void rg_give(void * p);
 int rg_grow(void * p, sz n);
 const char * rg_walk(void);
 sz rg_inuse(void);
+void rg_setup(void);
 extern void (*rg_watch)(sz live);
 
 #endif

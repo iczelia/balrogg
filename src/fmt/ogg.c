@@ -18,7 +18,7 @@
 static u32 CRC[8][256];
 static int crc_ready;
 
-static void crcinit(void) {
+void ogg_crc_init(void) {
   u32 i, j, c;
   if (crc_ready) return;
   Fi(256,
@@ -52,7 +52,7 @@ static u32 crcbig(u32 c, const u8 * d, sz n) {
 }
 
 u32 ogg_crc(const u8 * d, sz n) {
-  crcinit();
+  ogg_crc_init();
   return crcbig(0, d, n);
 }
 
@@ -60,7 +60,7 @@ u32 ogg_crc_page(const u8 * p, sz n) {
   static const u8 z4[4] = { 0, 0, 0, 0 };
   u32 c;
   if (n < 26) return 0;
-  crcinit();
+  ogg_crc_init();
   c = crcrun(0, p, 22);
   c = crcrun(c, z4, 4);
   return crcbig(c, p + 26, n - 26);

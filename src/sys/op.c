@@ -16,6 +16,17 @@
 #include "sys/op.h"
 #include "sys/map.h"
 #include "sys/file.h"
+#include "sys/cpu.h"
+#include "sys/crc.h"
+#include "fmt/ogg.h"
+#include "coder/rc.h"
+#include "coder/cm.h"
+#include "coder/acm.h"
+#include "vorbis/vb.h"
+#include "vorbis/zc.h"
+#include "mod/lstm.h"
+#include "mp3/mp3.h"
+#include "opus/opus.h"
 
 #include <stdarg.h>
 #ifdef BLR_WIN32
@@ -152,9 +163,55 @@ static void release(blr_op * o, int failed) {
   o->used = 0;
 }
 
+/*  Every table the codecs share is built here, once, before any operation
+    runs; nothing in it may raise an error, so a problem is kept for the
+    caller instead.  */
+static const char * init_error;
+
+static void init_all(void) {
+  const char * e = blr_cpu_error();
+  crc32c_ready();  (void) crc32c_dispatched();
+  ogg_crc_init();  rg_setup();
+  rc_adapt_init();  cm_prepare();  acm_prepare();
+  vbz_prepare();  vb_gate_init();
+  if (!vd_prepare()) init_error = "out of memory for the setup dictionary";
+  ml_init();  mp3_tables_init();  opus_tables_init();
+  if (e) init_error = e;
+}
+
+#if defined(__GNUC__)
+static int init_state;
+
+void blr_init(void) {
+  int z = 0;
+  if (LIKELY(__atomic_load_n(&init_state, __ATOMIC_ACQUIRE) == 2)) return;
+  if (__atomic_compare_exchange_n(&init_state, &z, 1, 0, __ATOMIC_ACQ_REL,
+                                  __ATOMIC_ACQUIRE)) {
+    init_all();
+    __atomic_store_n(&init_state, 2, __ATOMIC_RELEASE);
+  } else
+    while (__atomic_load_n(&init_state, __ATOMIC_ACQUIRE) != 2) { }
+}
+#else
+static int init_state;
+
+void blr_init(void) {
+  if (init_state) return;
+  init_all();  init_state = 1;
+}
+#endif
+
+const char * blr_init_error(void) { blr_init();  return init_error; }
+
 int blr_op_run(blr_op * o, int (* fn)(void *), void * arg) {
   blr_jmp jb;
   int rc;
+  const char * e = blr_init_error();
+  if (e) {
+    o->code = BLR_EXIT_USAGE;  strcpy(o->msg, e);
+    if (o->say) o->say(o->sayc, e);
+    return BLR_EXIT_USAGE;
+  }
   o->code = 0;  o->msg[0] = 0;
   o->up = blr_cur_op;  o->jb = &jb;  blr_cur_op = o;
   if (!BLR_SETJMP(jb)) rc = fn(arg);

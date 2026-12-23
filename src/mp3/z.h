@@ -5,6 +5,9 @@
 
 int mp3z_pack_stream(FILE * in, FILE * out, unsigned opt, long * junk);
 int mp3z_unpack_stream(FILE * in, FILE * out, unsigned opt);
+#ifndef tables_init
+void mp3z_tables_init(void);
+#endif
 #define MP3Z_SCF  0x8u
 #define MP3Z_EXT  0x10u
 #define MP3Z_MIX  0x20u

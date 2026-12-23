@@ -13,6 +13,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
 #include "it/it.h"
+#include "sys/op.h"
 
 sz it_tab(const u8 * h) {
   return IT_HDR + rd16le(h + 0x20) +
@@ -126,7 +127,7 @@ uint64_t it_smp_comp(const u8 * b, sz n, sz at, const u8 * s) {
   return q;
 }
 
-static const it_ent * SE;
+static BLR_TLS const it_ent * SE;
 
 static int byat(const void * x, const void * y) {
   const it_ent * a = SE + *(const u32 *) x, * b = SE + *(const u32 *) y;

@@ -22,17 +22,18 @@
 
 static i16 mlwi[ML_P][2 * ML_G];
 
-static void ml_init(void) {
-  static int done = 0;
+static int ml_done;
+
+void ml_init(void) {
   int q, g;
-  if (done) return;
-  done = 1;
+  if (ml_done) return;
   for (q = 0; q < ML_P; q++)
     for (g = 0; g < 2 * ML_G; g++) {
       int j = 2 * q + (g & 1);
       mlwi[q][g] = j < ML_NI ? ml_w[j * ML_G + g / 2]
                              : ml_u[(j - ML_NI) * ML_G + g / 2];
     }
+  ml_done = 1;
 }
 
 static void ml_pairs(__m128i * a, const i32 * v, int q0, int nq) {
@@ -82,6 +83,7 @@ static void ml_gates(const mlstm * s, const i32 * x, i32 * z) {
   Fj(ML_G, z[j] >>= ml_s);
 }
 
+void ml_init(void) { }
 void ml_reset(mlstm * s) { memset(s, 0, sizeof *s); }
 #endif
 

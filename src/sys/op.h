@@ -108,5 +108,6 @@ int blr_fclose(FILE * f);
 
 /*  One-time set up of every table the codecs share; safe from any thread.  */
 void blr_init(void);
+const char * blr_init_error(void);
 
 #endif

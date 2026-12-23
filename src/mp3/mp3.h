@@ -25,6 +25,7 @@ int mp3_is_archive(const char * path);
 int mp3_pack(const char * in, const char * out, int cfg);
 extern sz mp3_window;
 int mp3_unpack(const char * in, const char * out);
+void mp3_tables_init(void);
 
 typedef struct { const u32 * code;  const u8 * len;  int dim; } mp3_huff;
 #define MP3_NTREE 18

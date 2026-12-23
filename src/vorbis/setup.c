@@ -224,15 +224,19 @@ static void f32(vb_book * b, u32 w) {
 
 static u32 * vd_boff, * vd_toff, * vd_soff, * vd_slen;
 static uint64_t * vd_key;
+static int vd_done;
 
-static void vd_prepare(void) {
+/*  The dictionary's index, built once for the process outside of any
+    operation's memory.  */
+int vd_prepare(void) {
   u32 i, j, at = 0, r = 0;
-  if (vd_boff) return;
-  vd_boff = xmalloc((sz) VD_NBOOK * sizeof *vd_boff);
-  vd_key = xmalloc((sz) VD_NBOOK * sizeof *vd_key);
-  vd_toff = xmalloc((sz) VD_NTAIL * sizeof *vd_toff);
-  vd_soff = xmalloc((sz) VD_NSETUP * sizeof *vd_soff);
-  vd_slen = xmalloc((sz) VD_NSETUP * sizeof *vd_slen);
+  if (vd_done) return 1;
+  vd_boff = malloc((sz) VD_NBOOK * sizeof *vd_boff);
+  vd_key = malloc((sz) VD_NBOOK * sizeof *vd_key);
+  vd_toff = malloc((sz) VD_NTAIL * sizeof *vd_toff);
+  vd_soff = malloc((sz) VD_NSETUP * sizeof *vd_soff);
+  vd_slen = malloc((sz) VD_NSETUP * sizeof *vd_slen);
+  if (!vd_boff || !vd_key || !vd_toff || !vd_soff || !vd_slen) return 0;
   Fi(VD_NBOOK,
     vd_boff[i] = at;  vd_key[i] = rd64le(VD_DATA + at);
     at += (VD_BOOKBITS[i] + 7) >> 3);
@@ -243,6 +247,8 @@ static void vd_prepare(void) {
     Fj(VD_RECIPE[r + 1], bits += VD_BOOKBITS[VD_RECIPE[r + 2 + j]]);
     vd_slen[i] = (bits + 7) >> 3;
     r += 2 + VD_RECIPE[r + 1]);
+  vd_done = 1;
+  return 1;
 }
 
 static uint64_t vd_win(const io * z) {

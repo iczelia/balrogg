@@ -27,6 +27,7 @@ extern const int ml_sw, ml_s, ml_t;
 
 typedef struct { i32 h[ML_H], c[ML_H]; } mlstm;
 
+void ml_init(void);
 void ml_reset(mlstm * s);
 void ml_step(mlstm * s, const i32 * x);
 u32 ml_p1(const mlstm * s, u32 node);

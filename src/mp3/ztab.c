@@ -74,4 +74,5 @@ void tables_init(void) {
   build_quad_table();
   build_lsf_slen();
   huff_fast_init();
+  pow43_init();  pred_init();  qlog16_init();
 }

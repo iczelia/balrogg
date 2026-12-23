@@ -382,4 +382,7 @@ sz vb_aud_enc(vb_ctx * v, rc_enc * eb, rc_enc * em, rc_enc * ep,
 sz vb_aud_dec(vb_ctx * v, rc_dec * db, rc_dec * dm, rc_dec * dp,
               u8 * pkt, sz len, int cont, sz * open);
 
+int vd_prepare(void);
+void vb_gate_init(void);
+
 #endif

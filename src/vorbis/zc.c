@@ -38,9 +38,10 @@ enum { R60, R255, R1023, NRT };
 static u16 RT[NRT][1024];
 static const u16 RL[NRT] = { 60, 255, 1023 };
 static u8 VBKT[257], V8T[257];
-static void vbz_prepare(void) {
+static int vbz_done;
+void vbz_prepare(void) {
   int i, j, x;
-  if (RT[0][0]) return;
+  if (vbz_done) return;
   Fi(NRT,
     Fj(1024, RT[i][j] = (u16) (655360u / (10u * (u32) MIN(j, RL[i]) + 16u))));
   acm_prepare();
@@ -50,6 +51,7 @@ static void vbz_prepare(void) {
     V8T[x + 1] =
       (u8) (x < 0 ? 7 : x < 3 ? x : x < 5 ? 3 : x < 9 ? 4 : x < 17 ? 5 : 6);
   }
+  vbz_done = 1;
 }
 
 static INLINE u32 cp(const zc_t * c) { return c->p ^ 0x8000u; }

@@ -26,5 +26,6 @@ int blr_cpu_clmul(void);
 int blr_cpu_avx2_forced(void);
 const char * blr_simd_built(void);
 const char * blr_simd_dispatched(void);
+const char * blr_cpu_error(void);
 
 #endif

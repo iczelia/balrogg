@@ -31,6 +31,7 @@ typedef struct {
   sz blen;
 } ogg_page;
 
+void ogg_crc_init(void);
 u32 ogg_crc(const u8 * d, sz n);
 sz ogg_fold_clmul(u32 c, const u8 * d, sz n, u8 r[16]);
 u32 ogg_crc_page(const u8 * p, sz n);

@@ -21,7 +21,6 @@ static void zc_setup(zctx * z, unsigned opt) {
 int mp3z_pack_stream(FILE * in, FILE * out, unsigned opt, long * junk) {
   zctx z;
   memset(&z, 0, sizeof z);
-  tables_init();
   if (z_encoder_init(&z, in, out) || z.model->file_size == 0) {
     z_free(&z);  return 1;
   }
@@ -34,7 +33,6 @@ int mp3z_pack_stream(FILE * in, FILE * out, unsigned opt, long * junk) {
 int mp3z_unpack_stream(FILE * in, FILE * out, unsigned opt) {
   zctx z;
   memset(&z, 0, sizeof z);
-  tables_init();
   if (z_decoder_init(&z, in, out)) { z_free(&z);  return 1; }
   zc_setup(&z, opt);
   while (z_decompress_frame(&z)) {}

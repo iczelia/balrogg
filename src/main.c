@@ -97,6 +97,11 @@ static void version(void) {
   printf("CRC-32C: %s\n", crc32c_dispatched());
 }
 
+static void simd_check(void) {
+  const char * e = blr_init_error();
+  if (e) FATAL_CODE(BLR_EXIT_USAGE, "%s", e);
+}
+
 static int peek(const char * path, u8 * b, int max) {
   sz n;
   int bad;
@@ -923,6 +928,7 @@ int main(int argc, char ** argv) {
 
   blr_memcap();
   tmp_hooks();
+  blr_init();
 
 #ifdef BLR_PROFILE
   { const char * pd = getenv("BLR_PROF_DIR");
@@ -954,7 +960,9 @@ int main(int argc, char ** argv) {
   Fi(r->argc,
     int c = r->args[i].opt;
     if (c == 'h') { yarg_destroy(r);  usage(stdout);  return BLR_EXIT_OK; }
-    if (c == 'v') { yarg_destroy(r);  version();  return BLR_EXIT_OK; }
+    if (c == 'v') {
+      yarg_destroy(r);  simd_check();  version();  return BLR_EXIT_OK;
+    }
     if (c == 'b') batch = 1;
     if (c == 'f') blr_force = 1;
     if (c == 'p') blr_progress_enabled = 1;
@@ -975,6 +983,7 @@ int main(int argc, char ** argv) {
   np--;
 
   sprintf(lev, "-%d", level);
+  simd_check();
   blr_acm = level_acm(level);
 
   if (batch) {

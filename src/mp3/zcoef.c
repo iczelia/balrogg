@@ -1110,9 +1110,6 @@ int coef_model_init(model * m) {
   coef_model * cm = &m->coef;
   int i;
 
-  if (!pow43[2]) {
-    pow43_init();  acm_prepare();  pred_init();  qlog16_init();
-  }
   MIX_INIT(m->zc.nzm);  MIX_INIT(m->zc.rm);
 
   for (i32 band = 0, line = 0; band < 21; band++)

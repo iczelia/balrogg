@@ -363,10 +363,12 @@ static INLINE void rs_init(rs_ctx * s, io * z, u32 slot, u32 q, u32 pass) {
 
 static u32 gate_rate[VB_GATE_MAX + 1];
 
-static void gate_init(void) {
+static int gate_done;
+void vb_gate_init(void) {
   u32 i;
-  if (gate_rate[0]) return;
+  if (gate_done) return;
   for (i = 0; i <= VB_GATE_MAX; i++) gate_rate[i] = 131072u / (2 * i + 3);
+  gate_done = 1;
 }
 
 static INLINE int gate_bit(const rs_ctx * s, int st, u32 * p, u32 p0, int bit,

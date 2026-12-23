@@ -16,6 +16,7 @@
 #define BLR_T_HARNESS_H
 
 #include "sys/common.h"
+#include "sys/op.h"
 #include "fmt/ogg.h"
 
 extern int xt_level;

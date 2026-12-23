@@ -37,7 +37,6 @@ static void cm_init(void) {
   int x, i, j, pi = 0, st, n;
   static int done = 0;
   if (done) return;
-  done = 1;
 
 #if defined(HAVE_SSE2)
   if (blr_cpu_sse2()) {
@@ -122,6 +121,7 @@ static void cm_init(void) {
       FATAL_CODE(BLR_EXIT_INTERNAL,
                  "internal: bit history came out at %d states, not 253", st);
     Fi(256, cm_nexd[i] = (i8) ((cm_nex[i][3] == 0) - (cm_nex[i][2] == 0))); }
+  done = 1;
 }
 
 void cm_prepare(void) { cm_init(); }

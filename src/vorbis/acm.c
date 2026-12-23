@@ -398,9 +398,7 @@ static void lsacc_c(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
 
 static void lspred(lsq * s, const i32 (*r)[LSL], i32 * out) {
 #if defined(HAVE_AVX2)
-  static int av = -1;
-  if (av < 0) av = blr_cpu_avx2();
-  if (av) { vba_lspred_avx2(s->a[0], s->b[0], s->w[0], r[0], out);  return; }
+  if (blr_cpu_avx2()) { vba_lspred_avx2(s->a[0], s->b[0], s->w[0], r[0], out);  return; }
 #endif
   lspred_c(s, r, out);
 }
@@ -409,9 +407,7 @@ static void lsacc(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
                   int64_t * tx, const i32 (*r)[LSL], const i32 * x0,
                   const i32 * e) {
 #if defined(HAVE_AVX2)
-  static int av = -1;
-  if (av < 0) av = blr_cpu_avx2();
-  if (av) { vba_lsacc_avx2(a[0], b[0], te, tx, r[0], x0, e);  return; }
+  if (blr_cpu_avx2()) { vba_lsacc_avx2(a[0], b[0], te, tx, r[0], x0, e);  return; }
 #endif
   lsacc_c(a, b, te, tx, r, x0, e);
 }

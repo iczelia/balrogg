@@ -96,8 +96,10 @@ void rc_probs_init(u16 * p, sz n) {
 }
 
 u16 rc_divt[RC_CNTMAX + 1];
+static int rc_done;
 void rc_adapt_init(void) {
   sz i;
-  if (rc_divt[0]) return;
+  if (rc_done) return;
   Fi(RC_CNTMAX + 1, rc_divt[i] = (u16) (65535U / (unsigned) (i + 3)));
+  rc_done = 1;
 }

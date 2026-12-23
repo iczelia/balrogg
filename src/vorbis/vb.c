@@ -20,7 +20,6 @@
 #include "vorbis/dict.h"
 
 static void cm_alloc(vb_ctx * v);
-static void gate_init(void);
 static void ar_clear(vb_ctx * v, sz at, sz n);
 
 static const mdl_cfg CFG[M_N] = {
@@ -286,7 +285,7 @@ void vb_level(vb_ctx * v, int lev) {
                      (v->t.x2 & VB_T2_ACMZ) != 0,
                      (v->t.x2 & VB_T2_PT) / VB_T2_PT1);
   if (v->t.x3 & VB_T3_ZC && !v->zc) v->zc = vbz_new(vb_zcopt(&v->t), v->olen);
-  gate_init();
+  vb_gate_init();
 }
 
 void vb_use(vb_ctx * v, u32 n) {

@@ -275,18 +275,18 @@ static int ilog8(u64 x) {
 static void tcode_init(void);
 static void tfast_init(void);
 
+static int mp_done, mp_cdone;
+
 static void mp_prepare(int code) {
-  static int done, cdone;
   int t, i, j;
-  if (!cdone) {
-    cdone = 1;
+  if (!mp_cdone) {
     Fi(16, TREE_OF[i] = mp3_pairs[i].code ? i : -1);
     for (t = 16; t < 24; t++) TREE_OF[t] = 16;
     for (t = 24; t < 32; t++) TREE_OF[t] = 17;
     tcode_init();
+    mp_cdone = 1;
   }
-  if (done || code) return;
-  done = 1;
+  if (mp_done || code) return;
   Fj(MP3_NTREE,
     const mp3_huff * h = &mp3_pairs[j];
     TREEN[j] = 1;
@@ -303,7 +303,10 @@ static void mp_prepare(int code) {
       r <<= 1;
       if (x >= (u64) 2 << 24) { x >>= 1;  r |= 1; });
     LOGM[i] = (u8) r);
+  mp_done = 1;
 }
+
+void mp3_tables_init(void) { mp_prepare(0);  mp3z_tables_init(); }
 
 enum { S_RAW, S_HEAD, S_SIDE, S_CRC, S_GAP, S_MAIN, S_TAIL, S_N };
 enum { F_MDB, F_PRIV, F_SCFSI, F_P23, F_BV, F_GG, F_SC, F_WS, F_BT, F_MIX,

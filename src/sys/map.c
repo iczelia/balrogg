@@ -337,6 +337,8 @@ static int rg_ready(void) {
   return __atomic_load_n(&rg_state, __ATOMIC_ACQUIRE) == 2;
 }
 
+void rg_setup(void) { (void) rg_ready(); }
+
 sz rg_inuse(void) { return blr_cur_op->rg ? blr_cur_op->rg->live : 0; }
 
 static void rg_pages(const rg_st * R, const u8 * b, unsigned c, u8 ** lo,
@@ -519,6 +521,7 @@ RG_RAW void rg_give(void * p) {
 
 void rg_release(blr_op * o);
 void rg_release(blr_op * o) { (void) o; }
+void rg_setup(void) { }
 void (*rg_watch)(sz live);
 void * rg_take(sz n, int zero) { (void) n;  (void) zero;  return NULL; }
 int rg_owns(const void * p) { (void) p;  return 0; }

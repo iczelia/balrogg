@@ -54,4 +54,6 @@ int vbz_fl(const vbz * m);
 u32 vbz_entry(vbz * m, vb_book * b, u32 e, int enc, u32 pass, u32 c, u32 ch,
               u32 st, u32 il, int jch, const u8 * cmap, int first);
 
+void vbz_prepare(void);
+
 #endif
