@@ -15,9 +15,10 @@
 #ifndef BLR_MAP_H
 #define BLR_MAP_H
 #include "sys/common.h"
+#include "sys/op.h"
 
 typedef struct { u8 * p;  sz len;  int heap; } blr_map;
-extern int blr_no_mmap;
+#define blr_no_mmap (blr_cur_op->no_mmap)
 
 void bm_alloc(blr_map * m, sz n);
 void bm_alloc_huge(blr_map * m, sz n);

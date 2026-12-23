@@ -142,12 +142,12 @@ Internal error.
 .SH ENVIRONMENT
 .TP
 .B BLR_MEMCAP
-Per-process memory cap in MiB. The default is 2048. A value of 0 disables it.
-Sanitizer builds omit the cap.
+Memory cap in MiB on the heap blocks, region blocks and anonymous mappings of
+each file's encode or decode. The default is 2048. A value of 0 disables it.
 .TP
 .B BLR_REGION
 A value of 0 takes blocks of 1 KiB to 4 MiB from the C library, not from the
-never-unmapped region that serves them otherwise.
+region that serves them otherwise and is unmapped when a file is done.
 .B \-\-no\-mmap
 does the same.
 .TP

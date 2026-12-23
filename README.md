@@ -76,9 +76,9 @@ Batch mode returns the highest nonzero status reported by any file.
 ## Performance and portability
 
 Each file uses one thread and requires seekable input and output files.
-Supported hosts apply a 2 GiB process memory cap to reject unreasonable
-allocations. Set `BLR_MEMCAP` to another size in MiB, or to `0` to disable the
-cap.
+The allocations of each file's encode or decode are capped at 2 GiB to reject
+unreasonable inputs. Set `BLR_MEMCAP` to another size in MiB, or to `0` to
+disable the cap.
 
 Archives are portable across hosts. `contrib/cross.sh` builds cross targets,
 runs their test suites under qemu or wine and compares their archives with the

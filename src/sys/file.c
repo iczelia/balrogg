@@ -42,12 +42,19 @@ static void seek_file(blr_file * f, sz at) {
 #endif
 }
 
+/*  Per operation: the outputs to remove if it fails, and the checksum of
+    an output that cannot be read back.  */
 #define DOOM_N 8
-static struct {
-  const char * path;  void * handle;  int made, stdio;
-} doom[DOOM_N];
+typedef struct {
+  struct { const char * path;  void * handle;  int made; } doom[DOOM_N];
+  struct { const void * handle;  u32 crc;  sz len;  int on, bad; } osum;
+} bf_st;
 
-static struct { const void * handle;  u32 crc;  sz len;  int on, bad; } osum;
+static bf_st * bf_state(void) {
+  return blr_st(BLR_ST_FILE, sizeof (bf_st), NULL);
+}
+#define doom (bf_state()->doom)
+#define osum (bf_state()->osum)
 
 void bf_doom(const char * path) {
   memset(doom, 0, sizeof doom);  doom[0].path = path;
@@ -104,11 +111,9 @@ int bf_special(const char * path) {
 #endif
 }
 
-static void doom_made(const char * path, void * handle, int stdio) {
+static void doom_made(const char * path, void * handle) {
   int i = doom_find(path);
-  if (i >= 0) {
-    doom[i].made = 1;  doom[i].handle = handle;  doom[i].stdio = stdio;
-  }
+  if (i >= 0) { doom[i].made = 1;  doom[i].handle = handle; }
   if (!i) {
     memset(&osum, 0, sizeof osum);
     if (!regular(path)) { osum.handle = handle;  osum.on = 1; }
@@ -129,8 +134,8 @@ static void osum_add(const u8 * p, sz at, sz n) {
 }
 
 FILE * bf_fopen(const char * path, const char * mode) {
-  FILE * f = fopen(path, mode);
-  if (f && *mode == 'w') doom_made(path, f, 1);
+  FILE * f = blr_fopen(path, mode);
+  if (f && *mode == 'w') doom_made(path, f);
   return f;
 }
 
@@ -146,7 +151,7 @@ int bf_fclose(FILE * f) {
   if (out) sync_stream(f);
 #endif
   doom_closed(f);
-  r = fclose(f);
+  r = blr_fclose(f);
 #ifdef BLR_WIN32
   if (out && !r && regular(doom[0].path)) sync_path(doom[0].path);
 #endif
@@ -164,29 +169,30 @@ int bf_crc_output(u32 * crc) {
   return osum.on && !osum.bad;
 }
 
-void bf_doomed_remove(void) {
+void bf_doom_sweep(void) {
   int i;
+  if (!blr_cur_op->st[BLR_ST_FILE]) return;
   for (i = 0; i < DOOM_N; i++) {
     const char * path = doom[i].path;
-    void * h = doom[i].handle;
     if (!path || !doom[i].made) continue;
     doom[i].path = NULL;  doom[i].handle = NULL;
-    if (h && doom[i].stdio) fclose((FILE *) h);
-#ifdef BLR_WIN32
-    else if (h) CloseHandle(h);
-#else
-    else if (h) fclose((FILE *) h);
-#endif
     if (regular(path)) remove(path);
   }
 }
 
 #ifndef BLR_WIN32
+/*  From a signal handler: no allocation, only unlink.  */
 void bf_doomed_unlink(void) {
   int i;
+  if (!blr_cur_op->st[BLR_ST_FILE]) return;
   Fi(DOOM_N, if (doom[i].path && doom[i].made) unlink(doom[i].path));
 }
 #endif
+
+void bf_doomed_remove(void) {
+  blr_res_sweep(blr_cur_op);
+  bf_doom_sweep();
+}
 
 static blr_file * new_file(void * handle, int write, sz len) {
   blr_file * f = xcalloc(1, sizeof *f);
@@ -210,6 +216,7 @@ blr_file * bf_open(const char * path, int write) {
   unsigned long long len;
   if (h == INVALID_HANDLE_VALUE)
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
+  blr_res_add(BR_FILE, h, 0);
   SetLastError(NO_ERROR);
   lo = GetFileSize(h, &hi);
   if (lo == INVALID_FILE_SIZE && GetLastError() != NO_ERROR)
@@ -222,6 +229,7 @@ blr_file * bf_open(const char * path, int write) {
   off_t len;
   if (!h)
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
+  blr_res_add(BR_FILE, h, 0);
   if (fseeko(h, 0, SEEK_END) || (len = ftello(h)) < 0)
     FATAL_CODE(BLR_EXIT_IO, "cannot size %s", path);
   FATAL_UNLESS((uintmax_t) len <= SIZE_MAX,
@@ -229,7 +237,7 @@ blr_file * bf_open(const char * path, int write) {
   f = new_file(h, write, (sz) len);
 #endif
   if (!write && bm_file(&f->map, f->handle, 0, f->len, 0)) f->memory = f->map.p;
-  if (write) doom_made(path, f->handle, 0);
+  if (write) doom_made(path, f->handle);
   return f;
 }
 
@@ -551,6 +559,7 @@ void bf_close(blr_file * f) {
         FATAL_CODE(BLR_EXIT_IO, "cannot truncate file");
       sync_file(f);
     }
+    blr_res_del(BR_FILE, f->handle);
 #ifdef BLR_WIN32
     if (!CloseHandle(f->handle)) FATAL_CODE(BLR_EXIT_IO, "cannot close file");
 #else

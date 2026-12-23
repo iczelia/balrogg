@@ -139,6 +139,7 @@ void blr_fatal_unless(int cond, const char * fmt, ...) BLR_PRINTF(2, 3);
 #define ARRAY_LEN(a) (sizeof (a) / sizeof *(a))
 
 #define BLR_MEMCAP_MB 2048
+int blr_memcap_parse(const char * e, sz * cap);
 void blr_memcap(void);
 
 void * xmalloc(sz n);

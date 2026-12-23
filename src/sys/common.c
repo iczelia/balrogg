@@ -15,14 +15,12 @@
 #define BLR_ALLOW_FREE 1
 #include "sys/common.h"
 #include "sys/file.h"
+#include "sys/op.h"
 
 #include <errno.h>
 #include <stdarg.h>
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
 #include <sys/types.h>
-#endif
-#ifdef HAVE_SYS_RESOURCE_H
-#include <sys/resource.h>
 #endif
 
 int blr_progress_enabled;
@@ -90,75 +88,116 @@ static NORETURN void die(int code) {
   exit(code);
 }
 
+static NORETURN void fail(int code, const char * fmt, va_list ap)
+  BLR_PRINTF(2, 0);
+
+static NORETURN void fail(int code, const char * fmt, va_list ap) {
+  blr_op * o = blr_cur_op;
+  char b[BLR_MSGLEN];
+  if (!o->jb) { message(fmt, ap);  die(code); }
+  vsnprintf(b, sizeof b, fmt, ap);
+  if (!o->code) {
+    o->code = code;
+    if (!o->msg[0]) strcpy(o->msg, b);
+  }
+  if (o->say) o->say(o->sayc, b);
+  BLR_LONGJMP(*o->jb);
+}
+
 NORETURN void blr_fatal(const char * fmt, ...) {
   va_list ap;
-  va_start(ap, fmt);  message(fmt, ap);  va_end(ap);
-  die(BLR_EXIT_REFUSED);
+  va_start(ap, fmt);  fail(BLR_EXIT_REFUSED, fmt, ap);
 }
 
 NORETURN void blr_fatal_code(int code, const char * fmt, ...) {
   va_list ap;
-  va_start(ap, fmt);  message(fmt, ap);  va_end(ap);
-  die(code);
+  va_start(ap, fmt);  fail(code, fmt, ap);
 }
 
 void blr_fatal_unless(int cond, const char * fmt, ...) {
   va_list ap;
   if (cond) return;
-  va_start(ap, fmt);  message(fmt, ap);  va_end(ap);
-  die(BLR_EXIT_REFUSED);
+  va_start(ap, fmt);  fail(BLR_EXIT_REFUSED, fmt, ap);
 }
 
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer) ||    \
-    __has_feature(thread_sanitizer)
-#define BLR_SANITIZED 1
-#endif
-#endif
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-#define BLR_SANITIZED 1
-#endif
-
-#if defined(__GNUC__) && defined(__ELF__) && !defined(BLR_NO_ATTRS)
-extern void __asan_init(void) __attribute__((weak));
-#define BLR_SAN_LIVE (__asan_init != 0)
-#else
-#define BLR_SAN_LIVE 0
-#endif
-
-static unsigned long memcap_mb;
-
-void blr_memcap(void) {
-  const char * e = getenv("BLR_MEMCAP");
+int blr_memcap_parse(const char * e, sz * cap) {
+  unsigned long mb = BLR_MEMCAP_MB;
   if (e && *e) {
     char * end;
     errno = 0;
-    memcap_mb = strtoul(e, &end, 10);
-    if (*e < '0' || *e > '9' || errno || end == e || *end)
-      FATAL_CODE(BLR_EXIT_USAGE, "invalid BLR_MEMCAP value '%s'", e);
-  } else memcap_mb = BLR_MEMCAP_MB;
-#if defined(HAVE_SYS_RESOURCE_H) && defined(RLIMIT_AS) && \
-    !defined(BLR_SANITIZED)
-  if (memcap_mb && !BLR_SAN_LIVE) {
-    struct rlimit r;
-    rlim_t want = (rlim_t) memcap_mb << 20;
-    if ((unsigned long) (want >> 20) == memcap_mb &&
-        !getrlimit(RLIMIT_AS, &r) &&
-        (r.rlim_cur == RLIM_INFINITY || r.rlim_cur > want)) {
-      r.rlim_cur = want;
-      if (setrlimit(RLIMIT_AS, &r)) memcap_mb = 0;
-    }
+    mb = strtoul(e, &end, 10);
+    if (*e < '0' || *e > '9' || errno || end == e || *end) return 0;
   }
-#else
-  memcap_mb = 0;
-#endif
+  *cap = mb > (SIZE_MAX >> 20) ? 0 : (sz) mb << 20;
+  return 1;
 }
 
-static void oom(sz n) {
-  if (memcap_mb)
-    FATAL("allocation of %lu bytes exceeds the %lu MiB cap",
-          (unsigned long) n, memcap_mb);
-  FATAL("out of memory (%lu bytes)", (unsigned long) n);
+void blr_memcap(void) {
+  const char * e = getenv("BLR_MEMCAP");
+  sz cap;
+  if (!blr_memcap_parse(e, &cap))
+    FATAL_CODE(BLR_EXIT_USAGE, "invalid BLR_MEMCAP value '%s'", e);
+  blr_op0.cap = cap;
+}
+
+/*  Heap blocks carry a header linking them into their operation's list, so
+    an operation that stops early frees all of them.  Four words keep the
+    payload aligned as malloc aligned the block.  */
+struct blr_xh { blr_xh * prev, * next;  sz n, pad; };
+#define XH ((sz) sizeof (blr_xh))
+
+static void * xh_new(sz n, int zero) {
+  blr_op * o = blr_cur_op;
+  blr_xh * h;
+  if (n > SIZE_MAX - XH) blr_oom(n);
+  blr_charge(n + XH);
+  h = zero ? calloc(1, n + XH) : malloc(n + XH);
+  if (UNLIKELY(h == NULL)) { blr_refund(n + XH);  blr_oom(n); }
+  h->n = n;  h->prev = NULL;  h->next = o->heap;
+  if (o->heap) o->heap->prev = h;
+  o->heap = h;
+  return h + 1;
+}
+
+static void xh_unlink(blr_op * o, blr_xh * h) {
+  if (h->prev) h->prev->next = h->next;
+  else o->heap = h->next;
+  if (h->next) h->next->prev = h->prev;
+}
+
+static void xh_free(void * p) {
+  blr_op * o = blr_cur_op;
+  blr_xh * h = (blr_xh *) p - 1;
+  xh_unlink(o, h);
+  blr_refund(h->n + XH);
+  free(h);
+}
+
+static void * xh_resize(void * p, sz n) {
+  blr_op * o = blr_cur_op;
+  blr_xh * h = (blr_xh *) p - 1, * q;
+  sz was = h->n;
+  if (n > SIZE_MAX - XH) blr_oom(n);
+  if (n > was) blr_charge(n - was);
+  q = realloc(h, n + XH);
+  if (UNLIKELY(q == NULL)) {
+    if (n > was) blr_refund(n - was);
+    blr_oom(n);
+  }
+  if (n < was) blr_refund(was - n);
+  q->n = n;
+  if (q->prev) q->prev->next = q;
+  else o->heap = q;
+  if (q->next) q->next->prev = q;
+  return q + 1;
+}
+
+void xheap_release(blr_op * o);
+void xheap_release(blr_op * o) {
+  while (o->heap) {
+    blr_xh * h = o->heap;
+    o->heap = h->next;  free(h);
+  }
 }
 
 #define X_RGMIN ((sz) 1 << 10)
@@ -167,18 +206,14 @@ static void oom(sz n) {
 
 void * xmalloc(sz n) {
   void * p = X_RG(n) ? rg_take(n, 0) : NULL;
-  if (!p) p = malloc(n ? n : 1);
-  if (UNLIKELY(p == NULL)) oom(n);
-  return p;
+  return p ? p : xh_new(n, 0);
 }
 
 void * xcalloc(sz n, sz size) {
   void * p;
-  if (size && n > SIZE_MAX / size) oom(SIZE_MAX);
+  if (size && n > SIZE_MAX / size) blr_oom(SIZE_MAX);
   p = X_RG(n * size) ? rg_take(n * size, 1) : NULL;
-  if (!p) p = calloc(n ? n : 1, size ? size : 1);
-  if (UNLIKELY(p == NULL)) oom(n * size);
-  return p;
+  return p ? p : xh_new(n * size, 1);
 }
 
 void * xrealloc(void * p, sz n) {
@@ -187,21 +222,18 @@ void * xrealloc(void * p, sz n) {
   if (rg_owns(p)) {
     sz have = rg_size(p);
     if (rg_grow(p, n)) return p;
-    q = n > X_RGGROW ? malloc(n) : xmalloc(n);
-    if (UNLIKELY(q == NULL)) oom(n);
+    q = n > X_RGGROW ? xh_new(n, 0) : xmalloc(n);
     memcpy(q, p, MIN(have, n));  rg_give(p);
     return q;
   }
-  q = realloc(p, n ? n : 1);
-  if (UNLIKELY(q == NULL)) oom(n);
-  return q;
+  return xh_resize(p, n);
 }
 
 void * xgrow(void * p, sz * cap, sz need, sz size, sz init) {
   sz c = *cap ? *cap : init;
   if (need <= *cap) return p;
   while (c < need) {
-    if (c > SIZE_MAX / 2 / size) oom(SIZE_MAX);
+    if (c > SIZE_MAX / 2 / size) blr_oom(SIZE_MAX);
     c *= 2;
   }
   *cap = c;
@@ -209,8 +241,9 @@ void * xgrow(void * p, sz * cap, sz need, sz size, sz init) {
 }
 
 void xfree(void * p) {
-  if (p && rg_owns(p)) rg_give(p);
-  else free(p);
+  if (!p) return;
+  if (rg_owns(p)) rg_give(p);
+  else xh_free(p);
 }
 
 struct ar_chunk { ar_chunk * next; };
@@ -222,7 +255,7 @@ struct ar_chunk { ar_chunk * next; };
 void * ar_take(blr_arena * a, sz n) {
   ar_chunk * c;
   u8 * p;
-  if (n > SIZE_MAX - 2 * AR_ALIGN) oom(n);
+  if (n > SIZE_MAX - 2 * AR_ALIGN) blr_oom(n);
   n = n ? (n + AR_ALIGN - 1) & ~(AR_ALIGN - 1) : AR_ALIGN;
   if (n <= a->left) { p = a->at;  a->at += n;  a->left -= n;  return p; }
   if (!a->cap) a->cap = AR_CHUNK0;
@@ -257,7 +290,7 @@ int blr_same(const void * a, const void * b, sz n) {
 }
 
 u8 * slurp(const char * path, sz * len) {
-  FILE * f = fopen(path, "rb");
+  FILE * f = blr_fopen(path, "rb");
   sz cap = 1 << 16, n = 0, got;
   u8 * b;
   int bad;
@@ -275,14 +308,14 @@ u8 * slurp(const char * path, sz * len) {
     n += got;
   }
   bad = ferror(f);
-  if (fclose(f)) bad = 1;
+  if (blr_fclose(f)) bad = 1;
   if (bad) FATAL_CODE(BLR_EXIT_IO, "read error on %s", path);
   if (n < cap) b = xrealloc(b, n ? n : 1);
   *len = n;  return b;
 }
 
 void spew(const char * path, const u8 * data, sz len) {
-  FILE * f = fopen(path, "wb");
+  FILE * f = blr_fopen(path, "wb");
   sz at = 0;
   int bad = 0;
   if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", path);
@@ -291,7 +324,7 @@ void spew(const char * path, const u8 * data, sz len) {
     if (fwrite(data + at, 1, n, f) != n) { bad = 1;  break; }
     at += n;
   }
-  if (fclose(f)) bad = 1;
+  if (blr_fclose(f)) bad = 1;
   if (bad)
     FATAL_CODE(BLR_EXIT_IO, "write error on %s", path);
 }

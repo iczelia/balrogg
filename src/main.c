@@ -26,6 +26,7 @@
 #include "sys/cpu.h"
 #include "sys/crc.h"
 #include "sys/prof.h"
+#include "sys/op.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -436,19 +437,40 @@ static int tmp_commit(const char * t, const char * out) {
 #endif
 }
 
-/*  own: to is a temporary balrogg made, removed on any failure, also a
-    fatal one before the codec opens it.  */
-static int run_one(int enc, const char * in, const char * to,
-                   int level, int own) {
+typedef struct { int enc, level, own;  const char * in, * out; } one_job;
+
+static int one_body(void * p) {
+  const one_job * j = p;
   int rc;
-  bf_doom(to);
-  if (own) bf_doom_made();
+  bf_doom(j->out);
+  if (j->own) bf_doom_made();
   arc_sum_set(0);
-  rc = code_one(enc, in, to, level);
-  if (!rc && enc) rc = store_larger(in, to);
-  if (!rc && !enc) rc = check_sum(in, to);
+  rc = code_one(j->enc, j->in, j->out, j->level);
+  if (!rc && j->enc) rc = store_larger(j->in, j->out);
+  if (!rc && !j->enc) rc = check_sum(j->in, j->out);
   if (rc) bf_doomed_remove();
   bf_doom(NULL);
+  return rc;
+}
+
+static void cli_say(void * ctx, const char * msg) {
+  (void) ctx;
+  blr_progress_cancel();
+  fprintf(stderr, "balrogg: %s\n", msg);
+}
+
+/*  own: to is a temporary balrogg made, removed on any failure, also a
+    fatal one before the codec opens it.  Each file is an operation of its
+    own, so an error ends the file and not the process.  */
+static int run_one(int enc, const char * in, const char * to,
+                   int level, int own) {
+  blr_op o;
+  one_job j;
+  int rc;
+  j.enc = enc;  j.level = level;  j.own = own;  j.in = in;  j.out = to;
+  blr_op_init(&o, blr_op0.cap);  o.say = cli_say;
+  rc = blr_op_run(&o, one_body, &j);
+  blr_op_free(&o);
   return rc;
 }
 

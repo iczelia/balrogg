@@ -24,7 +24,7 @@ bin_PROGRAMS = balrogg
 man1_MANS = balrogg.1
 
 ##  Sources by directory; the parts are included by the file before them.
-BLR_SYS = src/sys/common.c src/sys/map.c src/sys/file.c src/sys/cpu.c src/sys/crc.c
+BLR_SYS = src/sys/common.c src/sys/op.c src/sys/map.c src/sys/file.c src/sys/cpu.c src/sys/crc.c
 BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c src/coder/acm.c
 BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c
 BLR_FMT_PARTS = src/fmt/demux.c
@@ -57,7 +57,7 @@ BLR_SOURCES += src/sys/win32.c
 endif
 
 noinst_HEADERS = \
-  src/sys/common.h src/sys/map.h src/sys/file.h src/sys/cpu.h src/sys/crc.h src/sys/crchw.h src/sys/prof.h src/sys/win32.h \
+  src/sys/common.h src/sys/op.h src/sys/map.h src/sys/file.h src/sys/cpu.h src/sys/crc.h src/sys/crchw.h src/sys/prof.h src/sys/win32.h \
   src/sys/yarg.h \
   src/coder/rc.h src/coder/model.h src/coder/cm.h src/coder/cmmix.h src/coder/acm.h src/coder/squash.h \
   src/fmt/arc.h src/fmt/cmt.h src/fmt/ogg.h \
