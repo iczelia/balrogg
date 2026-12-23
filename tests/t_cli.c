@@ -1361,9 +1361,7 @@ static void reserial(u8 * b, sz n, u32 x) {
   }
 }
 
-/*  Puts the packets of a one-stream Ogg file on pages that fill to ROOM body
-    bytes, splitting packets across pages as libogg does; each of the first
-    NHDR packets gets a page of its own.  */
+/*  Repage to ROOM body bytes; give each of the first NHDR packets a page.  */
 static void repage(obuf * o, const u8 * src, sz len, sz room, int nhdr) {
   u8 * pk = xmalloc(len);
   sz * pl = NULL, npk = 0, cap = 0, gcap = 0, at = 0, got, nb = 0, cur = 0;

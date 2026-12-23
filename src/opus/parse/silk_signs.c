@@ -31,9 +31,7 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #define silk_RAND(seed)                  ( (opus_int32)( 907633515U + (opus_uint32)(seed) * 196314165U ) )
 
-/* The decoder flips the sign of each excitation sample with a pseudo-random
-   sequence seeded by the frame's Seed; undoing it exposes the excitation
-   that LBRR frames copy and that neighbouring samples share. */
+/* Undo seeded sign flips to recover excitation shared by LBRR and neighbours. */
 void silk_decode_signs(
     ec_dec                      *psRangeDec,
     opus_int16                  pulses[],

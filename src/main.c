@@ -281,10 +281,8 @@ static int check_sum(const char * in, const char * out) {
   return BLR_EXIT_REFUSED;
 }
 
-/*  A regular output is written to a temporary beside it, created
-    exclusively, and renamed over the real name only once it is whole
-    and checked; nothing else is left behind on failure, exit or a
-    signal.  Special outputs (devices, pipes) are written directly.  */
+/*  Write regular outputs to an exclusive temporary, then rename after
+    verification. Clean up on failure or signals. Write devices and pipes directly.  */
 static int blr_force;
 static char * volatile live_tmp;
 
@@ -641,11 +639,8 @@ static int name_cmp(const char * a, const char * b, int on) {
   return fold((u8) *a, on) - fold((u8) *b, on);
 }
 
-/*  A batch job's output is keyed by its file identity when it exists,
-    else by its directory's identity and its name, so spellings, links
-    and folded case all meet; t 3 catches one input named twice into one
-    directory in spellings that differ in case, which a folding
-    filesystem makes one output whatever the host.  */
+/*  Match outputs by file identity, or directory identity and name if absent.
+    Check case-folded names too (t == 3).  */
 enum { K_IN, K_OUT, K_DUP };
 typedef struct { int t, role, job;  fid a, b;  const char * s; } bkey;
 

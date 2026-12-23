@@ -498,9 +498,8 @@ static void cx_generic(opa * m, acm_dec * d, int site, int b, int c) {
   d->apm[1] = PH3(site, b, pv);
 }
 
-/* SILK symbols: the parser's context, the history of the site on the same
-   channel and frame kind, the position in the frame and the stream layout.
-   CELT's frame state does not apply to them. */
+/* SILK contexts use parser state, per-channel/frame-kind site history,
+   frame position and stream layout. */
 static void cx_silk(opa * m, acm_dec * d, int site, acm_h tab) {
   int fr = orec_sfr & 3, sc = orec_sctx, pos = orec_spos & 31;
   int last = m->sklast[fr][site], h2 = m->skhist[fr][site] & 0xFF;

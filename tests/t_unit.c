@@ -53,9 +53,7 @@ static void dx_emit(dx_buf * o, ogg_page * p, const u8 * body) {
   xfree(img);
 }
 
-/*  A random physical stream: up to four logical streams of the coder's kind
-    or foreign, interleaved, with packets spanning pages, junk, damaged
-    pages, skipped sequence numbers and a cut at the end.  */
+/*  Generate interleaved streams with split packets, junk, damage and cuts.  */
 static void dx_gen(dx_buf * o, xt_rng * r, int codec) {
   static const char * const MAGIC[] = { "\001vorbis", "OpusHead",
                                         "\200theora", "fishead" };

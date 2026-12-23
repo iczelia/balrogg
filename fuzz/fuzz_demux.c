@@ -1,10 +1,7 @@
 #define FZ_TAG "demux"
 #include "harness.h"
 
-/*  The Ogg demultiplexer without a coder: the fuzz bytes, their Ogg page
-    checksums made valid, go through ogg_demux_open; the coder's view is
-    copied as if a coder had reproduced it, and the strips, the page order
-    and the gaps are put back.  The result must equal the input.  */
+/*  Round-trip demuxed pages, strips, order and gaps without a codec.  */
 
 static void fixcrc(u8 * b, sz n) {
   sz at;

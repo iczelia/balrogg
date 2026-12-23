@@ -1,7 +1,7 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
-unreleased
+v1.8 (??-??-????)
 - Find the Ogg stream after an ID3v2 tag or other leading bytes, instead of
   taking the file for MP3 or refusing it.
 - Accept Ogg Vorbis and Opus files cut off inside a page or a packet, such as

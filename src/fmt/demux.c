@@ -12,20 +12,8 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  Part of ogg.c.  The demultiplexer decides what the Vorbis or Opus coder
-    sees of a physical Ogg stream.  Every logical stream that starts with
-    the coder's header is kept; the pages of each kept stream are put one
-    stream after another, which the coders read as a chain of links.  Bytes
-    that are not pages, the pages of other streams (Theora, Skeleton, FLAC,
-    anything else) and pages past an end of stream become gaps, coded as
-    bytes.  A packet cut off at the end of a stream, or a continuation with
-    no packet to continue, is stripped from its page, so the coder sees only
-    whole packets; the stripped segments are coded beside the gaps.  The
-    extension stream records the strips and, when kept streams interleave,
-    the order of their pages.  Expanding reverses the steps: the coder
-    writes its pages, the strips go back, the pages return to their order,
-    and the gaps are put in.  A model for another codec can take over the
-    pages of its streams from the gaps later.  */
+/*  Part of ogg.c. Chain matching streams for the codec; store other bytes
+    as gaps. Save incomplete packet segments and page order for decoding.  */
 
 #define DX_SPAN   65536
 #define DX_LIVE   64
