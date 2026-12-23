@@ -33,6 +33,9 @@
 #define ARC_KXM       0x40
 #define ARC_KEXT      0x80
 #define ARC_KSTORE    0x81
+/*  Matroska: a kind no Ogg, MP3 or module archive uses (a codec bit
+    with the extension bit).  */
+#define ARC_KMKV      0x83
 #define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
 #define ARC_MODHDR    ARC_MP3HDR
@@ -72,6 +75,7 @@ int arc_is_xm(const u8 * h, sz n);
 int arc_is_stored(const u8 * h, sz n);
 int arc_store(const char * in, const char * out);
 int arc_unstore(const char * in, const char * out);
+int arc_is_mkv(const u8 * h, sz n);
 
 void arc_init(archive * a, int opus, int cfg);
 void arc_begin(archive * a, blr_file * output);

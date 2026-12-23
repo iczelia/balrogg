@@ -484,6 +484,7 @@ static char * out_name(int enc, const char * in) {
   s = xmalloc(stem + 5);
   memcpy(s, in, stem);
   strcpy(s + stem, enc ? ".blr" : blr_is_opus_archive(in) ? ".opu"
+                  : blr_is_mkv_archive(in) ? ".mkv"
                   : mp3_is_archive(in) ? ".mp3"
                   : mod_is_archive(in) ? ".mod"
                   : it_is_archive(in) == IT_FS3M ? ".s3m"

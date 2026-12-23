@@ -26,7 +26,7 @@ man1_MANS = balrogg.1
 ##  Sources by directory; the parts are included by the file before them.
 BLR_SYS = src/sys/common.c src/sys/op.c src/sys/map.c src/sys/file.c src/sys/cpu.c src/sys/crc.c
 BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c src/coder/acm.c
-BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c
+BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c src/fmt/mkv.c
 BLR_FMT_PARTS = src/fmt/demux.c
 BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c
 BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/audio.c src/vorbis/cfg.c
@@ -62,7 +62,7 @@ noinst_HEADERS = \
   src/dispatch.h src/sys/common.h src/sys/op.h src/sys/map.h src/sys/file.h src/sys/cpu.h src/sys/crc.h src/sys/crchw.h src/sys/prof.h src/sys/win32.h \
   src/sys/yarg.h \
   src/coder/rc.h src/coder/model.h src/coder/cm.h src/coder/cmmix.h src/coder/acm.h src/coder/squash.h \
-  src/fmt/arc.h src/fmt/cmt.h src/fmt/ogg.h \
+  src/fmt/arc.h src/fmt/cmt.h src/fmt/ogg.h src/fmt/mkv.h \
   src/vorbis/vorbis.h src/vorbis/vb.h src/vorbis/res.h src/vorbis/acm.h src/vorbis/zc.h src/vorbis/dict.h \
   src/opus/opus.h src/opus/acm.h src/opus/cwrs.h src/opus/ent.h \
   src/mp3/mp3.h src/mp3/z.h src/mp3/zbase.h src/mp3/zc.h src/mp3/zcoef.h src/mp3/zframe.h src/mp3/zhdr.h \

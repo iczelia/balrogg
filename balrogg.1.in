@@ -45,7 +45,14 @@ balrogg \- lossless Ogg Vorbis and Ogg Opus recompressor
 losslessly recompresses Ogg Vorbis and Opus files, MP3 files (MPEG-1, 2
 and 2.5 Layer III), and MOD modules (ProTracker and compatible 31-sample
 modules, and 15-sample Soundtracker modules), Impulse Tracker IT modules,
-Scream Tracker 3 S3M modules and FastTracker 2 XM modules. Expanding an
+Scream Tracker 3 S3M modules and FastTracker 2 XM modules. It also takes
+Matroska and WebM files (such as
+.BR .mka ,
+.B .mkv
+and
+.BR .webm )
+with a Vorbis or Opus track, without remuxing them to Ogg: the track is
+recompressed and the rest of the file is kept. Expanding an
 archive restores the original bytes.
 .SH OPERATIONS
 .TP
@@ -188,6 +195,10 @@ Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.
 Chained Opus and Vorbis files are supported. Their links share the adaptive
 models. Vorbis floor type 0 and codebook lookup type 2 are unsupported.
+.PP
+In a Matroska or WebM file, the first Vorbis or Opus track without content
+encodings (compression or encryption) is recompressed; other tracks, such as
+video, are kept as they are. The whole file is read into memory.
 .SH EXAMPLES
 .nf
 balrogg e track.ogg track.blr

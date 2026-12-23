@@ -23,6 +23,7 @@
 #include "mp3/mp3.h"
 #include "mod/mod.h"
 #include "it/it.h"
+#include "fmt/mkv.h"
 
 static int peek(const char * path, u8 * b, int max) {
   return bf_peek(path, b, (sz) max, NULL);
@@ -50,6 +51,8 @@ int blr_sniff(const char * path) {
   u8 b[512];
   int n = peek(path, b, (int) sizeof b), k;
   if (n < 0) return n;
+  if (n >= 4 && rd32be(b) == 0x1A45DFA3u)
+    return mkv_sniff(b, (sz) n) ? F_MKV : F_UNKNOWN;
   if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4)) return sniff_ogg(path);
   k = it_sniff(path);
   if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
@@ -69,9 +72,10 @@ static int arc_stored(const char * path) {
 static int store_larger(const char * in, const char * out) {
   uint64_t n = 0, m = 0;
   u8 x;
+  if (bf_special(out) || bf_special(in)) return BLR_EXIT_OK;
   if (bf_peek(in, &x, 0, &n) < 0) n = 0;
   if (bf_peek(out, &x, 0, &m) < 0) m = 0;
-  if (!n || m <= n + ARC_OGGHDR || bf_special(out)) return BLR_EXIT_OK;
+  if (!n || m <= n + ARC_OGGHDR) return BLR_EXIT_OK;
   return arc_store(in, out);
 }
 
@@ -105,11 +109,125 @@ static int check_sum(const char * in, const char * out) {
   return BLR_EXIT_REFUSED;
 }
 
+static int code_one(int enc, const char * in, const char * out, int level);
+
+int blr_is_mkv_archive(const char * path) {
+  u8 b[ARC_HDRLEN];
+  int n = peek(path, b, (int) sizeof b);
+  return n > 0 && arc_is_mkv(b, (sz) n);
+}
+
+/*  Matroska: the track goes through the Ogg coders as a stream in memory,
+    under names of its own beside the operation's other memory files.  */
+#define MKV_OGG "(matroska track)"
+#define MKV_ARC "(matroska archive)"
+#define MKV_HDR (ARC_MODHDR + ARC_SUMLEN)
+
+typedef struct { blr_vfile * vf;  int nvf; } vsave;
+
+static blr_vfile * vpush(vsave * s, const char * a, const u8 * d, sz n,
+                         const char * b) {
+  blr_op * o = blr_cur_op;
+  blr_vfile * vf = xcalloc((sz) o->nvf + 2, sizeof *vf);
+  if (o->nvf) memcpy(vf, o->vf, (sz) o->nvf * sizeof *vf);
+  vf[o->nvf].name = a;  vf[o->nvf].data = d;  vf[o->nvf].len = n;
+  vf[o->nvf + 1].name = b;  vf[o->nvf + 1].out = 1;
+  s->vf = o->vf;  s->nvf = o->nvf;
+  o->vf = vf;  o->nvf += 2;
+  return vf + s->nvf + 1;
+}
+
+static void vpop(vsave * s) {
+  blr_op * o = blr_cur_op;
+  blr_vfile * vf = o->vf;
+  if (s->nvf) memcpy(s->vf, vf, (sz) s->nvf * sizeof *vf);
+  o->vf = s->vf;  o->nvf = s->nvf;
+  xfree(vf);
+}
+
+static int mkv_pack(const char * in, const char * out, int level) {
+  sz n;
+  u8 * b = slurp(in, &n), h[MKV_HDR], k[8];
+  u8 * inner;
+  sz innern;
+  mkv_parts p;
+  const char * why = NULL;
+  u32 sum = arc_sum_get();
+  blr_vfile * v;
+  blr_file * o;
+  vsave s;
+  int rc;
+  if (!mkv_split(b, n, &p, &why)) {
+    xfree(b);
+    blr_say("%s: cannot code this Matroska file: %s", in, why);
+    return BLR_EXIT_REFUSED;
+  }
+  xfree(b);
+  v = vpush(&s, MKV_OGG, p.ogg, p.ogg_len, MKV_ARC);
+  rc = code_one(1, MKV_OGG, MKV_ARC, level);
+  inner = v->buf;  innern = v->len;  v->buf = NULL;
+  vpop(&s);
+  arc_sum_set(sum);
+  if (rc) { xfree(inner);  mkv_parts_free(&p);  return rc; }
+  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
+  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KMKV;
+  h[ARC_MAGLEN + 2] = (u8) p.codec;  h[ARC_MAGLEN + 3] = 0;
+  wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + ARC_MODHDR, sum);
+  wr64le(k, p.skel_len);
+  o = bf_open(out, 1);
+  bf_write(o, 0, h, MKV_HDR);
+  bf_write(o, MKV_HDR, k, 8);
+  bf_write(o, MKV_HDR + 8, p.skel, p.skel_len);
+  if (innern) bf_write(o, MKV_HDR + 8 + p.skel_len, inner, innern);
+  bf_close(o);
+  xfree(inner);  mkv_parts_free(&p);
+  return BLR_EXIT_OK;
+}
+
+static int mkv_unpack(const char * in, const char * out, int level) {
+  sz n;
+  u8 * a = slurp(in, &n), * ogg;
+  uint64_t len, skn;
+  sz oggn;
+  u32 want;
+  blr_vfile * v;
+  blr_file * o;
+  vsave s;
+  int rc, codec;
+  if (n < MKV_HDR + 8 || !arc_is_mkv(a, n)) {
+    xfree(a);  FATAL("%s: not a Matroska archive", in);
+  }
+  codec = a[ARC_MAGLEN + 2];
+  len = rd64le(a + ARC_MAGLEN + 4);
+  skn = rd64le(a + MKV_HDR);
+  if ((codec != MKV_VORBIS && codec != MKV_OPUS) || a[ARC_MAGLEN + 3] ||
+      skn > n - MKV_HDR - 8 ||
+      !arc_sum_peek(a + MKV_HDR + 8 + skn, n - MKV_HDR - 8 - (sz) skn, &want)) {
+    xfree(a);  FATAL("%s: corrupt Matroska archive", in);
+  }
+  v = vpush(&s, MKV_ARC, a + MKV_HDR + 8 + skn, n - MKV_HDR - 8 - (sz) skn,
+            MKV_OGG);
+  rc = code_one(0, MKV_ARC, MKV_OGG, level);
+  ogg = v->buf;  oggn = v->len;  v->buf = NULL;
+  vpop(&s);
+  if (rc) { xfree(ogg);  xfree(a);  return rc; }
+  if (crc32c(0, ogg, oggn) != want) {
+    xfree(ogg);  xfree(a);
+    FATAL("%s: checksum mismatch in the Matroska track", in);
+  }
+  o = bf_open(out, 1);
+  mkv_join(codec, ogg, oggn, a + MKV_HDR + 8, (sz) skn, len, o);
+  bf_close(o);
+  xfree(ogg);  xfree(a);
+  return BLR_EXIT_OK;
+}
+
 static int code_one(int enc, const char * in, const char * out, int level) {
   int kind;
   u32 crc;
   if (!enc) {
     if (arc_stored(in)) return arc_unstore(in, out);
+    if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
     if (blr_is_opus_archive(in)) return opus_unpack(in, out);
     if (mp3_is_archive(in)) return mp3_unpack(in, out);
     if (mod_is_archive(in)) return mod_unpack(in, out);
@@ -140,8 +258,11 @@ static int code_one(int enc, const char * in, const char * out, int level) {
       int f = kind == F_S3M ? IT_FS3M : kind == F_XM ? IT_FXM : IT_FIT;
       it_level(level, f, &c);
       return it_pack(in, out, &c, f); }
+  case F_MKV:
+    return mkv_pack(in, out, level);
   case F_UNKNOWN:
-    blr_say("%s is not Ogg Vorbis, Ogg Opus, MP3, MOD, IT, S3M or XM", in);
+    blr_say("%s is not Ogg Vorbis, Ogg Opus, MP3, MOD, IT, S3M, XM or "
+            "Matroska", in);
     return BLR_EXIT_REFUSED;
   case F_BAD:
     blr_say("cannot open %s", in);

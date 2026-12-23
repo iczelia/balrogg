@@ -1,7 +1,7 @@
 # balrogg
 
 balrogg losslessly recompresses Ogg Vorbis and Opus files, MP3 files, and MOD,
-IT, S3M and XM modules.
+IT, S3M and XM modules, and Vorbis and Opus audio in Matroska and WebM files.
 Archives are typically 10-25% smaller than `.ogg` files, 5-10% smaller than
 `.opus` files and 15-24% smaller than `.mp3` files.
 
@@ -37,6 +37,30 @@ and costs about as much time as decoding, plus memory for the decoded file.
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines labeled with
 the input filename.
+
+## Matroska and WebM
+
+balrogg also takes Matroska and WebM files (`.mka`, `.mkv`, `.webm`) with a
+Vorbis or Opus track, so audio taken out of a video file need not be remuxed
+into Ogg first:
+
+```sh
+ffmpeg -i film.mkv -map 0:a:0 -c copy track.mka     # no re-encoding
+balrogg e track.mka track.blr
+balrogg d track.blr track.mka                       # the same bytes
+```
+
+The first Vorbis or Opus track is recompressed and every other byte of the
+file (headers, cues, tags, other tracks) is kept and coded on its own, so a
+whole `.mkv` with video also works, though only its audio shrinks. Inside,
+the track's packets go through the Ogg coders as an Ogg stream that is never
+written out, and decoding puts them back where they were in the file.
+
+Vorbis and Opus have no raw stream format of their own: their packets need
+framing to be told apart, and Ogg and Matroska are where that framing lives.
+That is why balrogg takes the Matroska file itself as the "raw" form. Tracks
+with content encodings (header stripping, compression, encryption) are
+refused, as is a file whose track is damaged.
 
 ## Installation
 
@@ -111,4 +135,5 @@ make
 ```
 
 DOS batch mode replaces the extension and runs serially. `song.ogg` becomes
-`song.blr`, then expands to `song.ogg` or `song.opu` for Opus.
+`song.blr`, then expands to `song.ogg`, `song.opu` for Opus or `song.mkv` for
+Matroska.

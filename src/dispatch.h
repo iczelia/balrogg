@@ -19,11 +19,12 @@
 /*  What a file holds, as the dispatcher sees it.  */
 enum {
   F_READ = -2, F_BAD = -1, F_UNKNOWN = 0, F_VORBIS = 1, F_OPUS = 2, F_MP3 = 3,
-  F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7
+  F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7, F_MKV = 8
 };
 
 int blr_sniff(const char * path);
 int blr_is_opus_archive(const char * path);
+int blr_is_mkv_archive(const char * path);
 
 #define BLR_VERIFY 1
 #define BLR_OWNOUT 2   /* out is a temporary of the caller's: removed on failure */

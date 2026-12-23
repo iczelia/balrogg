@@ -1704,6 +1704,88 @@ static void t_verify(void) {
   xt_unlink(arc);  xt_unlink(ref);  xt_unlink(log);
 }
 
+/*  Matroska and WebM: the file comes back byte for byte, a damaged file
+    is coded or refused but never comes back different, and a damaged
+    archive is refused.  */
+static void t_matroska(void) {
+  static const char * const NAMES[] = {
+    "mkv_vorbis.mka", "opus_speech.webm", "opus_live51.webm", "av_ffv1.mkv"
+  };
+  const char * arc = xt_tmp("mkv.blr"), * arc2 = xt_tmp("mkv2.blr");
+  const char * out = xt_tmp("mkv.out"), * bad = xt_tmp("mkvbad.mkv");
+  const char * log = xt_tmp("mkv.log");
+  char args[8192];
+  int i, k;
+  xt_section_begin("cli matroska");
+  Fi((int) ARRAY_LEN(NAMES),
+    const char * fx = xt_fixture(xt_data, NAMES[i]);
+    u8 * b;
+    sz n;
+    xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
+    sprintf(args, "-2 e \"%s\" \"%s\"", fx, arc);
+    if (xt_run(args, log)) { CHECK(0, "%s encodes", NAMES[i]);  continue; }
+    CHECK(xt_file_size(arc) < xt_file_size(fx), "%s: the archive is smaller",
+          NAMES[i]);
+    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
+          "%s comes back byte for byte", NAMES[i]);
+    sprintf(args, "--verify -2 e \"%s\" \"%s\"", fx, arc2);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
+          "%s: --verify passes and the archive is the same", NAMES[i]);
+    /* damaged inputs */
+    b = slurp(fx, &n);
+    for (k = 0; k < 6; k++) {
+      sz cut = k < 3 ? n * (sz) (k + 1) / 4 : n;
+      sz at = n / 7 * (sz) (k + 1);
+      int rc;
+      if (k >= 3 && at < n) b[at] ^= 0x21;
+      spew(bad, b, cut);
+      if (k >= 3 && at < n) b[at] ^= 0x21;
+      xt_unlink(arc2);  xt_unlink(out);
+      sprintf(args, "-1 e \"%s\" \"%s\"", bad, arc2);
+      rc = xt_run(args, log);
+      if (rc == 0) {
+        sprintf(args, "d \"%s\" \"%s\"", arc2, out);
+        CHECK(xt_run(args, log) == 0 && xt_same_file(bad, out),
+              "%s damaged (%d) comes back byte for byte", NAMES[i], k);
+      } else CHECK(rc == BLR_EXIT_REFUSED, "%s damaged (%d): exit %d",
+                   NAMES[i], k, rc);
+    }
+    xfree(b);
+    /* damaged archives */
+    b = slurp(arc, &n);
+    for (k = 0; k < 6; k++) {
+      sz at = 23 + (n - 24) / 6 * (sz) k;
+      int rc;
+      if (k < 2) spew(bad, b, k ? n - 1 : n / 2);
+      else { b[at] ^= 0x10;  spew(bad, b, n);  b[at] ^= 0x10; }
+      xt_unlink(out);
+      sprintf(args, "d \"%s\" \"%s\"", bad, out);
+      rc = xt_run(args, log);
+      CHECK((rc == BLR_EXIT_REFUSED && xt_file_size(out) < 0) ||
+            (rc == 0 && xt_same_file(fx, out)),
+            "%s: damaged archive (%d): exit %d", NAMES[i], k, rc);
+    }
+    xfree(b));
+  {
+    const char * fx = xt_fixture(xt_data, "mkv_vorbis.mka");
+    u8 * b;
+    sz n, j;
+    b = slurp(fx, &n);
+    for (j = 0; j + 8 <= n; j++)
+      if (!memcmp(b + j, "A_VORBIS", 8)) { b[j + 7] = 'Z';  break; }
+    spew(bad, b, n);
+    xfree(b);
+    xt_unlink(arc2);
+    sprintf(args, "e \"%s\" \"%s\"", bad, arc2);
+    CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
+          xt_file_contains(log, "no Vorbis or Opus track"),
+          "a Matroska file without a Vorbis or Opus track is refused");
+  }
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(bad);
+  xt_unlink(log);
+}
+
 void xt_run_cli(void) {
   if (!xt_binary || !xt_data) {
     xt_section_begin("cli");
@@ -1732,4 +1814,5 @@ void xt_run_cli(void) {
   t_codec_choices();
   t_levels();
   t_verify();
+  t_matroska();
 }
