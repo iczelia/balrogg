@@ -67,8 +67,8 @@ The flags `-1` through `-20` select effort.  The default effort level `-8`.
 | --- | --- |
 | 0 | Success |
 | 1 | Malformed, unsupported, or unrecognized input |
-| 2 | Usage error, or batch outputs that clash |
-| 3 | File access error, an existing output without `-f`, or an output that is the input |
+| 2 | Usage error |
+| 3 | File access error |
 | 4 | Internal error |
 
 Batch mode returns the highest nonzero status reported by any file.
