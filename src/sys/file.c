@@ -21,6 +21,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <fcntl.h>
 #ifdef BLR_DOS
 #define fseeko fseek
 #define ftello ftell
@@ -297,6 +298,10 @@ blr_file * bf_open(const char * path, int write) {
   FATAL_UNLESS((uintmax_t) len <= SIZE_MAX,
                "%s is too large for this build", path);
   f = new_file(h, write, (sz) len);
+  if (write) {
+    struct stat st;
+    f->seq = fstat(fileno(h), &st) || !S_ISREG(st.st_mode);
+  }
 #endif
   if (!write && bm_file(&f->map, f->handle, 0, f->len, 0)) f->memory = f->map.p;
   if (write) doom_made(path, f->handle);
@@ -641,7 +646,84 @@ void bf_close(blr_file * f) {
   }
   if (f->heap) xfree(f->heap);
   else xfree(f->buf);
+  if (f->tmp) { remove(f->tmp);  bf_doom_temp(f->tmp, 0);  xfree(f->tmp); }
   xfree(f->ext);  xfree(f->xs);  xfree(f);
+}
+
+int bf_inorder(const blr_file * f) { return f->pipe || f->seq; }
+
+int bf_create_new(const char * path) {
+#ifdef BLR_WIN32
+  HANDLE h = blr_win_open(path, GENERIC_WRITE, 0, CREATE_NEW,
+                          FILE_ATTRIBUTE_NORMAL);
+  if (h == INVALID_HANDLE_VALUE)
+    return GetLastError() == ERROR_FILE_EXISTS ? 0 : -1;
+  CloseHandle(h);
+  return 1;
+#else
+  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+  if (fd < 0) return errno == EEXIST ? 0 : -1;
+  close(fd);
+  return 1;
+#endif
+}
+
+static const char * scratch_dir(sz * n) {
+  static const char * const env[] = { "TMPDIR", "TEMP", "TMP" };
+  const char * d;
+  int i;
+  Fi(3, if ((d = getenv(env[i])) && *d) { *n = strlen(d);  return d; });
+#if defined(BLR_WIN32) || defined(BLR_DOS)
+  *n = 1;  return ".";
+#else
+  *n = 4;  return "/tmp";
+#endif
+}
+
+/*  Names are tried from a seed until one can be created; nothing else
+    picks them, so no clock or counter is needed.  */
+blr_file * bf_scratch(const char * out) {
+  const char * dir, * base = out, * p;
+  char * t;
+  sz dn;
+  unsigned long k = (unsigned long) (size_t) &out * 2654435761UL;
+  int i, r = -1;
+  blr_file * f;
+  if (!out || blr_vfind(out)) return bf_heap();
+  for (p = out; *p; p++) {
+    k = (k ^ (unsigned char) *p) * 16777619UL;
+    if (*p == '/' || *p == '\\' || *p == ':') base = p + 1;
+  }
+#if defined(BLR_WIN32) && !defined(BLR_WIN_LEGACY)
+  k ^= (unsigned long) GetCurrentProcessId();
+#elif !defined(BLR_WIN32) && !defined(BLR_DOS)
+  k ^= (unsigned long) getpid() << 8;
+#endif
+  if (disk_special(out)) dir = scratch_dir(&dn);
+  else { dir = out;  dn = (sz) (base - out); }
+  t = xmalloc(dn + strlen(base) + 32);
+  memcpy(t, dir, dn);
+  if (disk_special(out) && dn && dir[dn - 1] != '/' && dir[dn - 1] != '\\')
+    t[dn++] = '/';
+  for (i = 0; i < 64; i++) {
+    k = k * 1103515245UL + 12345;
+#if defined(BLR_DOS)
+    sprintf(t + dn, "blr%05lu.tmp", (k >> 8) % 100000);
+#else
+    sprintf(t + dn, ".balrogg-%06lx.tmp", (k >> 8) & 0xFFFFFF);
+#endif
+    if ((r = bf_create_new(t)) != 0) break;
+  }
+  if (r <= 0) {
+    xfree(t);
+    FATAL_CODE(BLR_EXIT_IO, "cannot create a temporary file for %s", out);
+  }
+  bf_doom_temp(t, 1);
+  { int j = doom_find(t);
+    if (j > 0) doom[j].made = 1; }
+  f = bf_open(t, 1);
+  f->tmp = t;
+  return f;
 }
 
 void bf_readmeta(blr_file * f, sz at, void * out, sz n) {

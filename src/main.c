@@ -262,22 +262,6 @@ static unsigned long tmp_seed(const char * out) {
   return s;
 }
 
-static int tmp_make(const char * path) {
-#if defined(BLR_WIN32)
-  HANDLE h = blr_win_open(path, GENERIC_WRITE, 0, CREATE_NEW,
-                          FILE_ATTRIBUTE_NORMAL);
-  if (h == INVALID_HANDLE_VALUE)
-    return GetLastError() == ERROR_FILE_EXISTS ? 0 : -1;
-  CloseHandle(h);
-  return 1;
-#else
-  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
-  if (fd < 0) return errno == EEXIST ? 0 : -1;
-  close(fd);
-  return 1;
-#endif
-}
-
 static char * tmp_open(const char * out) {
   static unsigned long k;
   const char * base = base_of(out);
@@ -293,7 +277,7 @@ static char * tmp_open(const char * out) {
 #else
     sprintf(t + dn, ".%s.blr-tmp.%06lx", base, (k >> 8) & 0xFFFFFF);
 #endif
-    if ((r = tmp_make(t)) > 0) return t;
+    if ((r = bf_create_new(t)) > 0) return t;
     if (r < 0) break;
   }
   xfree(t);
