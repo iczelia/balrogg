@@ -58,3 +58,7 @@ conftest.*
 
 /build-dos/
 /fuzz/cmmix_sse2.o
+/tests/t_api
+/tests/t_api.exe
+/tests/t_frame
+/tests/t_frame.exe

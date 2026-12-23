@@ -178,8 +178,8 @@ balrogg_prof_LDADD += libbalrogg_armcrc.a
 endif
 
 ##  Test suite linked to the library and built binary.
-check_PROGRAMS = tests/t_suite tests/t_api
-TESTS = tests/t_suite tests/t_api
+check_PROGRAMS = tests/t_suite tests/t_api tests/t_frame
+TESTS = tests/t_suite tests/t_api tests/t_frame
 
 tests_t_suite_SOURCES = tests/t_suite.c tests/t_harness.c tests/t_unit.c \
                         tests/t_layers.c tests/t_files.c tests/t_cli.c tests/t_comments.c
@@ -188,6 +188,10 @@ tests_t_suite_LDADD = $(BLR_LIBS)
 
 tests_t_api_SOURCES = tests/t_api.c
 tests_t_api_LDADD = $(BLR_LIBS)
+
+tests_t_frame_SOURCES = tests/t_frame.c plugin/frame.c
+tests_t_frame_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/plugin
+tests_t_frame_LDADD = $(BLR_LIBS)
 
 if BLR_IS_WINDOWS
 check_PROGRAMS += tests/t_wincrt
@@ -232,7 +236,8 @@ EXTRA_DIST = \
   contrib/check-win-pe.sh contrib/check-win-unicode.py \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
-  contrib/dos/run-suite.sh
+  contrib/dos/run-suite.sh \
+  plugin/frame.h plugin/thr.h
 
 
 .PHONY: check-full check-torture check-regress check-simd win95-check windows-check \
