@@ -51,10 +51,12 @@ BLR_MOD = src/mod/mod.c src/mod/lay.c src/mod/code.c src/mod/patfast.c \
   src/mod/lstm.c src/mod/lstmw.c
 BLR_IT_PARTS = src/it/st.c src/it/pt.c src/it/xm.c
 BLR_IT = src/it/it.c src/it/lay.c src/it/code.c src/it/s16.c src/it/itz.c
-BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) $(BLR_OPUS_PARSE)
+BLR_SOURCES = src/dispatch.c src/api.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
 BLR_SOURCES += src/sys/win32.c
 endif
+
+include_HEADERS = src/balrogg.h
 
 noinst_HEADERS = \
   src/dispatch.h src/sys/common.h src/sys/op.h src/sys/map.h src/sys/file.h src/sys/cpu.h src/sys/crc.h src/sys/crchw.h src/sys/prof.h src/sys/win32.h \
@@ -176,13 +178,16 @@ balrogg_prof_LDADD += libbalrogg_armcrc.a
 endif
 
 ##  Test suite linked to the library and built binary.
-check_PROGRAMS = tests/t_suite
-TESTS = tests/t_suite
+check_PROGRAMS = tests/t_suite tests/t_api
+TESTS = tests/t_suite tests/t_api
 
 tests_t_suite_SOURCES = tests/t_suite.c tests/t_harness.c tests/t_unit.c \
                         tests/t_layers.c tests/t_files.c tests/t_cli.c tests/t_comments.c
 tests_t_suite_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/tests
 tests_t_suite_LDADD = $(BLR_LIBS)
+
+tests_t_api_SOURCES = tests/t_api.c
+tests_t_api_LDADD = $(BLR_LIBS)
 
 if BLR_IS_WINDOWS
 check_PROGRAMS += tests/t_wincrt
