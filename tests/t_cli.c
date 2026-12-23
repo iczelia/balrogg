@@ -640,14 +640,16 @@ static sz sum_at(const u8 * a, sz n) {
 }
 
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
-static int piped(const char * arc, const char * out, const char * log) {
+/*  Decode to a pipe; env goes before the command, as TMPDIR=dir.  */
+static int piped_env(const char * env, const char * arc, const char * out,
+                     const char * log) {
   char cmd[8192];
   const char * st = xt_tmp("sum.rc");
   long rc = -1;
   FILE * f;
   xt_unlink(st);
-  sprintf(cmd, "{ \"%s\" d \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; } "
-               "| cat > \"%s\"", xt_binary, arc, log, st, out);
+  sprintf(cmd, "{ %s \"%s\" d \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; } "
+               "| cat > \"%s\"", env, xt_binary, arc, log, st, out);
   if (system(cmd) == -1) return -1;
   if ((f = fopen(st, "r"))) {
     if (fscanf(f, "%ld", &rc) != 1) rc = -1;
@@ -655,6 +657,56 @@ static int piped(const char * arc, const char * out, const char * log) {
   }
   xt_unlink(st);
   return (int) rc;
+}
+
+static int piped(const char * arc, const char * out, const char * log) {
+  return piped_env("", arc, out, log);
+}
+
+/*  The scratch files a decode leaves in a directory.  */
+static int scratch_left(const char * dir) {
+  DIR * d = opendir(dir);
+  struct dirent * e;
+  int n = 0;
+  if (!d) return 0;
+  while ((e = readdir(d)))
+    if (!strncmp(e->d_name, ".balrogg-", 9)) n++;
+  closedir(d);
+  return n;
+}
+
+/*  Decode in to /dev/null and through a pipe, with the temporary directory
+    named or, when the archive needs no scratch file, missing.  */
+static void special_ok(const char * in, const char * what, int scratch) {
+  char args[8192], env[4200], dir[4096];
+  const char * arc = xt_tmp("sp.blr"), * out = xt_tmp("sp.out");
+  const char * log = xt_tmp("sp.log"), * td = xt_tmp("sp.dir"), * sl;
+  sprintf(args, "-2 e \"%s\" \"%s\"", in, arc);
+  if (xt_run(args, log)) { CHECK(0, "%s: encodes", what);  return; }
+  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
+        "%s: decodes to a file", what);
+  strcpy(dir, out);
+  sl = strrchr(dir, '/');
+  if (sl) dir[sl - dir] = 0;
+  else strcpy(dir, ".");
+  CHECK(!scratch_left(dir), "%s: no scratch file beside the output", what);
+  sprintf(args, "d \"%s\" /dev/null", arc);
+  CHECK(xt_run(args, log) == 0, "%s: decodes to /dev/null", what);
+  xt_mkdir(td);
+  sprintf(env, "TMPDIR=\"%s\"", td);
+  xt_unlink(out);
+  CHECK(piped_env(env, arc, out, log) == 0 && xt_same_file(in, out),
+        "%s: decodes through a pipe", what);
+  CHECK(!scratch_left(td), "%s: no scratch file left in TMPDIR", what);
+  xt_rmdir(td);
+  if (!scratch) {
+    sprintf(env, "TMPDIR=\"%s\"", td);
+    xt_unlink(out);
+    CHECK(piped_env(env, arc, out, log) == 0 && xt_same_file(in, out),
+          "%s: decodes through a pipe with no temporary directory", what);
+  }
+  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 #endif
 
@@ -1743,6 +1795,56 @@ static void t_mux(void) {
   xt_unlink(in);
 }
 
+/*  Every kind of archive decodes to a device and through a pipe: those
+    with gaps, strips or interleaved pages through a scratch file.  */
+static void t_special(void) {
+#ifdef XT_POSIX
+  static const struct { const char * name;  int scratch; } F[] = {
+    { "tiny.ogg", 0 }, { "chain3.ogg", 0 }, { "silence_st_64k.opus", 0 },
+    { "cbr128_tags.mp3", 0 }, { "theora_vorbis.ogv", 1 },
+    { "vorbis_cut.ogg", 1 }, { "opus_cut.opus", 1 }, { "mux_vv.ogg", 1 },
+    { "mux_vo_chain.ogg", 1 }, { "theora_vorbis_opus.ogv", 1 }
+  };
+  const char * in = xt_tmp("sp.ogg");
+  sz i, na, nb;
+  u8 * a, * b;
+  obuf o;
+  xt_section_begin("cli special outputs");
+  Fi(sizeof F / sizeof *F,
+    special_ok(xt_fixture(xt_data, F[i].name), F[i].name, F[i].scratch));
+  a = slurp(xt_fixture(xt_data, "sweep.ogg"), &na);
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, (const u8 *) "ID3\3\0\0\0\0\0\x10", 10);
+  { u8 z[16];  memset(z, 0, sizeof z);  ob_put(&o, z, 16); }
+  ob_put(&o, a, na);
+  spew(in, o.b, o.n);
+  special_ok(in, "an ID3v2 tag before Vorbis", 1);
+  xfree(o.b);  xfree(a);
+  a = slurp(xt_fixture(xt_data, "tiny.ogg"), &na);
+  b = slurp(xt_fixture(xt_data, "silence_st_64k.opus"), &nb);
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, a, na);  ob_put(&o, b, nb);
+  spew(in, o.b, o.n);
+  special_ok(in, "Vorbis then Opus", 0);
+  o.n = 0;
+  ob_put(&o, (const u8 *) "junk before the first page", 26);
+  ob_put(&o, a, na);  ob_put(&o, b, nb);
+  spew(in, o.b, o.n);
+  special_ok(in, "junk, Vorbis then Opus", 1);
+  o.n = 0;
+  ob_put(&o, b, nb);  ob_put(&o, a, na);  ob_put(&o, a, na);
+  reserial(o.b + nb + na, na, 0x00330001UL);
+  spew(in, o.b, o.n);
+  special_ok(in, "Opus then two Vorbis links", 0);
+  o.n = 0;
+  ob_put(&o, a, na);  ob_put(&o, b, nb);  ob_put(&o, a, na);
+  reserial(o.b + nb + na, na, 0x00330001UL);
+  spew(in, o.b, o.n);
+  special_ok(in, "Vorbis, Opus and Vorbis again", 1);
+  xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
+#endif
+}
+
 static void t_stored(void) {
   char args[8192];
   const char * in = xt_tmp("store.opus"), * arc = xt_tmp("store.blr");
@@ -1774,6 +1876,9 @@ static void t_stored(void) {
   sprintf(args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
         "a stored file expands");
+#ifdef XT_POSIX
+  special_ok(in, "a stored file", 0);
+#endif
   a = slurp(arc, &m);
   a[m - 7] ^= 4;  spew(arc, a, m);
   xt_unlink(out);
@@ -2011,6 +2116,7 @@ void xt_run_cli(void) {
   t_cut_packets();
   t_mux();
   t_mixed();
+  t_special();
   t_stored();
   t_packet_edges();
   t_progress();

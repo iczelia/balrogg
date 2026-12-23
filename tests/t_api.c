@@ -245,6 +245,15 @@ static void t_callbacks(void) {
   CHECK(blr_decode_cb(h, rd, &s, wr, &k) == BLR_E_IO,
         "a failing write callback stops the call");
   free(k.b.b);
+  for (i = 0; i < N; i++) {
+    if (!arc[i].b) continue;
+    memset(&k, 0, sizeof k);
+    s.b = &arc[i];  s.at = 0;  s.step = 777;  s.fail_at = -1;
+    CHECK(blr_decode_cb(h, rd, &s, wr, &k) == BLR_OK &&
+          same(k.b.b, k.b.n, &in[i]), "%s: decodes to a write callback (%s)",
+          NAMES[i], blr_message(h));
+    free(k.b.b);
+  }
   blr_free(h);
 }
 
@@ -347,6 +356,15 @@ static void t_stored(const char * data, const char * bin) {
   CHECK(out && blr_decode(h, out, n, &dec, &m) == BLR_OK && same(dec, m, &x),
         "a stored archive decodes");
   blr_release(dec);  dec = NULL;
+  if (out) {
+    src s;
+    sink k;
+    s.b = &a;  s.at = 0;  s.step = 333;  s.fail_at = -1;
+    memset(&k, 0, sizeof k);
+    CHECK(blr_decode_cb(h, rd, &s, wr, &k) == BLR_OK && same(k.b.b, k.b.n, &x),
+          "a stored archive decodes to a write callback");
+    free(k.b.b);
+  }
   if (out && n > 23) {
     ((unsigned char *) out)[n - 1] ^= 1;
     CHECK(blr_decode(h, out, n, &dec, &m) != BLR_OK && !dec,
