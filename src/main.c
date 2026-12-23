@@ -28,9 +28,12 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <signal.h>
+#include <time.h>
 #ifdef BLR_WIN32
 #include "sys/win32.h"
 #else
+#include <fcntl.h>
 #include <sys/stat.h>
 #endif
 #ifdef HAVE_UNISTD_H
@@ -69,6 +72,7 @@ static void usage(FILE * to) {
     "  -1 .. -%-6d effort: each level is slower and smaller than the one\n"
     "                below it; -%d is the default; decoding needs no level\n"
     "  -b, --batch   process every remaining path\n"
+    "  -f, --force   replace outputs that exist\n"
     "  -j, --jobs=N  process N files at once\n"
     "  -p, --progress show tuning and codec progress on stderr\n"
     "  --progress-lines write progress as separate log lines\n"
@@ -208,6 +212,17 @@ static bytes_t file_size(const char * path) {
 
 #endif
 
+static const char * base_of(const char * p) {
+  const char * b = p;
+  for (; *p; p++)
+    if (*p == '/'
+#if defined(BLR_WIN32) || defined(BLR_DOS)
+        || *p == '\\' || *p == ':'
+#endif
+       ) b = p + 1;
+  return b;
+}
+
 static int same_file(const char * a, const char * b) {
   fid x, y;
   if (!strcmp(a, b)) return 1;
@@ -249,20 +264,203 @@ static int check_sum(const char * in, const char * out) {
   return BLR_EXIT_REFUSED;
 }
 
+/*  A regular output is written to a temporary beside it, created
+    exclusively, and renamed over the real name only once it is whole
+    and checked; nothing else is left behind on failure, exit or a
+    signal.  Special outputs (devices, pipes) are written directly.  */
+static int blr_force;
+static char * volatile live_tmp;
+
+static int exists(const char * path) {
+#if defined(BLR_WIN32)
+  return blr_win_attrs(path) != INVALID_FILE_ATTRIBUTES;
+#elif defined(BLR_DOS)
+  struct stat st;
+  return !stat(path, &st);
+#else
+  struct stat st;
+  return !lstat(path, &st);
+#endif
+}
+
+static void tmp_drop(void) {
+  char * t = live_tmp;
+  live_tmp = NULL;
+  if (t) { remove(t);  xfree(t); }
+}
+
+#if defined(BLR_WIN32)
+static BOOL WINAPI on_ctrl(DWORD ev) {
+  char * t = live_tmp;
+  (void) ev;
+  bf_doomed_remove();
+  if (t) remove(t);
+  ExitProcess(0xC000013AUL);
+  return TRUE;
+}
+#else
+static void on_signal(int sig) {
+  char * t = live_tmp;
+  if (t) unlink(t);
+  bf_doomed_unlink();
+  signal(sig, SIG_DFL);
+  raise(sig);
+}
+#endif
+
+static void tmp_hooks(void) {
+  atexit(tmp_drop);
+#if defined(BLR_WIN32)
+  SetConsoleCtrlHandler(on_ctrl, TRUE);
+#else
+  signal(SIGINT, on_signal);  signal(SIGTERM, on_signal);
+#ifdef SIGHUP
+  signal(SIGHUP, on_signal);
+#endif
+#endif
+}
+
+static unsigned long tmp_seed(void) {
+  unsigned long s = (unsigned long) time(NULL) * 2654435761UL;
+#if defined(BLR_WIN32)
+  s ^= (unsigned long) GetCurrentProcessId();
+#elif !defined(BLR_DOS)
+  s ^= (unsigned long) getpid() << 8;
+#endif
+  return s;
+}
+
+static int tmp_make(const char * path) {
+#if defined(BLR_WIN32)
+  HANDLE h = blr_win_open(path, GENERIC_WRITE, 0, CREATE_NEW,
+                          FILE_ATTRIBUTE_NORMAL);
+  if (h == INVALID_HANDLE_VALUE)
+    return GetLastError() == ERROR_FILE_EXISTS ? 0 : -1;
+  CloseHandle(h);
+  return 1;
+#else
+  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+  if (fd < 0) return errno == EEXIST ? 0 : -1;
+  close(fd);
+  return 1;
+#endif
+}
+
+static char * tmp_open(const char * out) {
+  static unsigned long k;
+  const char * base = base_of(out);
+  sz dn = (sz) (base - out);
+  char * t = xmalloc(dn + strlen(base) + 24);
+  int i, r;
+  if (!k) k = tmp_seed();
+  memcpy(t, out, dn);
+  for (i = 0; i < 64; i++) {
+    k = k * 1103515245UL + 12345;
+#if defined(BLR_DOS)
+    sprintf(t + dn, "blr%05lu.tmp", (k >> 8) % 100000);
+#else
+    sprintf(t + dn, ".%s.blr-tmp.%06lx", base, (k >> 8) & 0xFFFFFF);
+#endif
+    if ((r = tmp_make(t)) > 0) return t;
+    if (r < 0) break;
+  }
+  xfree(t);
+  return NULL;
+}
+
+static void sync_dir(const char * out) {
+#if !defined(BLR_WIN32) && !defined(BLR_DOS) && defined(HAVE_FSYNC)
+  const char * base = base_of(out);
+  sz dn = (sz) (base - out);
+  char * d = xmalloc(dn + 2);
+  int fd;
+  memcpy(d, out, dn);  strcpy(d + dn, ".");
+  fd = open(d, O_RDONLY);
+  xfree(d);
+  if (fd < 0) return;
+  while (fsync(fd) && errno == EINTR);
+  close(fd);
+#else
+  (void) out;
+#endif
+}
+
+/*  0 when the temporary now has the real name, 1 when an output
+    appeared meanwhile and -f was not given, -1 on an error.  */
+static int tmp_commit(const char * t, const char * out) {
+#if defined(BLR_WIN32) && defined(BLR_WIN_LEGACY)
+  if (MoveFileA(t, out)) return 0;
+  if (GetFileAttributesA(out) == INVALID_FILE_ATTRIBUTES) return -1;
+  if (!blr_force) return 1;
+  return DeleteFileA(out) && MoveFileA(t, out) ? 0 : -1;
+#elif defined(BLR_WIN32)
+  wchar_t * a = blr_win_path(t), * b = blr_win_path(out);
+  BOOL ok = a && b && MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH |
+                                  (blr_force ? MOVEFILE_REPLACE_EXISTING : 0));
+  DWORD e = GetLastError();
+  free(a);  free(b);
+  if (ok) return 0;
+  return e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS ? 1 : -1;
+#elif defined(BLR_DOS)
+  if (exists(out)) {
+    if (!blr_force) return 1;
+    if (remove(out)) return -1;
+  }
+  return rename(t, out) ? -1 : 0;
+#else
+  if (!blr_force) {
+    if (!link(t, out)) { unlink(t);  sync_dir(out);  return 0; }
+    if (errno == EEXIST) return 1;
+    if (exists(out)) return 1;
+  }
+  if (rename(t, out)) return -1;
+  sync_dir(out);
+  return 0;
+#endif
+}
+
+static int run_one(int enc, const char * in, const char * to,
+                   int level) {
+  int rc;
+  bf_doom(to);
+  arc_sum_set(0);
+  rc = code_one(enc, in, to, level);
+  if (!rc && !enc) rc = check_sum(in, to);
+  if (rc) bf_doomed_remove();
+  bf_doom(NULL);
+  return rc;
+}
+
 static int do_one(int enc, const char * in, const char * out,
                   int level) {
+  char * t;
+  int rc;
   if (same_file(in, out)) {
     fprintf(stderr, "balrogg: %s is both input and output\n", in);
     return BLR_EXIT_IO;
   }
-  { int rc;
-    bf_doom(out);
-    arc_sum_set(0);
-    rc = code_one(enc, in, out, level);
-    if (!rc && !enc) rc = check_sum(in, out);
-    if (rc) bf_doomed_remove();
-    bf_doom(NULL);
-    return rc; }
+  if (bf_special(out)) return run_one(enc, in, out, level);
+  if (!blr_force && exists(out)) {
+    fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
+    return BLR_EXIT_IO;
+  }
+  if (!(t = tmp_open(out))) {
+    fprintf(stderr, "balrogg: cannot create a temporary file beside %s\n",
+            out);
+    return BLR_EXIT_IO;
+  }
+  live_tmp = t;
+  rc = run_one(enc, in, t, level);
+  if (!rc) {
+    int c = tmp_commit(t, out);
+    if (c > 0)
+      fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
+    else if (c < 0)
+      fprintf(stderr, "balrogg: cannot rename the output to %s\n", out);
+    if (c) rc = BLR_EXIT_IO;
+  }
+  tmp_drop();
+  return rc;
 }
 
 static int code_one(int enc, const char * in, const char * out,
@@ -424,17 +622,6 @@ static int name_cmp(const char * a, const char * b, int on) {
   return fold((u8) *a, on) - fold((u8) *b, on);
 }
 
-static const char * base_of(const char * p) {
-  const char * b = p;
-  for (; *p; p++)
-    if (*p == '/'
-#if defined(BLR_WIN32) || defined(BLR_DOS)
-        || *p == '\\' || *p == ':'
-#endif
-       ) b = p + 1;
-  return b;
-}
-
 /*  A batch job's output is keyed by its file identity when it exists,
     else by its directory's identity and its name, so spellings, links
     and folded case all meet; t 3 catches one input named twice into one
@@ -564,9 +751,10 @@ static void pool_spawn(pool * p, const char * in, const char * out,
   BOOL ok;
   if (p->jobs > MAXIMUM_WAIT_OBJECTS) p->jobs = MAXIMUM_WAIT_OBJECTS;
   while (p->live >= p->jobs) pool_reap(p);
-  sprintf(cmd, "%s %s %s %s -- %s %s %s", qself, p->lev,
+  sprintf(cmd, "%s %s %s %s %s -- %s %s %s", qself, p->lev,
           blr_progress_enabled ? "--progress-lines" : "",
-          blr_no_mmap ? "--no-mmap" : "", p->enc ? "e" : "d", qin, qout);
+          blr_no_mmap ? "--no-mmap" : "", blr_force ? "-f" : "",
+          p->enc ? "e" : "d", qin, qout);
   ok = blr_win_spawn(p->self, cmd, &pi);
   xfree(qin);  xfree(qout);  xfree(qself);  xfree(cmd);
   if (!ok) {
@@ -672,6 +860,7 @@ int main(int argc, char ** argv) {
     { 'h', no_argument, "help" },
     { 'v', no_argument, "version" },
     { 'b', no_argument, "batch" },
+    { 'f', no_argument, "force" },
     { 'j', required_argument, "jobs" },
     { 'p', no_argument, "progress" },
     { 256, no_argument, "progress-lines" },
@@ -692,6 +881,7 @@ int main(int argc, char ** argv) {
   set.style = YARG_STYLE_UNIX;
 
   blr_memcap();
+  tmp_hooks();
 
 #ifdef BLR_PROFILE
   { const char * pd = getenv("BLR_PROF_DIR");
@@ -725,6 +915,7 @@ int main(int argc, char ** argv) {
     if (c == 'h') { yarg_destroy(r);  usage(stdout);  return BLR_EXIT_OK; }
     if (c == 'v') { yarg_destroy(r);  version();  return BLR_EXIT_OK; }
     if (c == 'b') batch = 1;
+    if (c == 'f') blr_force = 1;
     if (c == 'p') blr_progress_enabled = 1;
     if (c == 256) blr_progress_enabled = 2;
     if (c == 257) blr_no_mmap = 1;

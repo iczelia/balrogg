@@ -177,6 +177,13 @@ void bf_doomed_remove(void) {
   }
 }
 
+#ifndef BLR_WIN32
+void bf_doomed_unlink(void) {
+  int i;
+  Fi(DOOM_N, if (doom[i].path && doom[i].made) unlink(doom[i].path));
+}
+#endif
+
 static blr_file * new_file(void * handle, int write, sz len) {
   blr_file * f = xcalloc(1, sizeof *f);
   f->handle = handle;  f->writable = write;  f->len = f->disklen = len;
