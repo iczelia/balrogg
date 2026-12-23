@@ -18,6 +18,7 @@
 #include "fmt/ogg.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
+#include "flac/flac.h"
 
 static const int VB_ENDS[2] = { 126, 142 };
 
@@ -407,6 +408,124 @@ static void t_mp3_windows(void) {
   xfree(t);
 }
 
+/*  Packs and unpacks in each configuration; a refusal passes when may.  */
+static void flac_rt(const char * in, const char * name, const int * cfg,
+                    int ncfg, long * sizes, int may) {
+  const char * arc = xt_tmp("f.blr"), * out = xt_tmp("f.out");
+  int i;
+  Fi(ncfg,
+    int r = flac_pack(in, arc, cfg[i]);
+    if (r == BLR_EXIT_REFUSED && may) break;
+    CHECK(!r && !flac_unpack(arc, out) && xt_same_file(in, out),
+          "%s: not lossless in FLAC configuration %d", name, cfg[i]);
+    if (sizes) sizes[i] += xt_file_size(arc));
+  xt_unlink(arc);  xt_unlink(out);
+}
+
+static int flac_cfgs(int * cfg) {
+  int n = 0, i;
+  Fi(100, if (flac_config(FLAC_CFG0 + i)) cfg[n++] = FLAC_CFG0 + i);
+  return n;
+}
+
+static void t_flac(void) {
+  static const char * const EXT[2] = { ".flac", ".oga" };
+  int cfg[100], n = flac_cfgs(cfg), e, j;
+  long sizes[100], in = 0;
+  xt_section_begin("flac round trip");
+  CHECK(n >= 2 && flac_level_cfg(1) == cfg[0] &&
+        flac_level_cfg(20) == cfg[n - 1], "FLAC levels do not span the "
+        "configurations");
+  Fj(n, sizes[j] = 0);
+  for (e = 0; e < 2; e++) {
+    char ** files = xt_files(EXT[e]), ** p;
+    if (!*files) CHECK(0, "no %s fixtures: is BLR_TEST_DATA set?", EXT[e]);
+    for (p = files; *p; p++) {
+      long before[100];
+      int k = flac_sniff(*p);
+      CHECK(k == (e ? FLAC_OGG : FLAC_NATIVE), "%s: sniffed as %d",
+            xt_basename(*p), k);
+      Fj(n, before[j] = sizes[j]);
+      flac_rt(*p, xt_basename(*p), cfg, n, sizes, 0);
+      in += xt_file_size(*p);
+      xt_trace("%-24s %8ld -> %8ld (-1) %8ld (-20)", xt_basename(*p),
+               xt_file_size(*p), sizes[0] - before[0],
+               sizes[n - 1] - before[n - 1]);
+    }
+    xt_files_free(files);
+  }
+  xt_section_begin("flac effort scale");
+  CHECK(sizes[n - 1] < sizes[0] && sizes[0] < in, "FLAC: the last "
+        "configuration (%ld bytes) is not below the first (%ld) below the "
+        "input (%ld)", sizes[n - 1], sizes[0], in);
+}
+
+/*  Damage that keeps the stream readable must come back byte for byte;
+    damage that does not may be refused, never mistaken.  */
+static void t_flac_damage(void) {
+  static const char * const A = "b192_lpc32.flac";
+  static const char * const B = "st_ogg.oga";
+  const char * in = xt_tmp("dmg.flac");
+  int cfg[2], i, j;
+  sz na, nb;
+  u8 * a, * b, * t;
+  xt_rng r;
+  xt_section_begin("flac damaged input");
+  a = slurp(xt_fixture(xt_data, A), &na);
+  b = slurp(xt_fixture(xt_data, B), &nb);
+  t = xmalloc(2 * (na + nb) + 8192);
+  cfg[0] = flac_level_cfg(1);  cfg[1] = flac_level_cfg(8);
+  xt_seed(&r, 9);
+  Fi(14,
+    sz n = 0;
+    const u8 * s = i & 1 ? b : a;
+    sz ns = i & 1 ? nb : na;
+    switch (i >> 1) {
+    case 0: n = ns * 2 / 3;  memcpy(t, s, n);  break;
+    case 1:
+      memcpy(t, s, ns);  n = ns;
+      for (j = (int) ns / 4; j < (int) n; j += 997)
+        t[j] ^= (u8) (1 + xt_next(&r, 255));
+      break;
+    case 2:
+      memcpy(t, s, ns);  n = ns;
+      Fj(3000, t[n++] = (u8) xt_next(&r, 256));
+      break;
+    case 3:
+      memcpy(t, s, ns / 2);  n = ns / 2;
+      Fj(777, t[n++] = (u8) xt_next(&r, 256));
+      memcpy(t + n, s + ns / 2, ns - ns / 2);  n += ns - ns / 2;
+      break;
+    case 4: memcpy(t, s, ns);  memcpy(t + ns, s, ns);  n = 2 * ns;  break;
+    case 5:
+      memcpy(t, s, ns);  n = ns;
+      for (j = 0; j + 1 < (int) n; j++)
+        if (t[j] == 0xFF && (t[j + 1] & 0xFE) == 0xF8 && xt_next(&r, 3) == 0)
+          t[j + 2] ^= 0x10;
+      break;
+    case 6: n = 4096;  Fj((int) n, t[j] = (u8) xt_next(&r, 256));  break;
+    }
+    spew(in, t, n);
+    flac_rt(in, i >> 1 == 0 ? "a cut stream" : i >> 1 == 1 ? "flipped bytes"
+                : i >> 1 == 2 ? "junk after the frames"
+                : i >> 1 == 3 ? "junk between frames"
+                : i >> 1 == 4 ? "a stream twice" : i >> 1 == 5
+                ? "damaged frame headers" : "random bytes", cfg, 2, NULL,
+            i >> 1 == 1 || i >> 1 == 6));
+  spew(in, t, 0);
+  CHECK(flac_pack(in, xt_tmp("f.blr"), cfg[0]) == BLR_EXIT_REFUSED,
+        "an empty file is taken for FLAC");
+  memcpy(t, "fLaC\200\0\0\042", 8);  memset(t + 8, 0, 34);
+  spew(in, t, 42);
+  flac_rt(in, "a STREAMINFO of zeros", cfg, 2, NULL, 1);
+  memcpy(t, "fLaC\0\0\0\042", 8);
+  spew(in, t, 42);
+  CHECK(flac_pack(in, xt_tmp("f.blr"), cfg[0]) == BLR_EXIT_REFUSED,
+        "metadata past the end of the file is taken");
+  xt_unlink(in);  xt_unlink(xt_tmp("f.blr"));
+  xfree(t);  xfree(a);  xfree(b);
+}
+
 void xt_run_files(void) {
   t_vorbis();
   t_opus();
@@ -419,4 +538,6 @@ void xt_run_files(void) {
   t_mp3_damage();
   t_mp3_short_frames();
   t_mp3_windows();
+  t_flac();
+  t_flac_damage();
 }

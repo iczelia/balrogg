@@ -4,6 +4,7 @@
 #include "vorbis/vorbis.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
+#include "flac/flac.h"
 
 static int fz_vb_acm(int i) { return vb_config_acm(vb_config(i)); }
 
@@ -29,6 +30,14 @@ static int fz_mp3_cfg(u8 sel) {
   k = sel % n;
   Fi(100, if (mp3_config(MP_CFG0 + i) && !k--) return MP_CFG0 + i);
   return MP_CFG0;
+}
+
+static int fz_flac_cfg(u8 sel) {
+  int n = 0, i, k;
+  Fi(100, n += flac_config(FLAC_CFG0 + i));
+  k = sel % n;
+  Fi(100, if (flac_config(FLAC_CFG0 + i) && !k--) return FLAC_CFG0 + i);
+  return FLAC_CFG0;
 }
 
 #endif

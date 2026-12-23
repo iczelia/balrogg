@@ -132,6 +132,13 @@ static const char * const MP3[] = {
   "crc_lr48k.mp3", "free_32k.mp3", "nores_32k.mp3", NULL
 };
 
+static const char * const FLAC[] = {
+  "id3_tags_st.flac", "mono8_ff12.flac", "s24_51.flac", "b192_lpc32.flac",
+  "ms_ff.flac", NULL
+};
+
+static const char * const OGA[] = { "st_ogg.oga", "mono_ff.oga", NULL };
+
 typedef struct { char ** v;  int n, cap; } strlist;
 
 static void push(strlist * l, const char * s) {
@@ -208,7 +215,9 @@ const char * xt_fixture(const char * dir, const char * name) {
 char ** xt_files(const char * ext) {
   strlist l;
   const char * const * fx = !strcmp(ext, ".ogg") ? VORBIS
-                          : !strcmp(ext, ".mp3") ? MP3 : OPUS;
+                          : !strcmp(ext, ".mp3") ? MP3
+                          : !strcmp(ext, ".flac") ? FLAC
+                          : !strcmp(ext, ".oga") ? OGA : OPUS;
   l.v = NULL;  l.n = l.cap = 0;
   if (xt_data)
     for (; *fx; fx++) push(&l, xt_fixture(xt_data, *fx));

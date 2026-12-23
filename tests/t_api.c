@@ -42,7 +42,9 @@ static const char * const NAMES[] = {
   "vorbis_cut.ogg", "opus_cut.opus", "id3:sweep.ogg", "mkv_vorbis.mka",
   /* interleaved streams: two Vorbis, a chain of Vorbis with Opus, and
      Theora, Vorbis and Opus */
-  "mux_vv.ogg", "mux_vo_chain.ogg", "theora_vorbis_opus.ogv"
+  "mux_vv.ogg", "mux_vo_chain.ogg", "theora_vorbis_opus.ogv",
+  /* FLAC: native, behind ID3v2 tags, and in Ogg */
+  "mono8_ff12.flac", "id3_tags_st.flac", "id3:ms_ff.flac", "st_ogg.oga"
 };
 #define N (sizeof NAMES / sizeof *NAMES)
 

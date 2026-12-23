@@ -35,7 +35,7 @@ FLAGS=(-g "$OPT" -std=c99 -fno-delete-null-pointer-checks -DHAVE_CONFIG_H
        "-I$BUILD" "-I$TOP/src" "${SAN[@]}")
 test -f "$BUILD/config.h" ||
   { echo "fuzz/build.sh: no config.h in $BUILD; configure first" >&2;  exit 2; }
-HARNESSES=${*:-"enc ogg dec opus odec mp3 mdec cli dmg demux"}
+HARNESSES=${*:-"enc ogg dec opus odec mp3 mdec flac fdec cli dmg demux"}
 OBJ=$OUT/obj
 mkdir -p "$OBJ"
 
@@ -52,7 +52,8 @@ for s in sys/common sys/op sys/map sys/file sys/cpu sys/crc coder/rc coder/model
          vorbis/pack vorbis/vb vorbis/acm vorbis/zc vorbis/dict mp3/mp3 \
          mp3/tab mp3/z \
          mod/mod mod/lay mod/code mod/patfast mod/patcm mod/smpfast mod/smpls \
-         mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz; do
+         mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz \
+         flac/flac flac/frame flac/side flac/model flac/cfg; do
   build "$OBJ/$(echo "$s" | tr / _).o" "$TOP/src/$s.c"
 done
 for s in "$TOP"/src/opus/opus.c "$TOP"/src/opus/acm.c "$TOP"/src/opus/parse/*.c; do

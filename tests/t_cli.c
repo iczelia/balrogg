@@ -62,6 +62,7 @@ static const struct regression {
   { "m03-lookahead-raw-lsf.mp3", "-3", BLR_EXIT_OK, NULL },
   { "m04-lookahead-raw.mp3", "-8", BLR_EXIT_OK, NULL },
   { "m05-free-format-short-length.mp3", "-8", BLR_EXIT_OK, NULL },
+  { "f06-streaminfo-of-1-bit.flac", "-3", BLR_EXIT_OK, NULL },
   { NULL, NULL, 0, NULL }
 };
 
@@ -635,7 +636,7 @@ static void t_mp3_damaged(void) {
 
 static sz sum_at(const u8 * a, sz n) {
   if (!arc_is(a, n)) return 0;
-  return arc_is_mp3(a, n) ? ARC_MP3HDR
+  return arc_is_mp3(a, n) || arc_is_flac(a, n) ? ARC_MP3HDR
        : n > ARC_HDRLEN ? ARC_HDRLEN + ARC_LENLEN : 0;
 }
 
@@ -713,9 +714,10 @@ static void special_ok(const char * in, const char * what, int scratch) {
 static void t_checksum(void) {
   static const char * const FX[] = {
     "tiny.ogg", "chain3.ogg", "silence_st_64k.opus", "lsf22_mono.mp3",
-    "cbr128_tags.mp3"
+    "cbr128_tags.mp3", "id3_tags_st.flac", "st_ogg.oga"
   };
-  static const char * const LEV[] = { "-1", "-8", "-1", "-1", "-4" };
+  static const char * const LEV[] = { "-1", "-8", "-1", "-1", "-4", "-3",
+                                      "-1" };
   static const char * const BT[] = { "sumb0.ogg", "sumb1.opus", "sumb2.mp3" };
   char args[8192], copy[3][64], blr[3][64];
   const char * log = xt_tmp("cli.log"), * arc = xt_tmp("cli.blr");
