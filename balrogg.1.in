@@ -165,6 +165,12 @@ region that serves them otherwise and is unmapped when a file is done.
 .B \-\-no\-mmap
 does the same.
 .TP
+.BR TMPDIR ", " TEMP ", " TMP
+The directory for the temporary file of a decode to a pipe or a device, the
+first of these that is set; otherwise
+.I /tmp
+or, on Windows and DOS, the current directory.
+.TP
 .B BLR_SIMD
 Select the context-mixer kernel on x86.
 .B scalar
@@ -176,9 +182,9 @@ require the requested kernel to be built and supported by the CPU.
 AVX2 also requires OS support for saving XMM and YMM state.
 The default prefers AVX2, then SSE2, then the scalar kernel.
 .SH LIMITS
-Input must be seekable, and so must the output of Ogg archives; MP3 and module
-archives also decode to a pipe. MOD, IT, S3M and XM modules larger than
-1 GiB are stored. An output that is not a regular file, such as a pipe or
+Input and the archive an encode writes must be seekable; every archive decodes
+to a pipe or a device too. MOD, IT, S3M and XM modules larger than 1 GiB are
+stored. An output that is not a regular file, such as a pipe or
 .IR /dev/null ,
 is checked as it is written: on a checksum mismatch the bytes already written
 cannot be taken back, and only the exit status reports it.
@@ -189,8 +195,10 @@ with bad checksums, and the pages of other logical streams, such as Theora,
 Skeleton, FLAC or Speex, are kept as bytes. The first page is looked for in
 the first 64 KiB of the file, or in the 64 KiB after an ID3v2 tag. A file cut
 off inside a page or a packet is accepted; a file cut inside its codec headers
-is refused. Decoding a file whose streams interleave needs disk room for about
-twice the output.
+is refused. Decoding a file whose streams interleave, or decoding a file with
+kept bytes or cut pages to a pipe or a device, writes the pages to a temporary
+file first, beside the output or, for a pipe or a device, in the temporary
+directory; it needs disk room for about the size of the output.
 .PP
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.
