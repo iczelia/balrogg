@@ -72,6 +72,10 @@ void silk_decode_signs(
                 if( ref ) {
                     opus_int e = ref[ n ], es = e > 0 ? 1 : e < 0 ? 2 : 0;
                     orec_sctx = OREC_SC_PRED + flip + 2 * ( es + 3 * silk_min( silk_abs( e ), 3 ) );
+                } else {
+#define SGN3(k) ( n >= (k) ? ( exc[ n - (k) ] > 0 ? 1 : exc[ n - (k) ] < 0 ? 2 : 0 ) : 0 )
+                    orec_sctx = OREC_SC_PREV + flip + 2 * ( SGN3( 1 ) + 3 * SGN3( 2 ) + 9 * SGN3( 3 ) );
+#undef SGN3
                 }
                 q_ptr[ j ] *= silk_dec_map( ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN) );
             }
