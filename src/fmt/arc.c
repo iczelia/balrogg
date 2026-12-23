@@ -13,12 +13,11 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
 #include "fmt/arc.h"
+#include "sys/op.h"
 
-static u32 sum_crc;
+void arc_sum_set(u32 crc) { blr_cur_op->sum = crc; }
 
-void arc_sum_set(u32 crc) { sum_crc = crc; }
-
-u32 arc_sum_get(void) { return sum_crc; }
+u32 arc_sum_get(void) { return blr_cur_op->sum; }
 
 int arc_is(const u8 * h, sz n) {
   return n >= ARC_HDRLEN && !memcmp(h, ARC_MAGIC, ARC_MAGLEN) &&
