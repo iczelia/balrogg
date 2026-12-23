@@ -29,6 +29,9 @@
 #include "opus/opus.h"
 
 #include <stdarg.h>
+#if defined(BLR_THREADS) && !defined(_WIN32)
+#include <pthread.h>
+#endif
 #ifdef BLR_WIN32
 #include "sys/win32.h"
 #elif !defined(BLR_NO_MMAP) && defined(HAVE_SYS_MMAN_H) && defined(HAVE_MUNMAP)
@@ -112,6 +115,7 @@ void blr_refund(sz n) {
 
 NORETURN void blr_oom(sz n) {
   blr_op * o = blr_cur_op;
+  o->oom = 1;
   if (o->cap)
     FATAL("allocation of %lu bytes exceeds the %lu MiB cap",
           (unsigned long) n, (unsigned long) (o->cap >> 20));
@@ -193,25 +197,26 @@ static void init_all(void) {
   if (e) init_error = e;
 }
 
-#if defined(__GNUC__)
-static int init_state;
+#if defined(BLR_THREADS) && defined(_WIN32)
+static INIT_ONCE init_once = INIT_ONCE_STATIC_INIT;
 
-void blr_init(void) {
-  int z = 0;
-  if (LIKELY(__atomic_load_n(&init_state, __ATOMIC_ACQUIRE) == 2)) return;
-  if (__atomic_compare_exchange_n(&init_state, &z, 1, 0, __ATOMIC_ACQ_REL,
-                                  __ATOMIC_ACQUIRE)) {
-    init_all();
-    __atomic_store_n(&init_state, 2, __ATOMIC_RELEASE);
-  } else
-    while (__atomic_load_n(&init_state, __ATOMIC_ACQUIRE) != 2) { }
+static BOOL CALLBACK init_cb(PINIT_ONCE once, PVOID p, PVOID * ctx) {
+  (void) once;  (void) p;  (void) ctx;
+  init_all();
+  return TRUE;
 }
+
+void blr_init(void) { InitOnceExecuteOnce(&init_once, init_cb, NULL, NULL); }
+#elif defined(BLR_THREADS)
+static pthread_once_t init_once = PTHREAD_ONCE_INIT;
+
+void blr_init(void) { pthread_once(&init_once, init_all); }
 #else
-static int init_state;
+static int init_done;
 
 void blr_init(void) {
-  if (init_state) return;
-  init_all();  init_state = 1;
+  if (init_done) return;
+  init_all();  init_done = 1;
 }
 #endif
 
@@ -226,7 +231,7 @@ int blr_op_run(blr_op * o, int (* fn)(void *), void * arg) {
     if (o->say) o->say(o->sayc, e);
     return BLR_EXIT_USAGE;
   }
-  o->code = 0;  o->msg[0] = 0;
+  o->code = 0;  o->msg[0] = 0;  o->oom = 0;
   o->up = blr_cur_op;  o->jb = &jb;  blr_cur_op = o;
   if (!BLR_SETJMP(jb)) rc = fn(arg);
   else rc = o->code ? o->code : BLR_EXIT_INTERNAL;

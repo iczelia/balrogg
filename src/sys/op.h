@@ -82,6 +82,7 @@ typedef struct blr_op {
   void * st[BLR_ST_N];
   u32 sum;
   blr_vfile * vf;  int nvf;
+  int oom;
 } blr_op;
 
 extern BLR_TLS blr_op * blr_cur_op;

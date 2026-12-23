@@ -159,6 +159,24 @@ AC_SUBST([BLR_WIN_LDFLAGS])
 AC_SUBST([BLR_WIN_ENTRY])
 AM_CONDITIONAL([BLR_WIN_LEGACY], [test "x$blr_win_target" = "xwin95"])
 
+dnl  Thread-local storage lets operations run on several threads at once
+dnl  in one process, as the library and the 7-Zip plugin do.  MS-DOS and
+dnl  the freestanding Windows runtime run one operation at a time.
+blr_threads=no
+if test "x$blr_is_dos" != "xyes" && test "x$blr_is_windows" != "xyes"; then
+  AC_CACHE_CHECK([for __thread], [blr_cv_tls],
+    [AC_LINK_IFELSE([AC_LANG_PROGRAM([[static __thread int blr_x;]],
+                                     [[blr_x = 1; return blr_x - 1;]])],
+                    [blr_cv_tls=yes], [blr_cv_tls=no])])
+  if test "x$blr_cv_tls" = "xyes"; then
+    blr_threads=yes
+    AC_DEFINE([BLR_THREADS], [1],
+              [Define when operations may run on several threads at once])
+    AC_SEARCH_LIBS([pthread_create], [pthread])
+  fi
+fi
+AM_CONDITIONAL([BLR_THREADS], [test "x$blr_threads" = "xyes"])
+
 blr_skip_simd=no
 test "x$blr_is_dos" = "xyes" && blr_skip_simd=yes
 test "x$blr_win_target" = "xwin95" && blr_skip_simd=yes
