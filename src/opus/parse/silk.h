@@ -166,7 +166,7 @@ typedef struct {
     opus_int16                  exc[ MAX_FRAME_LENGTH ];
     opus_int16                  NLSF_Q15[ MAX_LPC_ORDER ];
     opus_int16                  frame_length;
-    opus_int8                   rate, cond, valid, order;
+    opus_int8                   rate, cond, valid, order, gain;
 } silk_frame_ref;
 
 typedef struct {

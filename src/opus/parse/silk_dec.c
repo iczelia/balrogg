@@ -44,6 +44,15 @@ static const silk_frame_ref *silk_lbrr_ref(const silk_decoder_state *psDec, opus
 
 static void silk_keep_frame(silk_decoder_state *psDec, opus_int i, opus_int condCoding) {
     silk_frame_ref *r = &psDec->src[psDec->src_cur][i];
+    opus_int k, g = psDec->last && psDec->last->valid ? psDec->last->gain : 10, t;
+    /* The last gain index, as silk_gains_dequant() leaves it. */
+    for (k = 0; k < psDec->nb_subfr; k++) {
+        t = psDec->indices.GainsIndices[k];
+        if (k == 0 && condCoding != CODE_CONDITIONALLY) g = t > g - 16 ? t : g - 16;
+        else g += t - 4 > 8 + g ? 2 * (t - 4) - (8 + g) : t - 4;
+        g = silk_LIMIT(g, 0, N_LEVELS_QGAIN - 1);
+    }
+    psDec->work.gain = (opus_int8) g;
     psDec->work.indices = psDec->indices;
     psDec->work.frame_length = (opus_int16) psDec->frame_length;
     psDec->work.cond = (opus_int8) condCoding;

@@ -61,8 +61,10 @@ void silk_decode_indices(
         psDec->indices.GainsIndices[ 0 ] = (opus_int8)ec_dec_icdf( psRangeDec, silk_delta_gain_iCDF, 8 , OREC_S_SILK_GAIN_DELTA0);
     } else {
         if( q ) SCX( q->GainsIndices[ 0 ] + 64 * rc );
+        else if( p ) orec_sctx = OREC_SC_PREV + ( p->gain >> 3 );
         psDec->indices.GainsIndices[ 0 ]  = (opus_int8)silk_LSHIFT( ec_dec_icdf( psRangeDec, silk_gain_iCDF[ psDec->indices.signalType ], 8 , OREC_S_SILK_GAIN_MSB), 3 );
         if( q ) SCX( 24 * rc + silk_LIMIT( q->GainsIndices[ 0 ] - psDec->indices.GainsIndices[ 0 ] + 8, 0, 23 ) );
+        else if( p ) orec_sctx = OREC_SC_PREV + silk_LIMIT( p->gain - psDec->indices.GainsIndices[ 0 ] + 8, -1, 23 ) + 1;
         psDec->indices.GainsIndices[ 0 ] += (opus_int8)ec_dec_icdf( psRangeDec, silk_uniform8_iCDF, 8 , OREC_S_SILK_GAIN_LSB);
     }
 
