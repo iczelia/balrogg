@@ -59,6 +59,21 @@ void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len);
 
 int ogg_probe(blr_file * f, sz * head);
 
+typedef struct ogg_dxpage ogg_dxpage;
+typedef struct {
+  blr_file * raw, * view, * strip;
+  ogg_gaps gaps;
+  ogg_dxpage * pg;
+  int npg, nkept, nstream, npatch, mux;
+  int * order;
+} ogg_demux;
+
+int ogg_demux_open(ogg_demux * d, blr_file * raw, int codec);
+int ogg_demux_ext(const ogg_demux * d);
+void ogg_demux_enc(const ogg_demux * d, blr_file * stream);
+void ogg_demux_close(ogg_demux * d);
+void ogg_demux_dec(blr_file * out, blr_file * f, sz off, sz len);
+
 typedef struct {
   model f[OGG_NFIELD];
   model ct;

@@ -31,6 +31,7 @@
 #define ARC_KIT       0x10
 #define ARC_KS3M      0x20
 #define ARC_KXM       0x40
+#define ARC_KEXT      0x80
 #define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
 #define ARC_MODHDR    ARC_MP3HDR
@@ -45,7 +46,7 @@ typedef struct {
 typedef struct { u32 stream;  sz off, len; } arc_chunk;
 
 typedef struct {
-  u8 gaps;
+  u8 gaps, ext;
   uint64_t size;
   u32 crc;
   u8 opus;

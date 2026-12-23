@@ -31,7 +31,7 @@ static void pvq_choice(void) {
 #define OM_RETRY (-1)
 
 static int pack_pass(blr_file * input, const char * in, const char * out,
-                     const ogg_gaps * gs, archive * a, blr_file ** output) {
+                     const ogg_demux * dx, archive * a, blr_file ** output) {
   ostream s;
   rc_enc e;
   oc_state cs, * cx = xcalloc(256, sizeof *cx);
@@ -154,7 +154,8 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
   if (!om_stat) {
     rc_enc_finish(&e);
     if (oz_on) zr_finish();
-    if (gs->n) ogg_gaps_enc(gs, input->parent, arc_newstream(a));
+    if (dx->gaps.n) ogg_gaps_enc(&dx->gaps, dx->raw, arc_newstream(a));
+    if (a->ext) ogg_demux_enc(dx, arc_newstream(a));
     arc_finish(a);
   }
   rc = BLR_EXIT_OK;
@@ -167,20 +168,26 @@ done:
   return rc;
 }
 
-static void om_close(blr_file * raw, blr_file * input, ogg_gaps * gs) {
-  if (input != raw) bf_close(input);
-  bf_close(raw);  ogg_gaps_free(gs);
+static void om_close(blr_file * raw, ogg_demux * dx) {
+  ogg_demux_close(dx);  bf_close(raw);
+}
+
+static int om_open(ogg_demux * dx, blr_file * raw, const char * in) {
+  if (!ogg_demux_open(dx, raw, OGG_OPUS)) return 0;
+  fprintf(stderr, "balrogg: %s holds no complete Opus stream\n", in);
+  return 1;
 }
 
 int opus_classify(const char * in) {
-  blr_file * raw = bf_open(in, 0), * input;
+  blr_file * raw = bf_open(in, 0);
   ostream s;
-  ogg_gaps gs;
+  ogg_demux dx;
   sz off = 0;
   int k = -1;
-  ogg_gaps_find(&gs, raw, 0);  input = ogg_gaps_view(&gs, raw);
-  if (!parse_stream(input, &off, &s)) k = st_class(input, &s);
-  st_free(&s);  om_close(raw, input, &gs);
+  memset(&s, 0, sizeof s);
+  if (!om_open(&dx, raw, in) && !parse_stream(dx.view, &off, &s))
+    k = st_class(dx.view, &s);
+  st_free(&s);  om_close(raw, &dx);
   return k;
 }
 
@@ -189,17 +196,18 @@ int opus_pack_classed(const char * in, const char * out, const int * cfg) {
   archive a;
   ocfg c;
   ostream s;
-  ogg_gaps gs;
+  ogg_demux dx;
   sz off = 0;
   const ocfg * row;
   int rc = BLR_EXIT_OK, act = RA_OWN, i, id;
 
   om_length(raw->len);
-  ogg_gaps_find(&gs, raw, 0);  input = ogg_gaps_view(&gs, raw);
-  if (parse_stream(input, &off, &s)) {
-    st_free(&s);  om_close(raw, input, &gs);
+  memset(&s, 0, sizeof s);
+  if (om_open(&dx, raw, in) || parse_stream(dx.view, &off, &s)) {
+    st_free(&s);  om_close(raw, &dx);
     return BLR_EXIT_REFUSED;
   }
+  input = dx.view;
   id = cfg[st_class(input, &s)];  row = om_cfg(id);
   FATAL_UNLESS(row != NULL, "opus: no configuration %d", id);
   if (row->act) act = row->act >> 2 * st_rate(&s) & 3;
@@ -211,24 +219,25 @@ int opus_pack_classed(const char * in, const char * out, const int * cfg) {
       Fi(PVQ_MIXMAX,
         pvq_opt[i] = (u8) (i >= c.hi ? PO_BLEND : c.ext ? PO_MIXX : PO_MIX));
     arc_init(&a, 1, id - OM_CFG0);
-    a.gaps = gs.n != 0;  a.size = input->len + ogg_gaps_len(&gs);
+    a.gaps = dx.gaps.n != 0;  a.ext = (u8) ogg_demux_ext(&dx);
+    a.size = raw->len;
     if (c.acm) {
       om_acm = opa_new(om_opaf(c.feat));  opa_bind(om_acm, om_acm_bit, NULL);
     }
     if (act == RA_COST) {
       om_stat = 1;
-      rc = pack_pass(input, in, out, &gs, &a, &output);
+      rc = pack_pass(input, in, out, &dx, &a, &output);
       om_stat = 0;
       if (!rc) pvq_pick(c.lam);
     }
-    if (!rc) rc = pack_pass(input, in, out, &gs, &a, &output);
+    if (!rc) rc = pack_pass(input, in, out, &dx, &a, &output);
     if (rc != OM_RETRY) break;
     arc_free(&a);  bf_close(output);  output = NULL;
     opa_free(om_acm);  om_acm = NULL;
     orec_log = 1;  orec_lost = 0;  rc = BLR_EXIT_OK;
   }
   orec_log = 0;
-  arc_free(&a);  bf_close(output);  om_close(raw, input, &gs);
+  arc_free(&a);  bf_close(output);  om_close(raw, &dx);
   opa_free(om_acm);  om_acm = NULL;
   return rc;
 }
@@ -250,14 +259,15 @@ int opus_unpack(const char * in, const char * out) {
   blr_file * input = bf_open(in, 0), * output = NULL;
   page_writer w;
   ocfg cf;
-  int i, err = 0, rc = BLR_EXIT_REFUSED, links = 0, more, ndec = 0, gap;
+  int i, err = 0, rc = BLR_EXIT_REFUSED, links = 0, more, ndec = 0, gap, ext;
   u32 u = 0;
 
   memset(&w, 0, sizeof w);  memset(&d, 0, sizeof d);
   memset(&s, 0, sizeof s);
   arc_read(&a, input);
-  gap = a.gaps;
-  if (!a.opus || a.n < (sz) 1 + (sz) gap || a.n > (sz) 2 + (sz) gap) {
+  gap = a.gaps;  ext = a.ext;
+  if (!a.opus || a.n < (sz) 1 + (sz) (gap + ext) ||
+      a.n > (sz) 2 + (sz) (gap + ext)) {
     fprintf(stderr, "balrogg: %s invalid Opus archive (%lu streams)\n", in,
             (unsigned long) a.n);
     goto done;
@@ -271,7 +281,7 @@ int opus_unpack(const char * in, const char * out) {
   cf = *om_cfg(OM_CFG0 + a.cfg);
   om_level(&cf);  om_init();  om_mode = OM_DEC;  E = NULL;  D = &d;
   memset(&cs, 0, sizeof cs);
-  if (a.n != (sz) 1 + (sz) gap + (sz) (cf.oz != 0)) {
+  if (a.n != (sz) 1 + (sz) (gap + ext) + (sz) (cf.oz != 0)) {
     fprintf(stderr, "balrogg: %s invalid Opus archive (%lu streams)\n", in,
             (unsigned long) a.n);
     goto done;
@@ -390,6 +400,9 @@ int opus_unpack(const char * in, const char * out) {
     fprintf(stderr, "balrogg: %s holds no Opus stream\n", in);
     goto done;
   }
+  if (ext)
+    ogg_demux_dec(output, a.s[a.n - 1].file, a.s[a.n - 1].off,
+                  a.s[a.n - 1].len);
   if (gap)
     ogg_gaps_dec(output, a.s[1 + oz_on].file, a.s[1 + oz_on].off,
                  a.s[1 + oz_on].len);

@@ -1176,8 +1176,11 @@ static void t_odd_pages(void) {
   CHECK(odd_rt(in, "a stray Opus BOS", 0),
         "an Opus audio page with BOS does not round-trip");
 
-  ob_put(&o, op, at[1]);
-  o.b[no + 18] = 2;  o.b[no + 14] ^= 1;  ogg_crc_set(o.b + no, at[1]);
+  ob_put(&o, op, at[2]);
+  o.b[no + OGG_HDRMIN + 1 + 18] = 2;  o.b[no + 14] ^= 1;
+  ogg_crc_set(o.b + no, at[1]);
+  o.b[no + at[1] + 14] ^= 1;
+  ogg_crc_set(o.b + no + at[1], at[2] - at[1]);
   spew(in, o.b, o.n);
   CHECK(!odd_rt(in, "an unsupported second link", 0),
         "an unsupported channel mapping in a later link is accepted");
@@ -1348,7 +1351,64 @@ static int rt_kind(const char * in, const char * lev, long * size) {
   return k;
 }
 
-#define K_OGG(k) ((k) >= 0 && !((k) & ~(ARC_KGAPS | ARC_KOPUS)))
+#define K_OGG(k) ((k) >= 0 && !((k) & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)))
+
+static void reserial(u8 * b, sz n, u32 x) {
+  sz at = 0, got;
+  ogg_page p;
+  while (at < n && (got = ogg_parse(&p, b + at, n - at)) != 0) {
+    wr32le(b + at + 14, p.serial ^ x);  ogg_crc_set(b + at, got);  at += got;
+  }
+}
+
+/*  Puts the packets of a one-stream Ogg file on pages that fill to ROOM body
+    bytes, splitting packets across pages as libogg does; each of the first
+    NHDR packets gets a page of its own.  */
+static void repage(obuf * o, const u8 * src, sz len, sz room, int nhdr) {
+  u8 * pk = xmalloc(len);
+  sz * pl = NULL, npk = 0, cap = 0, gcap = 0, at = 0, got, nb = 0, cur = 0;
+  sz k, i, off = 0, left, piece = 0;
+  u32 * gr = NULL, serial = 0, seq = 0;
+  ogg_page p, q;
+  while (at < len && (got = ogg_parse(&p, src + at, len - at)) != 0) {
+    const u8 * b = src + at + OGG_HDRMIN + p.nseg;
+    serial = p.serial;
+    Fi((sz) p.np,
+      memcpy(pk + nb, b, p.plen[i]);  b += p.plen[i];
+      nb += p.plen[i];  cur += p.plen[i];
+      if (!(i == (sz) p.np - 1 && p.tail)) {
+        pl = xgrow(pl, &cap, npk + 1, sizeof *pl, 256);
+        gr = xgrow(gr, &gcap, npk + 1, sizeof *gr, 256);
+        pl[npk] = cur;  gr[npk++] = p.glo;  cur = 0;
+      });
+    at += got;
+  }
+  memset(&q, 0, sizeof q);
+  q.serial = serial;
+  for (k = 0; k < (sz) nhdr && k < npk; k++) {
+    q.type = (u8) (k ? 0 : 2);  q.seq = seq++;  q.np = 1;  q.plen[0] = (u32) pl[k];
+    ob_page(o, &q, pk + off);  off += pl[k];
+  }
+  left = k < npk ? pl[k] : 0;
+  while (k < npk) {
+    sz used = 0, start = off;
+    int nseg = 0;
+    q.type = (u8) (q.tail ? 1 : 0);  q.np = 0;  q.tail = 0;  q.seq = seq++;
+    q.glo = q.ghi = 0xFFFFFFFFUL;
+    while (k < npk && nseg < OGG_MAXSEG && used < room) {
+      sz sg = MIN(left, (sz) OGG_MAXSEG);
+      piece += sg;  left -= sg;  used += sg;  nseg++;
+      if (sg < OGG_MAXSEG) {
+        q.plen[q.np++] = (u32) piece;  piece = 0;  q.glo = gr[k];  q.ghi = 0;
+        k++;  left = k < npk ? pl[k] : 0;
+      }
+    }
+    if (piece) { q.plen[q.np++] = (u32) piece;  q.tail = 1;  piece = 0; }
+    if (k == npk && !q.tail) q.type |= 4;
+    ob_page(o, &q, pk + start);  off = start + used;
+  }
+  xfree(pk);  xfree(pl);  xfree(gr);
+}
 
 static sz id3_tag(u8 * t, sz size, int footer, xt_rng * r) {
   sz i, body = size - 10 - (footer ? 10 : 0);
@@ -1410,6 +1470,169 @@ static void t_leading(void) {
   xt_unlink(in);
 }
 
+static sz header_end(const u8 * b, sz n, int npk) {
+  sz at = 0, got;
+  ogg_page p;
+  int i;
+  while (at < n && (got = ogg_parse(&p, b + at, n - at)) != 0) {
+    Fi(p.np, if (!(i == p.np - 1 && p.tail) && !--npk) return at + got);
+    at += got;
+  }
+  return n;
+}
+
+static void t_cut_packets(void) {
+  static const struct { const char * name;  sz room;  int nhdr; } FX[] = {
+    { "surround51.ogg", 500, 3 }, { "surround51.opus", 1500, 2 },
+    { "surround71.ogg", 1500, 3 }
+  };
+  static const char * const CUT[] = { "vorbis_cut.ogg", "opus_cut.opus" };
+  const char * in = xt_tmp("cut.ogg");
+  int f, i, k, tails;
+  xt_section_begin("cli cut packets");
+  Fi(2,
+    k = rt_kind(xt_fixture(xt_data, CUT[i]), "-4", NULL);
+    CHECK(K_OGG(k) && k & ARC_KEXT, "%s: kind %d", CUT[i], k));
+  for (f = 0; f < (int) ARRAY_LEN(FX); f++) {
+    sz n, he, cut, at = 0, got;
+    u8 * b = slurp(xt_fixture(xt_data, FX[f].name), &n);
+    obuf o;
+    ogg_page p;
+    int ok = 0, ext = 0, tries = 0;
+    o.b = NULL;  o.n = o.cap = 0;
+    repage(&o, b, n, FX[f].room, FX[f].nhdr);
+    for (tails = 0; at < o.n && (got = ogg_parse(&p, o.b + at, o.n - at)); at += got)
+      tails += p.tail;
+    CHECK(tails > 0, "%s: repaged with packets across pages", FX[f].name);
+    he = header_end(o.b, o.n, FX[f].nhdr);
+    for (cut = he + 1; cut < o.n; cut += (o.n - he) / 23 + 1) {
+      spew(in, o.b, cut);
+      k = rt_kind(in, "-4", NULL);
+      tries++;
+      ok += K_OGG(k);  ext += K_OGG(k) && k & ARC_KEXT;
+      if (!K_OGG(k))
+        CHECK(0, "%s cut at %lu of %lu: kind %d", FX[f].name,
+              (unsigned long) cut, (unsigned long) o.n, k);
+    }
+    CHECK(ok == tries && ext > 0, "%s: %d of %d cuts round-trip, %d strip",
+          FX[f].name, ok, tries, ext);
+    spew(in, o.b, he - 1);
+    k = rt_kind(in, "-4", NULL);
+    CHECK(k == -1, "%s cut inside its headers: kind %d", FX[f].name, k);
+    if (!f) {
+      sz nt, pa[257];
+      u8 * t = slurp(xt_fixture(xt_data, "tiny.ogg"), &nt);
+      int np = page_list(o.b, o.n, pa, 256), j;
+      for (j = np - 1; j > 0; j--) {
+        ogg_parse(&p, o.b + pa[j - 1], o.n - pa[j - 1]);
+        if (p.tail) break;
+      }
+      o.n = pa[j] + (pa[j + 1] - pa[j]) / 2;
+      ob_put(&o, t, nt);
+      spew(in, o.b, o.n);
+      k = rt_kind(in, "-4", NULL);
+      CHECK(j > 0 && K_OGG(k) && k & ARC_KEXT,
+            "a link cut inside a packet, then another link: kind %d", k);
+      xfree(t);
+    }
+    xfree(o.b);  xfree(b);
+  }
+  xt_unlink(in);
+}
+
+static void interleave(obuf * o, const u8 * a, sz na, const u8 * b, sz nb) {
+  sz pa[257], pb[257];
+  int ka = page_list(a, na, pa, 256), kb = page_list(b, nb, pb, 256), i = 0,
+      j = 0;
+  ob_put(o, a, pa[1]);  ob_put(o, b, pb[1]);
+  for (i = j = 1; i < ka || j < kb;) {
+    if (i < ka) { ob_put(o, a + pa[i], pa[i + 1] - pa[i]);  i++; }
+    if (j < kb && (j < i || i >= ka)) { ob_put(o, b + pb[j], pb[j + 1] - pb[j]);  j++; }
+  }
+}
+
+static void t_mux(void) {
+  const char * in = xt_tmp("mux.ogg");
+  sz na, nb, nt, nx, ny, at[257];
+  u8 * a = slurp(xt_fixture(xt_data, "lowbr.ogg"), &na);
+  u8 * b = slurp(xt_fixture(xt_data, "tiny.ogg"), &nb);
+  u8 * tv = slurp(xt_fixture(xt_data, "theora_vorbis.ogv"), &nt);
+  u8 * x = slurp(xt_fixture(xt_data, "silk_mono_16k.opus"), &nx);
+  u8 * y = slurp(xt_fixture(xt_data, "silence_st_64k.opus"), &ny);
+  long sa = 0, sb = 0, sm = 0;
+  obuf o;
+  ogg_page p;
+  int k, np;
+  xt_section_begin("cli multiplexed streams");
+  reserial(b, nb, 0x5A5A0001UL);  reserial(y, ny, 0x00A50003UL);
+
+  rt_kind(xt_fixture(xt_data, "lowbr.ogg"), "-4", &sa);
+  spew(in, b, nb);  rt_kind(in, "-4", &sb);
+  o.b = NULL;  o.n = o.cap = 0;
+  interleave(&o, a, na, b, nb);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", &sm);
+  CHECK(K_OGG(k) && k & ARC_KEXT && !(k & ARC_KOPUS),
+        "two interleaved Vorbis streams: kind %d", k);
+  CHECK(sm <= sa + sb + 64, "two interleaved Vorbis streams: %ld bytes, "
+        "%ld and %ld apart", sm, sa, sb);
+  xfree(o.b);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  interleave(&o, x, nx, y, ny);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KEXT && k & ARC_KOPUS,
+        "two interleaved Opus streams: kind %d", k);
+  xfree(o.b);
+
+  k = rt_kind(xt_fixture(xt_data, "theora_vorbis.ogv"), "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KGAPS, "Theora and Vorbis: kind %d", k);
+
+  np = page_list(tv, nt, at, 256);
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, tv + at[1], at[2] - at[1]);  ob_put(&o, tv, at[1]);
+  ob_put(&o, tv + at[2], nt - at[2]);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(np > 4 && K_OGG(k) && k & ARC_KGAPS,
+        "Vorbis before Theora: kind %d", k);
+  { u8 * c = xmalloc(o.n);
+    memcpy(c, o.b, o.n);  ob_put(&o, c, nt);  xfree(c); }
+  reserial(o.b + nt, nt, 0x33UL);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KGAPS, "a chain of two multiplexed links: kind %d", k);
+  xfree(o.b);
+
+  { static const u8 fishead[64] = "fishead\0\3\0";
+    u8 bone[80];
+    np = page_list(a, na, at, 256);
+    o.b = NULL;  o.n = o.cap = 0;
+    memset(&p, 0, sizeof p);
+    p.type = 2;  p.serial = 0x5CE1E7UL;  p.np = 1;  p.plen[0] = sizeof fishead;
+    ob_page(&o, &p, fishead);
+    ob_put(&o, a, at[1]);
+    memset(bone, 0, sizeof bone);  memcpy(bone, "fisbone", 8);
+    p.type = 0;  p.seq = 1;  p.plen[0] = sizeof bone;  ob_page(&o, &p, bone);
+    p.type = 4;  p.seq = 2;  p.np = 0;  ob_page(&o, &p, bone);
+    ob_put(&o, a + at[1], na - at[1]);
+    spew(in, o.b, o.n);
+    k = rt_kind(in, "-4", NULL);
+    CHECK(K_OGG(k) && k & ARC_KGAPS, "Skeleton and Vorbis: kind %d", k);
+    xfree(o.b); }
+
+  o.b = NULL;  o.n = o.cap = 0;
+  interleave(&o, a, na, x, nx);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KGAPS && !(k & ARC_KOPUS),
+        "Vorbis with an Opus stream: kind %d", k);
+  xfree(o.b);
+  xfree(a);  xfree(b);  xfree(tv);  xfree(x);  xfree(y);
+  xt_unlink(in);
+}
+
 
 void xt_run_cli(void) {
   if (!xt_binary || !xt_data) {
@@ -1430,6 +1653,8 @@ void xt_run_cli(void) {
   t_cut_links();
   t_odd_pages();
   t_leading();
+  t_cut_packets();
+  t_mux();
   t_packet_edges();
   t_progress();
   t_archive_version();

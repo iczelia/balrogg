@@ -266,6 +266,8 @@ void bf_splice_add(blr_file * f, sz off, sz len) {
   f->len += len;
 }
 
+void bf_splice_more(blr_file * f, blr_file * more) { f->more = more; }
+
 static void splice_read(blr_file * f, sz at, u8 * out, sz n) {
   sz lo = 0, hi = f->next;
   while (hi - lo > 1) {
@@ -274,8 +276,11 @@ static void splice_read(blr_file * f, sz at, u8 * out, sz n) {
     else hi = mid;
   }
   while (n) {
-    sz off = at - f->xs[lo], take = MIN(n, f->ext[lo].len - off);
-    bf_read(f->parent, f->ext[lo].off + off, out, take);
+    sz off = at - f->xs[lo], take = MIN(n, f->ext[lo].len - off),
+       from = f->ext[lo].off + off;
+    if (f->more && from >= f->parent->len)
+      bf_read(f->more, from - f->parent->len, out, take);
+    else bf_read(f->parent, from, out, take);
     at += take;  out += take;  n -= take;  lo++;
   }
 }

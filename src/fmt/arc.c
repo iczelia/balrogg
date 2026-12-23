@@ -59,7 +59,7 @@ int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
 }
 
 void arc_init(archive * a, int opus, int cfg) {
-  a->gaps = 0;  a->size = 0;
+  a->gaps = a->ext = 0;  a->size = 0;
   a->crc = arc_sum_get();
   a->backing = a->output = NULL;
   a->chunks = NULL;  a->nchunks = a->cchunks = 0;
@@ -130,7 +130,8 @@ static sz header(const archive * a, u8 * h) {
   memcpy(h, ARC_MAGIC, ARC_MAGLEN);
   h[ARC_MAGLEN] = ARC_VERSION;
   h[ARC_MAGLEN + 1] = (u8) ((a->gaps ? ARC_KGAPS : 0) |
-                            (a->opus ? ARC_KOPUS : 0));
+                            (a->opus ? ARC_KOPUS : 0) |
+                            (a->ext ? ARC_KEXT : 0));
   h[ARC_MAGLEN + 2] = a->cfg;
   wr64le(h + ARC_HDRLEN, a->size);  wr32le(h + ARC_HDRLEN + ARC_LENLEN, a->crc);
   return ARC_OGGHDR;
@@ -246,10 +247,11 @@ void arc_read(archive * a, blr_file * file) {
   FATAL_UNLESS(!memcmp(h, ARC_MAGIC, ARC_MAGLEN), "not a balrogg archive");
   FATAL_UNLESS(h[ARC_MAGLEN] == ARC_VERSION,
                "unsupported archive version %u", h[ARC_MAGLEN]);
-  FATAL_UNLESS(!(h[ARC_MAGLEN + 1] & ~(ARC_KGAPS | ARC_KOPUS)),
+  FATAL_UNLESS(!(h[ARC_MAGLEN + 1] & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)),
                "not an Ogg archive (kind %u)", h[ARC_MAGLEN + 1]);
   arc_init(a, h[ARC_MAGLEN + 1] & ARC_KOPUS, h[ARC_MAGLEN + 2]);
   a->gaps = !!(h[ARC_MAGLEN + 1] & ARC_KGAPS);
+  a->ext = !!(h[ARC_MAGLEN + 1] & ARC_KEXT);
   FATAL_UNLESS(file->len - pos >= ARC_LENLEN + ARC_SUMLEN,
                "truncated archive header");
   bf_read(file, pos, c, sizeof c);  pos += sizeof c;

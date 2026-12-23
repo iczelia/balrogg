@@ -35,6 +35,7 @@ typedef struct blr_file {
   sz * xs;
   u32 stream;
   sz cap;
+  struct blr_file * more;
 } blr_file;
 
 blr_file * bf_open(const char * path, int write);
@@ -42,6 +43,7 @@ blr_file * bf_stream(blr_file * parent, u32 id);
 blr_file * bf_view(blr_file * parent);
 blr_file * bf_splice(blr_file * parent);
 void bf_splice_add(blr_file * f, sz off, sz len);
+void bf_splice_more(blr_file * f, blr_file * more);
 blr_file * bf_memory(const u8 * data, sz len);
 blr_file * bf_heap(void);
 

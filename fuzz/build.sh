@@ -35,7 +35,7 @@ FLAGS=(-g "$OPT" -std=c99 -fno-delete-null-pointer-checks -DHAVE_CONFIG_H
        "-I$BUILD" "-I$TOP/src" "${SAN[@]}")
 test -f "$BUILD/config.h" ||
   { echo "fuzz/build.sh: no config.h in $BUILD; configure first" >&2;  exit 2; }
-HARNESSES=${*:-"enc ogg dec opus odec mp3 mdec cli dmg"}
+HARNESSES=${*:-"enc ogg dec opus odec mp3 mdec cli dmg demux"}
 OBJ=$OUT/obj
 mkdir -p "$OBJ"
 
