@@ -436,9 +436,16 @@ int ec_dec_bit_logp(ec_dec * d, unsigned logp, int site) {
   return op.v;
 }
 
+#ifdef BLR_PROFILE
+opus_uint32 orec_tell, orec_stor;
+#endif
+
 int ec_dec_icdf(ec_dec * d, const unsigned char * icdf, unsigned ftb, int site) {
   oprec op;
   if (orec_mode == OREC_OFF) return raw_dec_icdf(d, icdf, ftb);
+#ifdef BLR_PROFILE
+  orec_tell = (opus_uint32) ec_tell(d);  orec_stor = d->storage;
+#endif
   op.kind = OP_ICDF;  op.site = site;
   op.pdf = icdf;  op.ftb = ftb;  op.nsym = 0;  op.aux = 0;
   if (orec_mode == OREC_ANALYZE) {

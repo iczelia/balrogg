@@ -29,10 +29,11 @@ enum {
   P_N
 };
 
-enum { S_RES, S_CLS, S_FLOOR, S_PVQ, S_THETA, S_FINE, S_COARSE, S_N };
+enum { S_RES, S_CLS, S_FLOOR, S_PVQ, S_THETA, S_FINE, S_COARSE, S_SILK, S_N };
 
 extern int prof_on;
 extern int prof_site;
+extern int prof_osite;
 
 void prof_open(const char * dir);
 void prof_close(void);
@@ -49,6 +50,8 @@ void prof_pvq(int band, int nb, int kb, u32 N, u32 K, u32 V, u32 index);
 void prof_theta(int band, int shape, int prev, u32 qn, u32 N, i32 val);
 void prof_fine(int band, int ch, int nbits, int prev, i32 val);
 void prof_coarse(int band, int ch, int intra, int lm, i32 pf, i32 pb, i32 val);
+void prof_silk(int site, int v, int n, u32 tab, int sfr, int pos, int info,
+               u32 storage, u32 tell);
 
 #define PROF(x) do { if (prof_on) { x; } } while (0)
 

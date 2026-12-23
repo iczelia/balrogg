@@ -16,9 +16,11 @@
 #define OM_LM0 ((om_feat & OF_LM0) && !(orec_LM & 3))
 
 static INLINE int om_enter(oprec * op) {
+  PROF(prof_osite = op->site);
   if (om_acm) {
     if (om_feat & (OF_ACMX | OF_ACMQ)) ap_op(op);
     else opa_op(om_acm, op, om_mode == OM_DEC, NULL);
+    PROF(prof_osite = -1);
     return 0;
   }
   if (om_feat & (OF_COARSE | OF_FINE | OF_SIDE)) fr_sync();
@@ -34,13 +36,22 @@ static INLINE int om_enter(oprec * op) {
 }
 
 #ifdef BLR_PROFILE
-#define OM_LEAVE() (om_comp = P_OOTHER)
+#define OM_LEAVE() (om_comp = P_OOTHER, prof_osite = -1)
 #else
 #define OM_LEAVE() ((void) 0)
 #endif
 
 opus_int32 om_icdf(oprec * op) {
   int b = OM_B, c = orec_ch & 1, v;
+#ifdef BLR_PROFILE
+  if (prof_on && op->site < OREC_S_CELT_SILENCE && op->kind == OP_ICDF) {
+    const unsigned char * t = op->pdf;
+    int n = 1;
+    while (t[n - 1]) n++;
+    prof_silk(op->site, op->v, n, (u32) tab_hash(op->pdf, 0, op->ftb), orec_sfr,
+              orec_spos, orec_sinfo, orec_stor, orec_tell);
+  }
+#endif
   if (!om_enter(op)) return op->v;
   if (oz_on && (!oz_part || op->site == OREC_S_CELT_COARSE_SMALL)) {
     oz_op(op);

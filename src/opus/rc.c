@@ -93,13 +93,16 @@ static int om_opaf(u32 f) {
          (f & OF_ACMF ? OPA_FS : 0) | (int) ((f & OF_ACMP) / OF_ACMP1) << 9;
 }
 
-static int om_acm_bit(void * ctx, int bit, u32 p0) {
-  (void) ctx;
-  return om_fbit(p0, bit);
-}
 #ifdef BLR_PROFILE
 static int om_comp = P_OOTHER;
 #endif
+
+static int om_acm_bit(void * ctx, int bit, u32 p0) {
+  (void) ctx;
+  bit = om_fbit(p0, bit);
+  PROF(prof_sym(om_comp, bit ? p0 : 0, bit ? 65536 : p0, 65536));
+  return bit;
+}
 
 static INLINE void p_cum(u32 fl, u32 fh, u32 ft) { orc_enc_cum(E, fl, fh, ft); }
 

@@ -326,6 +326,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data, opus_in
          st->DecControl.internalSampleRate = 16000;
       }
 
+      orec_sinfo = mode == MODE_HYBRID ? OREC_SI_HYB : 0;
       decoded_samples = 0;
       do {
          int first_frame = decoded_samples == 0;

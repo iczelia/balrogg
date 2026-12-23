@@ -28,9 +28,11 @@
 
 int prof_on;
 int prof_site = P_VOTHER;
+int prof_osite = -1;
 
 static double bits[P_N];
 static double syms[P_N];
+static double obits[128], osyms[128];
 static FILE * dump[S_N];
 
 static const char * NAME[P_N] = {
@@ -43,7 +45,7 @@ static const char * NAME[P_N] = {
 
 static const char * FILEN[S_N] = {
   "v_res.bin", "v_cls.bin", "v_floor.bin",
-  "o_pvq.bin", "o_theta.bin", "o_fine.bin", "o_coarse.bin"
+  "o_pvq.bin", "o_theta.bin", "o_fine.bin", "o_coarse.bin", "o_silk.bin"
 };
 
 static const char * LAYOUT[S_N] = {
@@ -57,7 +59,9 @@ static const char * LAYOUT[S_N] = {
   "u8 band, u8 shape, u8 prev, u8 pad, u32 qn, u32 N, i32 val  (16 bytes)",
   "u8 band, u8 ch, u8 nbits, u8 prev, i32 val  (8 bytes)",
   "u8 band, u8 ch, u8 intra, u8 lm, i32 prevframe, i32 prevband, i32 val  "
-  "(16 bytes)"
+  "(16 bytes)",
+  "u8 site, u8 val, u8 nsym, u8 frame, u16 pos, u16 info, u32 table, "
+  "u32 storage, u32 tell  (20 bytes)"
 };
 
 void prof_open(const char * dir) {
@@ -91,6 +95,10 @@ void prof_hook(void * ctx, u32 prob, int bit) {
   if (p < 1e-12) p = 1e-12;
   bits[c] -= log(p) / log(2.0);
   syms[c] += 1.0;
+  if (prof_osite >= 0) {
+    obits[prof_osite & 127] -= log(p) / log(2.0);
+    osyms[prof_osite & 127] += 1.0;
+  }
 }
 
 void prof_sym(int comp, u32 fl, u32 fh, u32 ft) {
@@ -98,6 +106,10 @@ void prof_sym(int comp, u32 fl, u32 fh, u32 ft) {
   if (p < 1e-12) p = 1e-12;
   bits[comp] -= log(p) / log(2.0);
   syms[comp] += 1.0;
+  if (prof_osite >= 0) {
+    obits[prof_osite & 127] -= log(p) / log(2.0);
+    osyms[prof_osite & 127] += 1.0;
+  }
 }
 
 static u8 rbuf[32];
@@ -156,6 +168,13 @@ static int by_bits(const void * a, const void * b) {
   return x < y ? 1 : x > y ? -1 : 0;
 }
 
+void prof_silk(int site, int v, int n, u32 tab, int sfr, int pos, int info,
+               u32 storage, u32 tell) {
+  w1(site);  w1(v);  w1(n);  w1(sfr);  w2((u32) pos);  w2((u32) info);
+  w4(tab);  w4(storage);  w4(tell);
+  pw(S_SILK);
+}
+
 void prof_close(void) {
   int ord[P_N], i, bad = 0;
   double tot = 0;
@@ -170,6 +189,9 @@ void prof_close(void) {
     printf("%-30s %14.0f %7.2f%% %12.0f %10.3f\n", NAME[c], bits[c] / 8,
            100.0 * bits[c] / tot, syms[c], syms[c] ? bits[c] / syms[c] : 0.0));
   printf("%-30s %14.0f %7.2f%%\n", "TOTAL", tot / 8, 100.0);
+  Fi(128, if (osyms[i] > 0)
+    printf("opus site %-20d %14.1f %7.2f%% %12.0f %10.3f\n", i, obits[i] / 8,
+           100.0 * obits[i] / tot, osyms[i], obits[i] / osyms[i]));
   Fi(S_N, if (dump[i]) {
     if (fclose(dump[i])) bad = 1;
     dump[i] = NULL;

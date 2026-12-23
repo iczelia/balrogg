@@ -128,6 +128,21 @@ extern int orec_bstart, orec_bend;
 extern int orec_fq[], orec_fpri[];
 extern int orec_pdep, orec_pB, orec_pb, orec_tfc;
 
+extern int orec_sfr, orec_spos, orec_sinfo;
+#define OREC_SF_LBRR 1
+#define OREC_SF_CH   2
+#define OREC_SF_IX(f) ((f) >> 2 & 3)
+#define OREC_SF_COND 16
+#define OREC_SF_HEAD 32
+#define OREC_SI_FS(i)   ((i) & 31)
+#define OREC_SI_NSUB(i) ((i) >> 5 & 7)
+#define OREC_SI_NFR(i)  ((i) >> 8 & 3)
+#define OREC_SI_NCH(i)  ((i) >> 10 & 3)
+#define OREC_SI_HYB 0x1000
+#ifdef BLR_PROFILE
+extern opus_uint32 orec_tell, orec_stor;
+#endif
+
 opus_int32 om_icdf(oprec * op);
 opus_int32 om_logp(oprec * op);
 opus_int32 om_uint(oprec * op);

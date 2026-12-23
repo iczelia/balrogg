@@ -56,6 +56,7 @@ void silk_decode_indices(
     }
 
     for( i = 1; i < psDec->nb_subfr; i++ ) {
+        orec_spos = i;
         psDec->indices.GainsIndices[ i ] = (opus_int8)ec_dec_icdf( psRangeDec, silk_delta_gain_iCDF, 8 , OREC_S_SILK_GAIN_DELTA);
     }
 
@@ -63,6 +64,7 @@ void silk_decode_indices(
     silk_NLSF_unpack( ec_ix, pred_Q8, psDec->psNLSF_CB, psDec->indices.NLSFIndices[ 0 ] );
     celt_assert( psDec->psNLSF_CB->order == psDec->LPC_order );
     for( i = 0; i < psDec->psNLSF_CB->order; i++ ) {
+        orec_spos = i;
         Ix = ec_dec_icdf( psRangeDec, &psDec->psNLSF_CB->ec_iCDF[ ec_ix[ i ] ], 8 , OREC_S_SILK_NLSF_RES);
         if( Ix == 0 ) {
             Ix -= ec_dec_icdf( psRangeDec, silk_NLSF_EXT_iCDF, 8 , OREC_S_SILK_NLSF_EXT_LO);
@@ -72,6 +74,7 @@ void silk_decode_indices(
         psDec->indices.NLSFIndices[ i+1 ] = (opus_int8)( Ix - NLSF_QUANT_MAX_AMPLITUDE );
     }
 
+    orec_spos = 0;
     if( psDec->nb_subfr == MAX_NB_SUBFR ) {
         psDec->indices.NLSFInterpCoef_Q2 = (opus_int8)ec_dec_icdf( psRangeDec, silk_NLSF_interpolation_factor_iCDF, 8 , OREC_S_SILK_NLSF_INTERP);
     } else {
@@ -100,9 +103,11 @@ void silk_decode_indices(
         psDec->indices.PERIndex = (opus_int8)ec_dec_icdf( psRangeDec, silk_LTP_per_index_iCDF, 8 , OREC_S_SILK_PER_INDEX);
 
         for( k = 0; k < psDec->nb_subfr; k++ ) {
+            orec_spos = k;
             psDec->indices.LTPIndex[ k ] = (opus_int8)ec_dec_icdf( psRangeDec, silk_LTP_gain_iCDF_ptrs[ psDec->indices.PERIndex ], 8 , OREC_S_SILK_LTP_GAIN);
         }
 
+        orec_spos = 0;
         if( condCoding == CODE_INDEPENDENTLY ) {
             psDec->indices.LTP_scaleIndex = (opus_int8)ec_dec_icdf( psRangeDec, silk_LTPscale_iCDF, 8 , OREC_S_SILK_LTP_SCALE);
         } else {

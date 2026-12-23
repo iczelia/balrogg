@@ -27,6 +27,8 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "silk.h"
 
+int orec_sfr, orec_spos, orec_sinfo;
+
 static void silk_init_decoder(silk_decoder_state *psDec) {
     silk_memset(psDec, 0, sizeof(*psDec));
 }
@@ -128,11 +130,14 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
 
     psDec->nChannelsAPI      = decControl->nChannelsAPI;
     psDec->nChannelsInternal = decControl->nChannelsInternal;
+    orec_sinfo = (orec_sinfo & OREC_SI_HYB) | channel_state[0].fs_kHz | channel_state[0].nb_subfr << 5
+               | channel_state[0].nFramesPerPacket << 8 | decControl->nChannelsInternal << 10;
 
     if (decControl->API_sampleRate > (opus_int32) MAX_API_FS_KHZ * 1000 || decControl->API_sampleRate < 8000)
         return SILK_DEC_INVALID_SAMPLING_FREQUENCY;
 
     if (lostFlag != FLAG_PACKET_LOST && channel_state[0].nFramesDecoded == 0) {
+        orec_sfr = OREC_SF_HEAD;  orec_spos = 0;
         for (n = 0; n < decControl->nChannelsInternal; n++) {
             for (i = 0; i < channel_state[n].nFramesPerPacket; i++)
                 channel_state[n].VAD_flags[i] = ec_dec_bit_logp(psRangeDec, 1, OREC_S_SILK_VAD);
@@ -158,6 +163,7 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
                         opus_int16 pulses[MAX_FRAME_LENGTH];
                         opus_int condCoding;
 
+                        orec_sfr = OREC_SF_LBRR | n * OREC_SF_CH | i << 2;  orec_spos = 0;
                         if (decControl->nChannelsInternal == 2 && n == 0) {
                             silk_stereo_decode_pred(psRangeDec);
                             if (channel_state[1].LBRR_flags[i] == 0)
@@ -165,6 +171,7 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
                         }
                         if (i > 0 && channel_state[n].LBRR_flags[i - 1]) condCoding = CODE_CONDITIONALLY;
                         else condCoding = CODE_INDEPENDENTLY;
+                        orec_sfr |= (condCoding == CODE_CONDITIONALLY) * OREC_SF_COND;
                         silk_decode_indices(&channel_state[n], psRangeDec, i, 1, condCoding);
                         silk_decode_pulses(psRangeDec, pulses, channel_state[n].indices.signalType,
                                            channel_state[n].indices.quantOffsetType, channel_state[n].frame_length);
@@ -177,6 +184,7 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
     if (decControl->nChannelsInternal == 2) {
         if (lostFlag == FLAG_DECODE_NORMAL ||
             (lostFlag == FLAG_DECODE_LBRR && channel_state[0].LBRR_flags[channel_state[0].nFramesDecoded] == 1)) {
+            orec_sfr = channel_state[0].nFramesDecoded << 2;  orec_spos = 0;
             silk_stereo_decode_pred(psRangeDec);
             if ((lostFlag == FLAG_DECODE_NORMAL && channel_state[1].VAD_flags[channel_state[0].nFramesDecoded] == 0) ||
                 (lostFlag == FLAG_DECODE_LBRR && channel_state[1].LBRR_flags[channel_state[0].nFramesDecoded] == 0)) {
@@ -208,6 +216,9 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
             } else {
                 condCoding = CODE_CONDITIONALLY;
             }
+            orec_sfr = n * OREC_SF_CH | channel_state[n].nFramesDecoded << 2
+                     | (condCoding == CODE_CONDITIONALLY) * OREC_SF_COND;
+            orec_spos = 0;
             silk_decode_frame(&channel_state[n], psRangeDec, lostFlag, condCoding);
         }
         channel_state[n].nFramesDecoded++;

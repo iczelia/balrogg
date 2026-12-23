@@ -54,6 +54,7 @@ void silk_decode_signs(
             icdf[ 0 ] = icdf_ptr[ silk_min( p & 0x1F, 6 ) ];
             for( j = 0; j < SHELL_CODEC_FRAME_LENGTH; j++ ) {
                 if( q_ptr[ j ] > 0 ) {
+                    orec_spos = i << 4 | j;
 #if 0
                     if( ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN) == 0 ) {
                         q_ptr[ j ] = -q_ptr[ j ];

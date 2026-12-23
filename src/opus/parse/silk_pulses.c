@@ -51,6 +51,7 @@ void silk_decode_pulses(
 
     cdf_ptr = silk_pulses_per_block_iCDF[ RateLevelIndex ];
     for( i = 0; i < iter; i++ ) {
+        orec_spos = i;
         nLshifts[ i ] = 0;
         sum_pulses[ i ] = ec_dec_icdf( psRangeDec, cdf_ptr, 8 , OREC_S_SILK_PULSES);
 
@@ -63,6 +64,7 @@ void silk_decode_pulses(
 
     for( i = 0; i < iter; i++ ) {
         if( sum_pulses[ i ] > 0 ) {
+            orec_spos = i << 4;
             silk_shell_decoder( &pulses[ silk_SMULBB( i, SHELL_CODEC_FRAME_LENGTH ) ], psRangeDec, sum_pulses[ i ] );
         } else {
             silk_memset( &pulses[ silk_SMULBB( i, SHELL_CODEC_FRAME_LENGTH ) ], 0, SHELL_CODEC_FRAME_LENGTH * sizeof( pulses[0] ) );
@@ -76,6 +78,7 @@ void silk_decode_pulses(
             for( k = 0; k < SHELL_CODEC_FRAME_LENGTH; k++ ) {
                 abs_q = pulses_ptr[ k ];
                 for( j = 0; j < nLS; j++ ) {
+                    orec_spos = (i << 4 | k) | j << 9;
                     abs_q = silk_LSHIFT( abs_q, 1 );
                     abs_q += ec_dec_icdf( psRangeDec, silk_lsb_iCDF, 8 , OREC_S_SILK_LSB);
                 }
