@@ -140,6 +140,20 @@ void blr_say(const char * fmt, ...) {
   }
 }
 
+blr_vfile * blr_vfind(const char * path) {
+  blr_op * o = blr_cur_op;
+  int i;
+  if (!o->nvf || !path) return NULL;
+  for (i = 0; i < o->nvf; i++)
+    if (!strcmp(o->vf[i].name, path)) return &o->vf[i];
+  return NULL;
+}
+
+void blr_vset(blr_vfile * v, u8 * owned, sz n) {
+  xfree(v->buf);
+  v->buf = owned;  v->data = owned;  v->len = n;
+}
+
 FILE * blr_fopen(const char * path, const char * mode) {
   FILE * f = fopen(path, mode);
   if (f) blr_res_add(BR_STDIO, f, 0);

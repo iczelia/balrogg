@@ -290,10 +290,17 @@ int blr_same(const void * a, const void * b, sz n) {
 }
 
 u8 * slurp(const char * path, sz * len) {
-  FILE * f = blr_fopen(path, "rb");
+  blr_vfile * v = blr_vfind(path);
+  FILE * f;
   sz cap = 1 << 16, n = 0, got;
   u8 * b;
   int bad;
+  if (v) {
+    b = xmalloc(v->len ? v->len : 1);
+    if (v->len) memcpy(b, v->data, v->len);
+    *len = v->len;  return b;
+  }
+  f = blr_fopen(path, "rb");
   if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot open %s", path);
   b = xmalloc(cap);
   for (;;) {
@@ -315,9 +322,18 @@ u8 * slurp(const char * path, sz * len) {
 }
 
 void spew(const char * path, const u8 * data, sz len) {
-  FILE * f = blr_fopen(path, "wb");
+  blr_vfile * v = blr_vfind(path);
+  FILE * f;
   sz at = 0;
   int bad = 0;
+  if (v) {
+    u8 * b;
+    FATAL_UNLESS(v->out, "cannot create %s", path);
+    b = xmalloc(len ? len : 1);
+    if (len) memcpy(b, data, len);
+    blr_vset(v, b, len);  return;
+  }
+  f = blr_fopen(path, "wb");
   if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", path);
   while (at < len) {
     sz n = MIN(len - at, BLR_IO_CHUNK);

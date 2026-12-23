@@ -14,20 +14,13 @@
 
 #include "mod/mod.h"
 #include "fmt/arc.h"
+#include "sys/file.h"
 
 #define MDA_HDR (ARC_MODHDR + ARC_SUMLEN)
 enum { MDE_STORE, MDE_CM };
 
 static int peek(const char * path, u8 * b, sz max, uint64_t * size) {
-  FILE * f = fopen(path, "rb");
-  sz n;
-  int64_t e;
-  if (!f) return -1;
-  n = fread(b, 1, max, f);
-  e = !blr_fseek(f, 0, SEEK_END) ? blr_ftell(f) : -1;
-  fclose(f);
-  if (size) *size = e < 0 ? n : (uint64_t) e;
-  return (int) n;
+  return bf_peek(path, b, max, size);
 }
 
 int mod_sniff(const char * path) {
@@ -65,8 +58,15 @@ static void put_head(u8 * h, int eng, int cfg, uint64_t n) {
 }
 
 static void emit(const char * out, const u8 * h, const u8 * b, sz n) {
-  FILE * f = bf_fopen(out, "wb");
+  FILE * f;
   int bad = 0;
+  if (bf_virtual(out)) {
+    blr_file * o = bf_open(out, 1);
+    if (h) bf_write(o, 0, h, MDA_HDR);
+    if (n) bf_write(o, o->len, b, n);
+    bf_close(o);  return;
+  }
+  f = bf_fopen(out, "wb");
   if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", out);
   if (h && bf_fwrite(h, MDA_HDR, f) != MDA_HDR) bad = 1;
   if (!bad && n && bf_fwrite(b, n, f) != n) bad = 1;

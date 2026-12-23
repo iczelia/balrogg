@@ -18,10 +18,11 @@ static void zc_setup(zctx * z, unsigned opt) {
   }
 }
 
-int mp3z_pack_stream(FILE * in, FILE * out, unsigned opt, long * junk) {
+int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt,
+                     long * junk) {
   zctx z;
   memset(&z, 0, sizeof z);
-  if (z_encoder_init(&z, in, out) || z.model->file_size == 0) {
+  if (z_encoder_init(&z, in, out, at) || z.model->file_size == 0) {
     z_free(&z);  return 1;
   }
   zc_setup(&z, opt);
@@ -30,10 +31,10 @@ int mp3z_pack_stream(FILE * in, FILE * out, unsigned opt, long * junk) {
   return z_encoder_finish(&z) ? 2 : 0;
 }
 
-int mp3z_unpack_stream(FILE * in, FILE * out, unsigned opt) {
+int mp3z_unpack_stream(blr_file * in, long at, blr_file * out, unsigned opt) {
   zctx z;
   memset(&z, 0, sizeof z);
-  if (z_decoder_init(&z, in, out)) { z_free(&z);  return 1; }
+  if (z_decoder_init(&z, in, at, out)) { z_free(&z);  return 1; }
   zc_setup(&z, opt);
   while (z_decompress_frame(&z)) {}
   if (z.model->bad) { z_free(&z);  return 1; }

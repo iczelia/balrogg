@@ -172,9 +172,9 @@ int mp3_check_layout(const model * m) {
                    f->main_data_begin_used) * 8;
 }
 
-void mp3_writer_init(model * m, FILE * out) {
+void mp3_writer_init(model * m, blr_file * out) {
   m->mp3_out = out;
-  bs_open(&m->mp3_bs, out, 1);
+  bs_open(&m->mp3_bs, out, 0, 1);
   m->out_remaining = m->file_size;
   memset(m->out.buf, 0, sizeof m->out.buf);
   m->out.bitpos = OUT_START * 8;

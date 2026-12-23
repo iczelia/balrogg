@@ -27,9 +27,10 @@ typedef struct blr_file {
   int writable, dirty, live;
   blr_map map;
   sz disklen;
-  int nomap;
+  int nomap, pipe;
   u8 * heap;  sz hcap;
   struct blr_file * parent;
+  struct blr_vfile * vf;
   bf_extent * ext;
   sz next, cext;
   sz * xs;
@@ -71,6 +72,8 @@ FILE * bf_fopen(const char * path, const char * mode);
 int bf_fclose(FILE * f);
 sz bf_fwrite(const void * p, sz n, FILE * f);
 int bf_special(const char * path);
+int bf_virtual(const char * path);
+int bf_peek(const char * path, u8 * b, sz max, uint64_t * size);
 int bf_crc_path(const char * path, u32 * crc);
 int bf_crc_output(u32 * crc);
 

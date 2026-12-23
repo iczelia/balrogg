@@ -27,16 +27,25 @@
 #endif
 #endif
 
+/*  An output that cannot seek, such as a pipe, takes its bytes in order.  */
 static void seek_file(blr_file * f, sz at) {
 #ifdef BLR_WIN32
   unsigned long long off = at;
   LONG hi = (LONG) (off >> 32);
   DWORD lo;
+  if (f->pipe) {
+    if (at != f->disklen) FATAL_CODE(BLR_EXIT_IO, "cannot seek file");
+    return;
+  }
   SetLastError(NO_ERROR);
   lo = SetFilePointer(f->handle, (LONG) off, &hi, FILE_BEGIN);
   if (lo == INVALID_SET_FILE_POINTER && GetLastError() != NO_ERROR)
     FATAL_CODE(BLR_EXIT_IO, "cannot seek file");
 #else
+  if (f->pipe) {
+    if (at != f->disklen) FATAL_CODE(BLR_EXIT_IO, "cannot seek file");
+    return;
+  }
   if (fseeko((FILE *) f->handle, (off_t) at, SEEK_SET))
     FATAL_CODE(BLR_EXIT_IO, "cannot seek file");
 #endif
@@ -81,7 +90,33 @@ static int doom_find(const char * path) {
   return -1;
 }
 
-static int regular(const char * path) {
+int bf_virtual(const char * path) { return blr_vfind(path) != NULL; }
+
+/*  Up to max bytes from the start of a file, and its length; -1 if it
+    cannot be opened, -2 on a read error.  */
+int bf_peek(const char * path, u8 * b, sz max, uint64_t * size) {
+  blr_vfile * v = blr_vfind(path);
+  FILE * f;
+  sz n;
+  int bad;
+  int64_t e;
+  if (v) {
+    n = MIN(max, v->len);
+    if (n) memcpy(b, v->data, n);
+    if (size) *size = v->len;
+    return (int) n;
+  }
+  if (!(f = fopen(path, "rb"))) return -1;
+  n = fread(b, 1, max, f);
+  bad = ferror(f);
+  e = size && !blr_fseek(f, 0, SEEK_END) ? blr_ftell(f) : -1;
+  if (fclose(f)) bad = 1;
+  if (bad) return -2;
+  if (size) *size = e < 0 ? n : (uint64_t) e;
+  return (int) n;
+}
+
+static int disk_regular(const char * path) {
 #ifdef BLR_WIN32
   HANDLE h = blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
                           OPEN_EXISTING, 0);
@@ -96,7 +131,12 @@ static int regular(const char * path) {
 #endif
 }
 
-int bf_special(const char * path) {
+/*  A memory file is neither: nothing on disk is ever removed for it.  */
+static int regular(const char * path) {
+  return !blr_vfind(path) && disk_regular(path);
+}
+
+static int disk_special(const char * path) {
 #ifdef BLR_WIN32
   HANDLE h = blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
                           OPEN_EXISTING, 0);
@@ -109,6 +149,10 @@ int bf_special(const char * path) {
   struct stat st;
   return !stat(path, &st) && !S_ISREG(st.st_mode);
 #endif
+}
+
+int bf_special(const char * path) {
+  return !blr_vfind(path) && disk_special(path);
 }
 
 static void doom_made(const char * path, void * handle) {
@@ -134,7 +178,9 @@ static void osum_add(const u8 * p, sz at, sz n) {
 }
 
 FILE * bf_fopen(const char * path, const char * mode) {
-  FILE * f = blr_fopen(path, mode);
+  FILE * f;
+  FATAL_UNLESS(!blr_vfind(path), "internal: stdio on memory file %s", path);
+  f = blr_fopen(path, mode);
   if (f && *mode == 'w') doom_made(path, f);
   return f;
 }
@@ -206,6 +252,13 @@ static blr_file * new_file(void * handle, int write, sz len) {
 
 blr_file * bf_open(const char * path, int write) {
   blr_file * f;
+  blr_vfile * v = blr_vfind(path);
+  if (v) {
+    if (!write) return bf_memory(v->data, v->len);
+    FATAL_UNLESS(v->out, "cannot create %s", path);
+    f = bf_heap();  f->vf = v;
+    return f;
+  }
 #ifdef BLR_WIN32
   HANDLE h = blr_win_open(path,
                           write ? GENERIC_WRITE | GENERIC_READ : GENERIC_READ,
@@ -217,6 +270,11 @@ blr_file * bf_open(const char * path, int write) {
   if (h == INVALID_HANDLE_VALUE)
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
   blr_res_add(BR_FILE, h, 0);
+  if (write && GetFileType(h) != FILE_TYPE_DISK) {
+    f = new_file(h, write, 0);  f->pipe = f->nomap = 1;
+    doom_made(path, f->handle);
+    return f;
+  }
   SetLastError(NO_ERROR);
   lo = GetFileSize(h, &hi);
   if (lo == INVALID_FILE_SIZE && GetLastError() != NO_ERROR)
@@ -230,8 +288,12 @@ blr_file * bf_open(const char * path, int write) {
   if (!h)
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
   blr_res_add(BR_FILE, h, 0);
-  if (fseeko(h, 0, SEEK_END) || (len = ftello(h)) < 0)
-    FATAL_CODE(BLR_EXIT_IO, "cannot size %s", path);
+  if (fseeko(h, 0, SEEK_END) || (len = ftello(h)) < 0) {
+    if (!write) FATAL_CODE(BLR_EXIT_IO, "cannot size %s", path);
+    f = new_file(h, write, 0);  f->pipe = f->nomap = 1;
+    doom_made(path, f->handle);
+    return f;
+  }
   FATAL_UNLESS((uintmax_t) len <= SIZE_MAX,
                "%s is too large for this build", path);
   f = new_file(h, write, (sz) len);
@@ -567,6 +629,9 @@ void bf_close(blr_file * f) {
       FATAL_CODE(BLR_EXIT_IO, "cannot close file");
 #endif
   }
+  if (f->vf) {
+    blr_vset(f->vf, f->heap, f->len);  f->heap = NULL;  f->buf = NULL;
+  }
   if (f->heap) xfree(f->heap);
   else xfree(f->buf);
   xfree(f->ext);  xfree(f->xs);  xfree(f);
@@ -591,7 +656,9 @@ void bf_readmeta(blr_file * f, sz at, void * out, sz n) {
 
 int bf_crc_path(const char * path, u32 * crc) {
   blr_file * f;
+  blr_vfile * v = blr_vfind(path);
   sz at;
+  if (v) { *crc = crc32c(0, v->data, v->len);  return 1; }
   if (!regular(path)) return 0;
   f = bf_open(path, 0);
   *crc = 0;

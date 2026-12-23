@@ -801,9 +801,8 @@ static void t_mp3_leftovers(void) {
         "directories in the way of the second trial's archive");
   sprintf(args, "-2 e \"%s\" \"%s\"", xt_fixture(xt_data, "cbr128_tags.mp3"), arc);
   rc = xt_run(args, log);
-  CHECK(rc == BLR_EXIT_IO && xt_file_size(arc) < 0,
-        "a failed trial: exit %d, output %s", rc,
-        xt_file_size(arc) < 0 ? "removed" : "left");
+  CHECK(rc == BLR_EXIT_OK && xt_file_size(arc) > 0,
+        "a small second trial needs no file beside the output: exit %d", rc);
   mp3_block(arc, 'q', 0);
   xt_seed(&r, 3);
   memcpy(t, "ID3\3\0\0\0\0\0\0", 10);
@@ -814,9 +813,8 @@ static void t_mp3_leftovers(void) {
         "directories in the way of the fallback's archive");
   sprintf(args, "-4 e \"%s\" \"%s\"", in, arc);
   rc = xt_run(args, log);
-  CHECK(rc == BLR_EXIT_IO && xt_file_size(arc) < 0,
-        "a failed fallback: exit %d, output %s", rc,
-        xt_file_size(arc) < 0 ? "removed" : "left");
+  CHECK(rc == BLR_EXIT_OK && xt_file_size(arc) > 0,
+        "a small fallback needs no file beside the output: exit %d", rc);
   mp3_block(arc, 'f', 0);
   xfree(t);
   xt_unlink(log);  xt_unlink(in);  xt_unlink(arc);

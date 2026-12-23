@@ -27,6 +27,7 @@
 #include "sys/crc.h"
 #include "sys/prof.h"
 #include "sys/op.h"
+#include "sys/file.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -103,15 +104,7 @@ static void simd_check(void) {
 }
 
 static int peek(const char * path, u8 * b, int max) {
-  sz n;
-  int bad;
-  FILE * f = fopen(path, "rb");
-  if (!f) return -1;
-  n = fread(b, 1, (sz) max, f);
-  bad = ferror(f);
-  if (fclose(f)) bad = 1;
-  if (bad) return -2;
-  return (int) n;
+  return bf_peek(path, b, (sz) max, NULL);
 }
 
 enum {

@@ -1793,65 +1793,36 @@ static sz put_var(u8 * p, u64 v) {
   return n;
 }
 
-static u64 fget_var(FILE * f, const char * in) {
+/*  A read or write position in a file.  */
+typedef struct { blr_file * f;  sz at; } mcur;
+
+static sz mread(mcur * c, void * b, sz n) {
+  sz at = MIN(c->at, c->f->len);
+  n = MIN(n, c->f->len - at);
+  if (n) bf_read(c->f, at, b, n);
+  c->at = at + n;
+  return n;
+}
+
+static void cput(mcur * c, const void * b, sz n) {
+  if (n) bf_write(c->f, c->at, b, n);
+  c->at += n;
+}
+
+static u64 fget_var(mcur * c, const char * in) {
   u64 v = 0;
   int sh = 0;
   for (;;) {
-    u8 c = 0;
-    FATAL_UNLESS(sh < 64 && fread(&c, 1, 1, f) == 1, "%s: truncated archive", in);
-    v |= (u64) (c & 127) << sh;
-    if (!(c & 128)) return v;
+    u8 x = 0;
+    FATAL_UNLESS(sh < 64 && mread(c, &x, 1) == 1, "%s: truncated archive", in);
+    v |= (u64) (x & 127) << sh;
+    if (!(x & 128)) return v;
     sh += 7;
   }
 }
 
-static void fget(FILE * f, void * b, sz n, const char * in) {
-  FATAL_UNLESS(fread(b, 1, n, f) == n, "%s: truncated archive", in);
-}
-
-static void fput(FILE * f, const void * b, sz n, int * bad) {
-  if (n && bf_fwrite(b, n, f) != n) *bad = 1;
-}
-
-static u64 fcopy(FILE * fi, FILE * fo, u64 lim, int * bad) {
-  u8 * b = xmalloc(BLR_IO_CHUNK);
-  u64 n = 0;
-  sz k;
-  while (!*bad && n < lim &&
-         (k = fread(b, 1, (sz) MIN(lim - n, (u64) BLR_IO_CHUNK), fi)) > 0) {
-    fput(fo, b, k, bad);  n += k;
-  }
-  if (ferror(fi)) *bad = 1;
-  xfree(b);
-  return n;
-}
-
-static FILE * open_in(const char * in) {
-  FILE * f = fopen(in, "rb");
-  if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot open %s", in);
-  return f;
-}
-
-static FILE * open_out(const char * out, FILE * fi) {
-  FILE * f = bf_fopen(out, "wb");
-  if (!f) {
-    if (fi) fclose(fi);
-    FATAL_CODE(BLR_EXIT_IO, "cannot create %s", out);
-  }
-  return f;
-}
-
-static u64 fcopy_file(const char * in, const char * out, const u8 * h,
-                      sz head, u64 lim) {
-  FILE * fi = open_in(in), * fo = open_out(out, fi);
-  u64 n;
-  int bad = 0;
-  fput(fo, h, head, &bad);
-  n = fcopy(fi, fo, lim, &bad);
-  fclose(fi);
-  if (bf_fclose(fo)) bad = 1;
-  if (bad) FATAL_CODE(BLR_EXIT_IO, "I/O error copying %s to %s", in, out);
-  return n;
+static void fget(mcur * c, void * b, sz n, const char * in) {
+  FATAL_UNLESS(mread(c, b, n) == n, "%s: truncated archive", in);
 }
 
 int mp3_sniff(const u8 * b, sz n, int eof) {
@@ -1866,12 +1837,8 @@ int mp3_sniff(const u8 * b, sz n, int eof) {
 
 int mp3_is_archive(const char * path) {
   u8 b[ARC_HDRLEN];
-  FILE * f = fopen(path, "rb");
-  sz n;
-  if (!f) return 0;
-  n = fread(b, 1, sizeof b, f);
-  fclose(f);
-  return arc_is_mp3(b, n);
+  int n = bf_peek(path, b, sizeof b, NULL);
+  return n > 0 && arc_is_mp3(b, (sz) n);
 }
 
 static int incompressible(const u8 * b, sz n) {
@@ -1929,19 +1896,13 @@ static sz put_head(u8 * h, int eng, int cfg, u64 n) {
   return MPA_MAX;
 }
 
-static i64 fsize(const char * path) {
-  FILE * f = fopen(path, "rb");
-  i64 n = -1;
-  if (f) { if (!blr_fseek(f, 0, SEEK_END)) n = blr_ftell(f);  fclose(f); }
-  FATAL_UNLESS(n >= 0, "cannot read %s", path);
-  return n;
-}
-
-static void store(const char * in, const char * out) {
+/*  The whole input, stored, in place of whatever the output holds.  */
+static void store(blr_file * fi, blr_file * fo) {
   u8 h[MPA_MAX];
-  u64 n = (u64) fsize(in);
-  sz hl = put_head(h, MPE_STORE, 0, n);
-  FATAL_UNLESS(fcopy_file(in, out, h, hl, n) == n, "%s changed while read", in);
+  sz hl = put_head(h, MPE_STORE, 0, (u64) fi->len);
+  bf_resize(fo, 0);
+  bf_write(fo, 0, h, hl);
+  bf_copy(fo, fi, 0, fi->len);
 }
 
 static char * temp_path(const char * out, int c) {
@@ -1953,7 +1914,7 @@ static char * temp_path(const char * out, int c) {
     if (out[i - 1] == '.') { dot = i - 1;  break; }
   memcpy(t, out, dot);
   for (k = -1; k < 10; k++) {
-    FILE * f;
+    u8 x;
     sz j;
     int same = 1;
     if (k < 0) sprintf(t + dot, ".b%c", c);
@@ -1962,34 +1923,48 @@ static char * temp_path(const char * out, int c) {
     for (j = dot; j < n && same; j++)
       same = (t[j] | 0x20) == (out[j] | 0x20);
     if (same) continue;
-    if (!(f = fopen(t, "rb"))) break;
-    fclose(f);
+    if (bf_peek(t, &x, 0, NULL) < 0) break;
   }
   return t;
 }
 
-static void pack_alt(const char * in, const char * out, int c, int cfg) {
-  char * t = temp_path(out, c);
-  bf_doom_temp(t, 1);
-  mp3_pack(in, t, cfg);
-  if (fsize(t) < fsize(out)) fcopy_file(t, out, NULL, 0, ~(u64) 0);
-  remove(t);  bf_doom_temp(t, 0);  xfree(t);
+static int pack_f(blr_file * fi, blr_file * fo, const char * in,
+                  const char * out, int cfg);
+
+/*  The alternative goes to memory when it is small or the output is in
+    memory, else to a file beside the output.  */
+#define MP_ALT_HEAP ((sz) 1 << 26)
+
+static void pack_alt(blr_file * fi, blr_file * fo, const char * in,
+                     const char * out, int c, int cfg) {
+  char * tp = NULL;
+  blr_file * t;
+  if (bf_virtual(out) || fi->len <= MP_ALT_HEAP) t = bf_heap();
+  else {
+    tp = temp_path(out, c);
+    bf_doom_temp(tp, 1);  t = bf_open(tp, 1);
+  }
+  pack_f(fi, t, in, tp ? tp : out, cfg);
+  if (t->len < fo->len) { bf_resize(fo, 0);  bf_copy(fo, t, 0, t->len); }
+  bf_close(t);
+  if (tp) { remove(tp);  bf_doom_temp(tp, 0);  xfree(tp); }
 }
 
 #define MP_JUNK 32
 #define MP_MORE 64
 
-static u64 run_bytes(const char * in) {
+static u64 run_bytes(blr_file * fi) {
   sz win = mp3_window && mp3_window < MP_WIN ? mp3_window : MP_WIN;
   sz cap = win + MIN(win, MP_LOOK), fill = 0;
   u8 * b = xmalloc(cap);
   u64 cover = 0;
   int eof = 0, first = 1;
-  FILE * f = open_in(in);
+  mcur ci;
+  ci.f = fi;  ci.at = 0;
   for (;;) {
     sz at = 0, lim;
     mseg r;
-    if (!eof) { fill += fread(b + fill, 1, cap - fill, f);  eof = fill < cap; }
+    if (!eof) { fill += mread(&ci, b + fill, cap - fill);  eof = fill < cap; }
     if (!fill) break;
     lim = eof ? fill : win;
     while (at < lim) {
@@ -2002,92 +1977,75 @@ static u64 run_bytes(const char * in) {
     at = MIN(at, fill);
     fill -= at;  memmove(b, b + at, fill);
   }
-  fclose(f);  xfree(b);
+  xfree(b);
   return cover;
 }
 
-static int pack_z(const char * in, const char * out, int cfg) {
+static int pack_z(blr_file * fi, blr_file * fo, const char * in,
+                  const char * out, int cfg) {
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
-  FILE * fi = open_in(in), * fo;
   u8 h[MPA_MAX];
-  i64 len;
-  sz hl;
+  sz len = fi->len, hl;
   long junk = 0;
   int rc;
-  if (blr_fseek(fi, 0, SEEK_END) || (len = blr_ftell(fi)) < 0 ||
-      blr_fseek(fi, 0, SEEK_SET)) {
-    fclose(fi);  FATAL_CODE(BLR_EXIT_IO, "cannot read %s", in);
-  }
-  if (len > INT32_MAX) { fclose(fi);  return mp3_pack(in, out, MP_FALLBACK); }
-  fo = open_out(out, fi);
+  if (len > INT32_MAX) return pack_f(fi, fo, in, out, MP_FALLBACK);
   hl = put_head(h, MPE_Z, cfg - MP_CFG0, (u64) len);
-  if (fwrite(h, 1, hl, fo) != hl) rc = 2;
-  else rc = mp3z_pack_stream(fi, fo, c->cls, &junk);
-  if (!rc && (blr_fseek(fo, 0, SEEK_END) || blr_ftell(fo) >= (i64) hl + len))
-    rc = 1;
-  fclose(fi);
-  if (bf_fclose(fo) && !rc) rc = 2;
+  bf_write(fo, 0, h, hl);
+  rc = mp3z_pack_stream(fi, fo, (long) hl, c->cls, &junk);
+  if (!rc && fo->len >= hl + len) rc = 1;
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
-  if (rc) store(in, out);
-  if (rc || (junk > len / MP_JUNK &&
-             run_bytes(in) > (u64) (len - junk + len / MP_MORE)))
-    pack_alt(in, out, 'f', MP_FALLBACK);
+  if (rc) store(fi, fo);
+  if (rc || (junk > (long) (len / MP_JUNK) &&
+             run_bytes(fi) > (u64) (len - (sz) junk + len / MP_MORE)))
+    pack_alt(fi, fo, in, out, 'f', MP_FALLBACK);
   return BLR_EXIT_OK;
 }
 
-static int unpack_z(const char * in, const char * out, u64 n, const mp_cfg * c,
-                    sz hl) {
-  FILE * fi = open_in(in), * fo = open_out(out, fi);
+static int unpack_z(blr_file * fi, blr_file * fo, const char * in,
+                    const char * out, u64 n, const mp_cfg * c, sz hl) {
+  u8 zh[8];
   int rc;
-  i64 len;
-  if (blr_fseek(fi, (i64) hl, SEEK_SET)) rc = 2;
-  else {
-    u8 zh[8];
-    FATAL_UNLESS(fread(zh, 1, 8, fi) == 8 &&
-                 !blr_fseek(fi, (i64) hl, SEEK_SET),
-                 "%s: truncated archive", in);
-    FATAL_UNLESS(rd32le(zh + 4) == n, "%s: corrupt MP3 run", in);
-    rc = mp3z_unpack_stream(fi, fo, c->cls);
-  }
-  len = blr_ftell(fo);
-  fclose(fi);
-  if (bf_fclose(fo) && !rc) rc = 2;
+  FATAL_UNLESS(fi->len >= hl + 8, "%s: truncated archive", in);
+  bf_read(fi, hl, zh, 8);
+  FATAL_UNLESS(rd32le(zh + 4) == n, "%s: corrupt MP3 run", in);
+  rc = mp3z_unpack_stream(fi, (long) hl, fo, c->cls);
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "I/O error on %s", out);
-  FATAL_UNLESS(!rc && len >= 0 && (u64) len == n, "%s: corrupt MP3 run", in);
+  FATAL_UNLESS(!rc && (u64) fo->len == n, "%s: corrupt MP3 run", in);
   return BLR_EXIT_OK;
 }
 
-static int pack_choose(const char * in, const char * out, int cfg) {
+static int pack_choose(blr_file * fi, blr_file * fo, const char * in,
+                       const char * out, int cfg) {
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
-  int alt = (u64) fsize(in) <= (u64) c->nm << 15;
-  mp3_pack(in, out, MP_CFG0 + c->nb);
-  if (alt) pack_alt(in, out, 'q', MP_CFG0 + c->ns);
+  int alt = (u64) fi->len <= (u64) c->nm << 15;
+  pack_f(fi, fo, in, out, MP_CFG0 + c->nb);
+  if (alt) pack_alt(fi, fo, in, out, 'q', MP_CFG0 + c->ns);
   return BLR_EXIT_OK;
 }
 
-static int pack_walk(const char * in, const char * out, int cfg) {
+static int pack_walk(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
   const int sym = c->eng == MP_SYM;
   sz win = mp3_window && mp3_window < MP_WIN ? mp3_window : MP_WIN;
-  sz cap = win + MIN(win, MP_LOOK), fill = 0, hl;
+  sz cap = win + MIN(win, MP_LOOK), fill = 0, hl, size;
   u8 * b = xmalloc(cap), * t = xcalloc(cap + 8, 1), h[MPA_MAX];
   u64 n = 0, n0 = 0;
-  i64 size = -1;
-  int bad = 0, eof = 0, first = 1;
-  FILE * fi = open_in(in), * fo = open_out(out, fi);
+  int eof = 0, first = 1;
+  mcur ci, co;
   mcod m;
   fz z;
+  ci.f = fi;  ci.at = 0;  co.f = fo;  co.at = 0;
   mp_prepare(0);
-  if (sym) fz_init(&z, 0, n0 = (u64) fsize(in), (int) (c->cls & 1));
+  if (sym) fz_init(&z, 0, n0 = (u64) fi->len, (int) (c->cls & 1));
   else mc_init(&m, 0);
   hl = put_head(h, sym ? MPE_SYM : MPE_WALK, cfg - MP_CFG0, 0);
-  fput(fo, h, hl, &bad);
+  cput(&co, h, hl);
   for (;;) {
     sz ns, used, i, tl, cl;
     mseg * s;
     u8 * tab;
-    if (!eof) { fill += fread(b + fill, 1, cap - fill, fi);  eof = fill < cap; }
-    if (!fill || bad) break;
+    if (!eof) { fill += mread(&ci, b + fill, cap - fill);  eof = fill < cap; }
+    if (!fill) break;
     s = segments(b, fill, eof ? fill : win, t, &ns, &used, eof && first);
     first = 0;
     tab = xmalloc(10 + ns * 30);
@@ -2098,8 +2056,8 @@ static int pack_walk(const char * in, const char * out, int cfg) {
         tl += put_var(tab + tl, s[i].nfr);
         tl += put_var(tab + tl, s[i].freeb);
       });
-    fput(fo, tab, tl, &bad);
-    Fi(ns, if (s[i].run == SEG_STORED) fput(fo, b + s[i].at, s[i].len, &bad));
+    cput(&co, tab, tl);
+    Fi(ns, if (s[i].run == SEG_STORED) cput(&co, b + s[i].at, s[i].len));
     if (sym) {
       u8 * rs;
       sz rl;
@@ -2113,10 +2071,10 @@ static int pack_walk(const char * in, const char * out, int cfg) {
       rroom(&z);
       st64be(z.rp, z.rbb);
       rl = (sz) ((z.rbits + 7) >> 3);
-      tl = put_var(tab, cl);  fput(fo, tab, tl, &bad);
-      fput(fo, rs, cl, &bad);
-      tl = put_var(tab, rl);  fput(fo, tab, tl, &bad);
-      fput(fo, z.rb, rl, &bad);
+      tl = put_var(tab, cl);  cput(&co, tab, tl);
+      cput(&co, rs, cl);
+      tl = put_var(tab, rl);  cput(&co, tab, tl);
+      cput(&co, z.rb, rl);
       xfree(rs);
     } else {
       rc_enc_init(&m.e);
@@ -2124,90 +2082,91 @@ static int pack_walk(const char * in, const char * out, int cfg) {
         if (s[i].run != SEG_STORED)
           mc_segment(&m, &s[i], (s[i].run ? t : b) + s[i].at, NULL));
       cl = rc_enc_finish(&m.e);
-      tl = put_var(tab, cl);  fput(fo, tab, tl, &bad);
-      fput(fo, rc_enc_data(&m.e), cl, &bad);
+      tl = put_var(tab, cl);  cput(&co, tab, tl);
+      cput(&co, rc_enc_data(&m.e), cl);
       rc_enc_free(&m.e);
     }
     xfree(tab);  xfree(s);
     n += used;  fill -= used;
     memmove(b, b + used, fill);
   }
-  if (ferror(fi)) FATAL_CODE(BLR_EXIT_IO, "read error on %s", in);
-  fclose(fi);
   if (sym) fz_free(&z);
   else mc_free(&m);
   xfree(b);  xfree(t);
   FATAL_UNLESS(!sym || n == n0, "%s changed while read", in);
   hl = put_head(h, sym ? MPE_SYM : MPE_WALK, cfg - MP_CFG0, n);
-  if (!bad) size = blr_ftell(fo);
-  if (!bad && blr_fseek(fo, 0, SEEK_SET)) bad = 1;
-  fput(fo, h, hl, &bad);
-  if (bf_fclose(fo)) bad = 1;
-  if (bad) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
-  if (size < 0 || (u64) size >= hl + n) store(in, out);
+  size = fo->len;
+  bf_write(fo, 0, h, hl);
+  if (size >= hl + n) store(fi, fo);
   return BLR_EXIT_OK;
 }
 
-int mp3_pack(const char * in, const char * out, int cfg) {
+static int pack_f(blr_file * fi, blr_file * fo, const char * in,
+                  const char * out, int cfg) {
   FATAL_UNLESS(mp3_config(cfg), "no MP3 configuration %d", cfg);
-  if (CFGS[cfg - MP_CFG0].eng == MP_CHOOSE) return pack_choose(in, out, cfg);
-  if (CFGS[cfg - MP_CFG0].eng == MP_Z) return pack_z(in, out, cfg);
-  return pack_walk(in, out, cfg);
+  if (CFGS[cfg - MP_CFG0].eng == MP_CHOOSE)
+    return pack_choose(fi, fo, in, out, cfg);
+  if (CFGS[cfg - MP_CFG0].eng == MP_Z) return pack_z(fi, fo, in, out, cfg);
+  return pack_walk(fi, fo, in, cfg);
 }
 
-static int unpack_walk(FILE * fi, const char * in, const char * out, u64 n,
+int mp3_pack(const char * in, const char * out, int cfg) {
+  blr_file * fi, * fo;
+  int r;
+  FATAL_UNLESS(mp3_config(cfg), "no MP3 configuration %d", cfg);
+  fi = bf_open(in, 0);  fo = bf_open(out, 1);
+  r = pack_f(fi, fo, in, out, cfg);
+  bf_close(fo);  bf_close(fi);
+  return r;
+}
+
+static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
                        int eng, const mp_cfg * c) {
   const int sym = eng == MPE_SYM;
   sz cap = MP_WIN + MP_LOOK, scap = 0, ccap = 0;
   u8 * o = xmalloc(cap), * t = xmalloc(cap + 8), * cd = NULL, x;
   mseg * s = NULL;
   u64 pos = 0;
-  i64 here = blr_ftell(fi), alen = -1;
-  int bad = 0;
-  FILE * fo;
+  sz alen = fi->len;
+  mcur ci, co;
   mcod m;
   fz z;
-  if (here >= 0 && !blr_fseek(fi, 0, SEEK_END)) alen = blr_ftell(fi);
-  FATAL_UNLESS(alen >= here && here >= 0 && !blr_fseek(fi, here, SEEK_SET),
-               "cannot read %s", in);
-  fo = open_out(out, NULL);
+  ci.f = fi;  ci.at = MPA_MAX;  co.f = fo;  co.at = 0;
   mp_prepare(sym);
   if (sym) fz_init(&z, 1, n, (int) (c->cls & 1));
   else mc_init(&m, 1);
-  while (pos < n && !bad) {
-    sz ns = (sz) fget_var(fi, in), wl = 0, i;
+  while (pos < n) {
+    sz ns = (sz) fget_var(&ci, in), wl = 0, i;
     u64 cl;
     FATAL_UNLESS(ns >= 1 && ns <= cap, "%s: bad segment table", in);
     if (ns > scap) { scap = ns;  s = xrealloc(s, scap * sizeof *s); }
     Fi(ns,
-      u64 v = fget_var(fi, in);
+      u64 v = fget_var(&ci, in);
       s[i].run = (u32) (v & 3);  s[i].at = wl;
       FATAL_UNLESS(s[i].run <= SEG_STORED && (v >> 2) <= cap - wl,
                    "%s: bad segment table", in);
       s[i].len = (sz) (v >> 2);
-      s[i].nfr = s[i].run == SEG_RUN ? (u32) fget_var(fi, in) : 0;
-      s[i].freeb = s[i].run == SEG_RUN ? (u32) fget_var(fi, in) : 0;
+      s[i].nfr = s[i].run == SEG_RUN ? (u32) fget_var(&ci, in) : 0;
+      s[i].freeb = s[i].run == SEG_RUN ? (u32) fget_var(&ci, in) : 0;
       FATAL_UNLESS(s[i].nfr <= s[i].len, "%s: bad segment table", in);
       wl += s[i].len);
     FATAL_UNLESS(wl && wl <= n - pos, "%s: bad segment table", in);
     memset(t, 0, wl + 8);
-    Fi(ns, if (s[i].run == SEG_STORED) fget(fi, o + s[i].at, s[i].len, in));
-    cl = fget_var(fi, in);
-    FATAL_UNLESS(cl <= (u64) (alen - blr_ftell(fi)),
-                 "%s: truncated archive", in);
+    Fi(ns, if (s[i].run == SEG_STORED) fget(&ci, o + s[i].at, s[i].len, in));
+    cl = fget_var(&ci, in);
+    FATAL_UNLESS(cl <= (u64) (alen - ci.at), "%s: truncated archive", in);
     if (cl + 2 > ccap) { ccap = (sz) cl + 2;  cd = xrealloc(cd, ccap); }
-    fget(fi, cd, (sz) cl, in);
+    fget(&ci, cd, (sz) cl, in);
     if (sym) {
       u64 rl;
       FATAL_UNLESS(cl >= 4 * NLANE, "%s: truncated archive", in);
       cd[cl] = cd[cl + 1] = 0;
       z.p = cd + 4 * NLANE;  z.pe = cd + cl;  z.rr = 0;
       Fi(NLANE, z.x[i] = rd32le(cd + 4 * i));
-      rl = fget_var(fi, in);
-      FATAL_UNLESS(rl <= (u64) (alen - blr_ftell(fi)),
-                   "%s: truncated archive", in);
+      rl = fget_var(&ci, in);
+      FATAL_UNLESS(rl <= (u64) (alen - ci.at), "%s: truncated archive", in);
       z.rb = xrealloc(z.rb, (sz) rl + 16);
-      fget(fi, z.rb, (sz) rl, in);
+      fget(&ci, z.rb, (sz) rl, in);
       memset(z.rb + rl, 0, 16);
       z.rlen = (sz) rl;  z.rp = z.rb;  z.rbb = 0;  z.rbn = 0;  z.rbits = 0;
       Fi(ns,
@@ -2225,50 +2184,44 @@ static int unpack_walk(FILE * fi, const char * in, const char * out, u64 n,
                      "%s: corrupt MP3 run", in));
       FATAL_UNLESS(!rc_dec_spent(&m.d), "%s: truncated archive", in);
     }
-    fput(fo, o, wl, &bad);
+    cput(&co, o, wl);
     pos += wl;
   }
-  FATAL_UNLESS(bad || fread(&x, 1, 1, fi) == 0, "%s: trailing bytes", in);
+  FATAL_UNLESS(mread(&ci, &x, 1) == 0, "%s: trailing bytes", in);
   if (sym) fz_free(&z);
   else mc_free(&m);
   xfree(s);  xfree(o);  xfree(t);  xfree(cd);
-  if (bf_fclose(fo)) bad = 1;
-  if (bad) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
   return BLR_EXIT_OK;
 }
 
 int mp3_unpack(const char * in, const char * out) {
-  FILE * fi = open_in(in);
+  blr_file * fi = bf_open(in, 0), * fo;
   u8 h[MPA_MAX];
   u64 n;
   sz hl = MPA_MAX;
   int eng, cfg, r;
-  if (fread(h, 1, MPA_MAX, fi) != MPA_MAX || !arc_is_mp3(h, MPA_MAX)) {
-    fclose(fi);  FATAL("%s: not an MP3 archive", in);
-  }
+  if (fi->len < MPA_MAX) FATAL("%s: not an MP3 archive", in);
+  bf_read(fi, 0, h, MPA_MAX);
+  if (!arc_is_mp3(h, MPA_MAX)) FATAL("%s: not an MP3 archive", in);
   eng = h[ARC_MAGLEN + 2];  cfg = h[ARC_MAGLEN + 3];
   n = rd64le(h + ARC_MAGLEN + 4);
   if (eng == MPE_STORE) {
-    FILE * fo = open_out(out, fi);
-    int bad = 0;
-    u8 x;
-    FATAL_UNLESS(fcopy(fi, fo, n, &bad) == n && fread(&x, 1, 1, fi) == 0,
-                 "%s: stored length mismatch", in);
-    fclose(fi);
-    if (bf_fclose(fo)) bad = 1;
-    if (bad) FATAL_CODE(BLR_EXIT_IO, "I/O error on %s", out);
-    return BLR_EXIT_OK;
-  }
-  if (eng == MPE_Z) {
-    fclose(fi);
+    FATAL_UNLESS((u64) (fi->len - hl) == n, "%s: stored length mismatch", in);
+    fo = bf_open(out, 1);
+    bf_copy(fo, fi, hl, (sz) n);
+  } else if (eng == MPE_Z) {
     FATAL_UNLESS(cfg < NCFG && CFGS[cfg].eng == MP_Z,
                  "%s: unknown MP3 configuration %d", in, cfg);
-    return unpack_z(in, out, n, &CFGS[cfg], hl);
+    fo = bf_open(out, 1);
+    unpack_z(fi, fo, in, out, n, &CFGS[cfg], hl);
+  } else {
+    FATAL_UNLESS((eng == MPE_WALK || eng == MPE_SYM) && cfg < NCFG &&
+                 CFGS[cfg].eng == (eng == MPE_SYM ? MP_SYM : MP_DIRECT),
+                 "%s: unknown MP3 engine %d/%d", in, eng, cfg);
+    fo = bf_open(out, 1);
+    unpack_walk(fi, fo, in, n, eng, &CFGS[cfg]);
   }
-  FATAL_UNLESS((eng == MPE_WALK || eng == MPE_SYM) && cfg < NCFG &&
-               CFGS[cfg].eng == (eng == MPE_SYM ? MP_SYM : MP_DIRECT),
-               "%s: unknown MP3 engine %d/%d", in, eng, cfg);
-  r = unpack_walk(fi, in, out, n, eng, &CFGS[cfg]);
-  fclose(fi);
+  r = BLR_EXIT_OK;
+  bf_close(fo);  bf_close(fi);
   return r;
 }

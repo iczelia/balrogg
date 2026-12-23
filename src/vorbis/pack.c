@@ -16,6 +16,7 @@
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
 #include "vorbis/vb.h"
+#include "sys/file.h"
 
 #define C_CONT  0
 #define C_SEL   2

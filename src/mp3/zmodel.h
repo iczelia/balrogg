@@ -37,7 +37,7 @@ typedef struct {
   mp3_frame frame;
   rcoder rc;
 
-  FILE * mp3_in, * mp3_out;
+  blr_file * mp3_in, * mp3_out;
   i32 reading;
   i32 file_size;
   i32 in_pos;
@@ -78,8 +78,8 @@ static INLINE i32 model_frame_bytes(const model * m, u32 h) {
                         : m->free_bytes + (i32) hdr_padding(h);
 }
 
-void mp3_reader_init(model * m, FILE * in);
-void mp3_writer_init(model * m, FILE * out);
+void mp3_reader_init(model * m, blr_file * in);
+void mp3_writer_init(model * m, blr_file * out);
 i32 mp3_read_frame(model * m);
 void mp3_write_frame(model * m);
 void mp3_flush_all(model * m);

@@ -58,6 +58,16 @@ typedef void (* blr_say_fn)(void * ctx, const char * msg);
 
 #define BLR_MSGLEN 4096
 
+/*  A file that lives in memory for one operation: codecs open it by its
+    name like any path.  An input holds its bytes; an output gets the bytes
+    written to it each time it is closed.  */
+typedef struct blr_vfile {
+  const char * name;
+  const u8 * data;  sz len;
+  int out;
+  u8 * buf;
+} blr_vfile;
+
 typedef struct blr_op {
   struct blr_op * up;
   blr_jmp * jb;
@@ -71,6 +81,7 @@ typedef struct blr_op {
   int no_mmap;
   void * st[BLR_ST_N];
   u32 sum;
+  blr_vfile * vf;  int nvf;
 } blr_op;
 
 extern BLR_TLS blr_op * blr_cur_op;
@@ -102,6 +113,11 @@ NORETURN void blr_oom(sz n);
     operation, passed to the runner's callback otherwise, and kept as the
     operation's message if it is the first.  */
 void blr_say(const char * fmt, ...) BLR_PRINTF(1, 2);
+
+/*  The operation's memory file of that name, or NULL.  */
+blr_vfile * blr_vfind(const char * path);
+/*  Keep a copy of n bytes as the contents of output v.  */
+void blr_vset(blr_vfile * v, u8 * owned, sz n);
 
 FILE * blr_fopen(const char * path, const char * mode);
 int blr_fclose(FILE * f);

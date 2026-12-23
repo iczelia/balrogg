@@ -1,21 +1,24 @@
 #include "mp3/zrc.h"
 
-void bs_open(bstream * s, FILE * f, int writing) {
-  s->f = f;  s->base = ftell(f);  s->err = 0;
+void bs_open(bstream * s, blr_file * f, long at, int writing) {
+  s->f = f;  s->base = at;  s->err = 0;
   s->p = s->b;  s->e = writing ? s->b + BSTREAM_SIZE : s->b;
 }
 
 int bs_fill(bstream * s) {
-  sz n;
+  sz n = 0;
   s->base += (long) (s->e - s->b);
-  n = fread(s->b, 1, BSTREAM_SIZE, s->f);
+  if ((sz) s->base < s->f->len) {
+    n = MIN((sz) BSTREAM_SIZE, s->f->len - (sz) s->base);
+    bf_read(s->f, (sz) s->base, s->b, n);
+  }
   s->p = s->b;  s->e = s->b + n;
   return n ? *s->p++ : EOF;
 }
 
 int bs_flush(bstream * s) {
   sz n = (sz) (s->p - s->b);
-  if (n && fwrite(s->b, 1, n, s->f) != n) s->err = 1;
+  if (n) bf_write(s->f, (sz) s->base, s->b, n);
   s->base += (long) n;  s->p = s->b;
   return s->err;
 }

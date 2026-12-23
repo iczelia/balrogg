@@ -2,6 +2,7 @@
 #define MP3_ZBASE_H
 
 #include "sys/common.h"
+#include "sys/file.h"
 #include "mp3/mp3.h"
 
 typedef uint64_t u64;
@@ -11,28 +12,30 @@ typedef int64_t i64;
 #error "the z engine requires arithmetic signed right shift"
 #endif
 
-static inline int write_le32(FILE * f, u32 v) {
+static inline void write_le32(blr_file * f, long at, u32 v) {
   u8 b[4];  wr32le(b, v);
-  return fwrite(b, 1, 4, f) == 4;
+  bf_write(f, (sz) at, b, 4);
 }
 
-static inline int read_le32(FILE * f, u32 * v) {
+static inline int read_le32(blr_file * f, long at, u32 * v) {
   u8 b[4];
-  if (fread(b, 1, 4, f) != 4) return 0;
+  if (at < 0 || (sz) at > f->len || f->len - (sz) at < 4) return 0;
+  bf_read(f, (sz) at, b, 4);
   *v = rd32le(b);  return 1;
 }
 
 #define BSTREAM_SIZE 0x10000
 
+/*  A buffered cursor over a file: base is the file offset of b.  */
 typedef struct {
-  FILE * f;
+  blr_file * f;
   u8 * p, * e;
   long base;
   int err;
   u8 b[BSTREAM_SIZE];
 } bstream;
 
-void bs_open(bstream * s, FILE * f, int writing);
+void bs_open(bstream * s, blr_file * f, long at, int writing);
 int bs_fill(bstream * s);
 int bs_flush(bstream * s);
 

@@ -294,6 +294,12 @@ int arc_unstore(const char * in, const char * out) {
   FATAL_UNLESS(n == src->len - ARC_OGGHDR,
                "%s: the archive records %llu bytes and stores %lu", in,
                (unsigned long long) n, (unsigned long) (src->len - ARC_OGGHDR));
+  if (bf_virtual(out)) {
+    blr_file * dst = bf_open(out, 1);
+    bf_copy(dst, src, ARC_OGGHDR, src->len - ARC_OGGHDR);
+    bf_close(dst);  bf_close(src);
+    return BLR_EXIT_OK;
+  }
   f = bf_fopen(out, "wb");
   if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", out);
   b = xmalloc(BLR_IO_CHUNK);

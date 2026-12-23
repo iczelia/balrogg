@@ -44,9 +44,7 @@ static void unfetch(model * m, i32 k) {
   m->in_pos -= k;
   if (s->p - s->b >= k) s->p -= k;
   else {
-    long at = bs_tell(s) - k;
-    fseek(s->f, at, SEEK_SET);
-    s->base = at;  s->p = s->e = s->b;
+    s->base = bs_tell(s) - k;  s->p = s->e = s->b;
   }
 }
 
@@ -71,11 +69,10 @@ static void save_ancillary(model * m, const u8 * base, i32 to) {
 static i32 free_frame_bytes(model * m, u32 h, long at, i32 min_bytes) {
   u8 b[FREE_MAX_BYTES + 8];
   i32 pad = (i32) hdr_padding(h), last = m->free_bytes, n, d;
-  long here = m->mp3_bs.base + (long) (m->mp3_bs.e - m->mp3_bs.b);
   if (last < min_bytes) last = 0;
-  if (fseek(m->mp3_in, at, SEEK_SET)) return 0;
-  n = (i32) fread(b, 1, sizeof b, m->mp3_in);
-  fseek(m->mp3_in, here, SEEK_SET);
+  if (at < 0 || (sz) at > m->mp3_in->len) return 0;
+  n = (i32) MIN(sizeof b, m->mp3_in->len - (sz) at);
+  bf_read(m->mp3_in, (sz) at, b, (sz) n);
   if (last && last + pad + 4 <= n &&
       (rd32be(b + last + pad) & FREE_SAME_MASK) == (h & FREE_SAME_MASK))
     return last;
@@ -183,14 +180,11 @@ i32 mp3_read_frame(model * m) {
   return 0;
 }
 
-void mp3_reader_init(model * m, FILE * in) {
+void mp3_reader_init(model * m, blr_file * in) {
   m->mp3_in = in;
-  long pos = ftell(in);
-  fseek(in, 0, SEEK_END);
-  m->file_size = (i32) ftell(in);
-  m->in_pos = (i32) pos;
-  fseek(in, pos, SEEK_SET);
-  bs_open(&m->mp3_bs, in, 0);
+  m->file_size = (i32) in->len;
+  m->in_pos = 0;
+  bs_open(&m->mp3_bs, in, 0, 0);
 
   memset(m->in.mem, 0, sizeof m->in.mem);
   m->in.top = BITBUF_SIZE;

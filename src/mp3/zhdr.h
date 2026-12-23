@@ -11,7 +11,7 @@ typedef struct {
   model * model;
   ctr frame_flag;
   ctr literal[512];
-  FILE * in, * out;
+  blr_file * in, * out;
   i32 nframes;
   i32 lit_run;
   long lit_mid;
@@ -19,8 +19,8 @@ typedef struct {
   long base;
 } zctx;
 
-int z_encoder_init(zctx * z, FILE * mp3, FILE * out);
-int z_decoder_init(zctx * z, FILE * in, FILE * mp3);
+int z_encoder_init(zctx * z, blr_file * mp3, blr_file * out, long at);
+int z_decoder_init(zctx * z, blr_file * in, long at, blr_file * mp3);
 int z_encoder_finish(zctx * z);
 int z_decoder_finish(zctx * z);
 void z_free(zctx * z);
