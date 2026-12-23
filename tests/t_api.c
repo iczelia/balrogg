@@ -39,7 +39,10 @@ static const char * const NAMES[] = {
   "cbr128_tags.mp3", "lsf22_mono.mp3", "free_32k.mp3", "short_m25_ape.mp3",
   /* SILK, a multiplexed file, cut files, leading junk and Matroska */
   "silk_st_fec_40ms.opus", "silk_speech_12k.opus", "theora_vorbis.ogv",
-  "vorbis_cut.ogg", "opus_cut.opus", "id3:sweep.ogg", "mkv_vorbis.mka"
+  "vorbis_cut.ogg", "opus_cut.opus", "id3:sweep.ogg", "mkv_vorbis.mka",
+  /* interleaved streams: two Vorbis, a chain of Vorbis with Opus, and
+     Theora, Vorbis and Opus */
+  "mux_vv.ogg", "mux_vo_chain.ogg", "theora_vorbis_opus.ogv"
 };
 #define N (sizeof NAMES / sizeof *NAMES)
 

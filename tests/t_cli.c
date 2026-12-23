@@ -1551,6 +1551,116 @@ static void interleave(obuf * o, const u8 * a, sz na, const u8 * b, sz nb) {
   }
 }
 
+/*  The offset after which every stream of an interleaved file has its
+    headers: three packets for Vorbis, two for Opus.  */
+static sz mix_header_end(const u8 * b, sz n) {
+  u32 ser[8];
+  int need[8], ns = 0, i, left = 0;
+  sz at = 0, got;
+  ogg_page p;
+  while (at < n && (got = ogg_parse(&p, b + at, n - at)) != 0) {
+    const u8 * body = b + at + OGG_HDRMIN + p.nseg;
+    Fi(ns, if (ser[i] == p.serial) break);
+    if (i == ns && ns < 8 && p.type & 2) {
+      ser[ns] = p.serial;
+      need[ns++] = !memcmp(body, "\001vorbis", 7) ? 3 : 2;  left++;
+    }
+    at += got;
+    if (i < ns && need[i] > 0) {
+      int k, whole = 0;
+      Fk(p.np, whole += !(k == p.np - 1 && p.tail));
+      need[i] -= whole;
+      if (need[i] <= 0 && !--left) return at;
+    }
+  }
+  return n;
+}
+
+static void t_mixed(void) {
+  const char * in = xt_tmp("mix.ogg");
+  sz na, nx, nv, nt, i, he, cut;
+  u8 * a = slurp(xt_fixture(xt_data, "lowbr.ogg"), &na);
+  u8 * x = slurp(xt_fixture(xt_data, "silk_mono_16k.opus"), &nx);
+  u8 * v = slurp(xt_fixture(xt_data, "tiny.ogg"), &nv);
+  u8 * tvo = slurp(xt_fixture(xt_data, "theora_vorbis_opus.ogv"), &nt);
+  long sa = 0, sx = 0, sv = 0, sm = 0;
+  obuf o, r;
+  int k, ok = 0, bad = 0, refused = 0, late = 0;
+  xt_section_begin("cli mixed Vorbis and Opus");
+  reserial(v, nv, 0x0F0F0001UL);
+  rt_kind(xt_fixture(xt_data, "lowbr.ogg"), "-4", &sa);
+  rt_kind(xt_fixture(xt_data, "silk_mono_16k.opus"), "-4", &sx);
+  rt_kind(xt_fixture(xt_data, "tiny.ogg"), "-4", &sv);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  interleave(&o, a, na, x, nx);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", &sm);
+  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && !(k & ARC_KGAPS),
+        "interleaved Vorbis and Opus: kind %d", k);
+  CHECK(sm <= sa + sx + 64, "interleaved Vorbis and Opus: %ld bytes, "
+        "%ld and %ld apart", sm, sa, sx);
+  xfree(o.b);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  interleave(&o, x, nx, a, na);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT,
+        "interleaved Opus and Vorbis: kind %d", k);
+  xfree(o.b);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, v, nv);  ob_put(&o, x, nx);  ob_put(&o, a, na);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", &sm);
+  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && !(k & ARC_KGAPS),
+        "a chain of Vorbis, Opus and Vorbis: kind %d", k);
+  CHECK(sm <= sa + sx + sv + 96, "a chain of Vorbis, Opus and Vorbis: "
+        "%ld bytes, %ld apart", sm, sa + sx + sv);
+  xfree(o.b);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  interleave(&o, a, na, x, nx);
+  r.b = NULL;  r.n = r.cap = 0;
+  interleave(&r, x, nx, v, nv);
+  reserial(r.b, r.n, 0x00770077UL);
+  ob_put(&o, r.b, r.n);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT,
+        "a chain of two links, each Vorbis and Opus: kind %d", k);
+  xfree(r.b);
+  rt_kind(in, "-1", &sm);
+  CHECK(sm > 0, "the same chain at -1");
+  xfree(o.b);
+
+  Fi(2,
+    k = rt_kind(xt_fixture(xt_data, "theora_vorbis_opus.ogv"), i ? "-8" : "-1",
+                NULL);
+    CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && k & ARC_KGAPS,
+          "Theora, Vorbis and Opus from a muxer at %s: kind %d",
+          i ? "-8" : "-1", k));
+
+  /*  Cut anywhere: nothing decodes wrong, and only a cut that leaves no
+      stream its headers is refused.  */
+  he = mix_header_end(tvo, nt);
+  CHECK(he > 0 && he < nt / 2, "the muxed fixture ends its headers early");
+  for (cut = 1; cut < nt; cut += nt / 97 + 1) {
+    spew(in, tvo, cut);
+    k = rt_kind(in, "-4", NULL);
+    if (K_OGG(k)) ok++;
+    else if (k == -1 && cut < he) refused++;
+    else if (k == -1) late++;
+    else bad++;
+  }
+  CHECK(!bad && !late && ok > 40,
+        "cut muxed files: %d round-trip, %d refused in headers, %d refused "
+        "later, %d wrong", ok, refused, late, bad);
+  xfree(a);  xfree(x);  xfree(v);  xfree(tvo);
+  xt_unlink(in);
+}
+
 static void t_mux(void) {
   const char * in = xt_tmp("mux.ogg");
   sz na, nb, nt, nx, ny, at[257];
@@ -1900,6 +2010,7 @@ void xt_run_cli(void) {
   t_leading();
   t_cut_packets();
   t_mux();
+  t_mixed();
   t_stored();
   t_packet_edges();
   t_progress();
