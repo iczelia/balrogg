@@ -233,7 +233,7 @@ EXTRA_DIST = \
   fuzz/fuzz_cli.c fuzz/fuzz_dmg.c fuzz/fzmain.c fuzz/balrogg.dict fuzz/build.sh fuzz/run.sh \
   fuzz/triage.sh fuzz/mkseeds.py fuzz/mutate.py \
   contrib/normalize-ogg.py contrib/interleave-ogg.py contrib/corpus-rt.sh \
-  contrib/mux-memory.sh \
+  contrib/mux-memory.sh contrib/cmpref.sh \
   contrib/gitlog-to-changelog contrib/check-win95-pe.sh contrib/cross.sh \
   contrib/check-win-pe.sh contrib/check-win-unicode.py \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
