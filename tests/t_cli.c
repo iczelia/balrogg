@@ -102,6 +102,30 @@ static void t_verbs(void) {
     sprintf(args, "e \"%s\" \"%s\"", out, out);
     CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
           "input cannot be overwritten through the output path");
+    sprintf(args, "e \"%s\" \"./%s\"", out, out);
+    CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out) &&
+          xt_file_contains(log, "both input and output"),
+          "input cannot be overwritten through a ./ spelling");
+    sprintf(args, "--no-mmap d \"./%s\" \"%s\"", out, out);
+    CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
+          "d cannot overwrite its input either");
+#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+    { const char * ln = xt_tmp("same.lnk");
+      xt_unlink(ln);
+      CHECK(!symlink(out, ln), "a symbolic link can be made");
+      sprintf(args, "e \"%s\" \"%s\"", out, ln);
+      CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
+            "input cannot be overwritten through a symbolic link");
+      sprintf(args, "e \"%s\" \"%s\"", ln, out);
+      CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
+            "a symbolic link input cannot overwrite its target");
+      xt_unlink(ln);
+      CHECK(!link(out, ln), "a hard link can be made");
+      sprintf(args, "e \"%s\" \"%s\"", out, ln);
+      CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
+            "input cannot be overwritten through a hard link");
+      xt_unlink(ln); }
+#endif
     xfree(original); }
   sprintf(args, "-3 e \"%s\" \"%s\"", fx, arc);
   CHECK(xt_run(args, log) == 0, "e on a Vorbis file");
@@ -198,6 +222,34 @@ static void t_batch(void) {
   sprintf(args, "-b e t_suite-no-such-file.ogg %s", copy[0]);
   CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_file_size(blr[0]) > 0,
         "batch preserves file access errors and continues");
+  xt_unlink(copy[0]);  xt_unlink(blr[0]);
+
+  { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
+  spew(blr[0], (const u8 *) "keep me", 7);
+  sprintf(args, "-b e %s %s", copy[0], blr[0]);
+  CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
+        xt_file_contains(log, "over the input") &&
+        xt_file_size(blr[0]) == 7 && xt_file_contains(blr[0], "keep me") &&
+        xt_file_size(xt_batch_name(1, blr[0])) < 0,
+        "batch e refuses to write over another job's input");
+  sprintf(args, "-3 e %s %s", copy[0], blr[0]);
+  CHECK(xt_run(args, log) == 0, "e makes an archive for the next check");
+  spew(copy[0], (const u8 *) "keep me", 7);
+  sprintf(args, "-b d %s %s", blr[0], copy[0]);
+  CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
+        xt_file_contains(log, "over the input") &&
+        xt_file_size(copy[0]) == 7 && xt_file_contains(copy[0], "keep me"),
+        "batch d refuses to write over another job's input");
+  xt_unlink(blr[0]);
+  { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
+  sprintf(args, "-b e %s ./%s", copy[0], copy[0]);
+  CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
+        xt_file_contains(log, "would both write") &&
+        xt_file_size(blr[0]) < 0 && xt_same_file(src, copy[0]),
+        "batch refuses two jobs that write one output");
+  sprintf(args, "-b e %s %s", copy[0], copy[0]);
+  CHECK(xt_run(args, log) == BLR_EXIT_USAGE && xt_file_size(blr[0]) < 0,
+        "batch refuses a file named twice");
   xt_unlink(copy[0]);  xt_unlink(blr[0]);
 
   spew(small, (const u8 *) "x", 1);

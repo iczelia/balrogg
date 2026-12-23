@@ -145,26 +145,27 @@ typedef unsigned long long bytes_t;
 
 #if defined(BLR_WIN32)
 
-static int same_file(const char * a, const char * b) {
-  BY_HANDLE_FILE_INFORMATION x, y;
-  HANDLE ha, hb;
-  int same = 0;
-  if (!strcmp(a, b)) return 1;
-  ha = blr_win_open(a, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    OPEN_EXISTING, 0);
-  if (ha == INVALID_HANDLE_VALUE) return 0;
-  hb = blr_win_open(b, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    OPEN_EXISTING, 0);
-  if (hb != INVALID_HANDLE_VALUE) {
-    if (GetFileInformationByHandle(ha, &x) &&
-        GetFileInformationByHandle(hb, &y))
-      same = x.dwVolumeSerialNumber == y.dwVolumeSerialNumber
-             && x.nFileIndexHigh == y.nFileIndexHigh
-             && x.nFileIndexLow == y.nFileIndexLow;
-    CloseHandle(hb);
-  }
-  CloseHandle(ha);
-  return same;
+typedef struct { DWORD vol, hi, lo; } fid;
+
+static int file_id(const char * path, fid * id) {
+  BY_HANDLE_FILE_INFORMATION x;
+  HANDLE h = blr_win_open(path, GENERIC_READ,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING,
+                          FILE_FLAG_BACKUP_SEMANTICS);
+  int ok;
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  ok = GetFileInformationByHandle(h, &x);
+  CloseHandle(h);
+  if (!ok) return 0;
+  id->vol = x.dwVolumeSerialNumber;
+  id->hi = x.nFileIndexHigh;  id->lo = x.nFileIndexLow;
+  return 1;
+}
+
+static int fid_cmp(const fid * a, const fid * b) {
+  if (a->vol != b->vol) return a->vol < b->vol ? -1 : 1;
+  if (a->hi != b->hi) return a->hi < b->hi ? -1 : 1;
+  return a->lo < b->lo ? -1 : a->lo > b->lo;
 }
 
 static bytes_t file_size(const char * path) {
@@ -185,11 +186,18 @@ static bytes_t file_size(const char * path) {
 
 #else
 
-static int same_file(const char * a, const char * b) {
-  struct stat si, so;
-  if (!strcmp(a, b)) return 1;
-  return !stat(a, &si) && !stat(b, &so) &&
-         si.st_dev == so.st_dev && si.st_ino == so.st_ino;
+typedef struct { dev_t dev;  ino_t ino; } fid;
+
+static int file_id(const char * path, fid * id) {
+  struct stat st;
+  if (stat(path, &st)) return 0;
+  id->dev = st.st_dev;  id->ino = st.st_ino;
+  return 1;
+}
+
+static int fid_cmp(const fid * a, const fid * b) {
+  if (a->dev != b->dev) return a->dev < b->dev ? -1 : 1;
+  return a->ino < b->ino ? -1 : a->ino > b->ino;
 }
 
 static bytes_t file_size(const char * path) {
@@ -199,6 +207,12 @@ static bytes_t file_size(const char * path) {
 }
 
 #endif
+
+static int same_file(const char * a, const char * b) {
+  fid x, y;
+  if (!strcmp(a, b)) return 1;
+  return file_id(a, &x) && file_id(b, &y) && !fid_cmp(&x, &y);
+}
 
 static int level_acm(int level) {
   int i, acm = 0;
@@ -393,7 +407,100 @@ static char * out_name(int enc, const char * in) {
 }
 #endif
 
-typedef struct { const char * name;  bytes_t size;  int order; } job;
+typedef struct { const char * name;  char * out;  bytes_t size;  int order; } job;
+
+#if defined(BLR_WIN32) || defined(BLR_DOS) || defined(__APPLE__)
+#define BLR_FOLDFS 1
+#else
+#define BLR_FOLDFS 0
+#endif
+
+static int fold(int c, int on) {
+  return on && c >= 'A' && c <= 'Z' ? c | 0x20 : c;
+}
+
+static int name_cmp(const char * a, const char * b, int on) {
+  for (; *a && fold((u8) *a, on) == fold((u8) *b, on); a++, b++);
+  return fold((u8) *a, on) - fold((u8) *b, on);
+}
+
+static const char * base_of(const char * p) {
+  const char * b = p;
+  for (; *p; p++)
+    if (*p == '/'
+#if defined(BLR_WIN32) || defined(BLR_DOS)
+        || *p == '\\' || *p == ':'
+#endif
+       ) b = p + 1;
+  return b;
+}
+
+/*  A batch job's output is keyed by its file identity when it exists,
+    else by its directory's identity and its name, so spellings, links
+    and folded case all meet; t 3 catches one input named twice into one
+    directory in spellings that differ in case, which a folding
+    filesystem makes one output whatever the host.  */
+enum { K_IN, K_OUT, K_DUP };
+typedef struct { int t, role, job;  fid a, b;  const char * s; } bkey;
+
+static int by_key(const void * x, const void * y) {
+  const bkey * a = x, * b = y;
+  int c;
+  if (a->t != b->t) return a->t < b->t ? -1 : 1;
+  if (a->t != 2 && (c = fid_cmp(&a->a, &b->a))) return c;
+  if (a->t == 3 && (c = fid_cmp(&a->b, &b->b))) return c;
+  return a->s ? name_cmp(a->s, b->s, a->t == 3 || BLR_FOLDFS) : 0;
+}
+
+static bkey * key_add(bkey * k, int t, int role, int at) {
+  memset(k, 0, sizeof *k);
+  k->t = t;  k->role = role;  k->job = at;
+  return k;
+}
+
+static int batch_clash(const job * q, int n) {
+  bkey * k = xmalloc((sz) 3 * (sz) n * sizeof *k), * e;
+  int * hit = xcalloc((sz) n, sizeof *hit), i, j, m = 0, bad = 0;
+  Fi(n,
+    const char * out = q[i].out, * base = base_of(out);
+    sz dn = (sz) (base - out);
+    char * d = xmalloc(dn + 2);
+    fid in, oid, dir;
+    int hin = file_id(q[i].name, &in), hdir;
+    memcpy(d, out, dn);  strcpy(d + dn, ".");
+    hdir = file_id(d, &dir);  xfree(d);
+    if (hin) key_add(&k[m++], 0, K_IN, i)->a = in;
+    if (file_id(out, &oid)) key_add(&k[m++], 0, K_OUT, i)->a = oid;
+    else if (hdir) {
+      e = key_add(&k[m++], 1, K_OUT, i);  e->a = dir;  e->s = base;
+    } else key_add(&k[m++], 2, K_OUT, i)->s = out;
+    if (hin && hdir) {
+      e = key_add(&k[m++], 3, K_DUP, i);  e->a = in;  e->b = dir;
+      e->s = base;
+    });
+  qsort(k, (sz) m, sizeof *k, by_key);
+  for (i = 0; i < m; i = j) {
+    int o = -1, x;
+    for (j = i; j < m && !by_key(&k[i], &k[j]); j++)
+      if (o < 0 && k[j].role != K_IN) o = j;
+    if (o < 0) continue;
+    for (x = i; x < j; x++) {
+      const job * a = &q[k[o].job], * b = &q[k[x].job];
+      if (x == o) continue;
+      if (k[x].role == K_IN)
+        fprintf(stderr, "balrogg: %s would write %s over the input %s\n",
+                a->name, a->out, b->name);
+      else if (k[o].role == K_DUP && hit[k[o].job] && hit[k[x].job])
+        continue;
+      else
+        fprintf(stderr, "balrogg: %s and %s would both write %s\n",
+                b->name, a->name, a->out);
+      hit[k[o].job] = hit[k[x].job] = 1;  bad++;
+    }
+  }
+  xfree(k);  xfree(hit);
+  return bad;
+}
 
 static int by_size_desc(const void * a, const void * b) {
   const job * x = a, * y = b;
@@ -523,9 +630,14 @@ static int do_batch(int enc, const char * self, const char * lev,
   job * q = xmalloc((sz) (n > 0 ? n : 1) * sizeof *q);
   pool p;
   Fi(n,
-    q[i].name = r->pos_args[i + 1];
+    q[i].name = r->pos_args[i + 1];  q[i].out = out_name(enc, q[i].name);
     q[i].order = i;  q[i].size = file_size(q[i].name);
     if (q[i].size > big) big = q[i].size);
+  if (batch_clash(q, n)) {
+    fprintf(stderr, "balrogg: nothing was written\n");
+    Fi(n, xfree(q[i].out));  xfree(q);
+    return BLR_EXIT_USAGE;
+  }
   qsort(q, (sz) n, sizeof *q, by_size_desc);
   if (!jobs) jobs = (int) jobs_for(big);
   if (jobs < 1) jobs = 1;
@@ -535,9 +647,8 @@ static int do_batch(int enc, const char * self, const char * lev,
   p.self = self;  p.lev = lev;  p.enc = enc;  p.jobs = jobs;
   p.live = 0;  p.bad = 0;  p.status = BLR_EXIT_OK;
   Fi(n,
-    char * out = out_name(enc, q[i].name);
-    pool_spawn(&p, q[i].name, out, level);
-    xfree(out));
+    pool_spawn(&p, q[i].name, q[i].out, level);
+    xfree(q[i].out));
   while (p.live > 0) pool_reap(&p);
   xfree(q);
   if (p.bad) fprintf(stderr, "balrogg: %d of %d failed\n", p.bad, n);
