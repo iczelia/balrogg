@@ -203,6 +203,7 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
                         else condCoding = CODE_INDEPENDENTLY;
                         orec_sfr |= (condCoding == CODE_CONDITIONALLY) * OREC_SF_COND;
                         channel_state[n].ref = silk_lbrr_ref(&channel_state[n], i);
+                        channel_state[n].left = 1;
                         silk_decode_indices(&channel_state[n], psRangeDec, i, 1, condCoding);
                         silk_decode_pulses(&channel_state[n], psRangeDec, pulses);
                     }
@@ -248,6 +249,8 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
             }
             orec_sfr = n * OREC_SF_CH | channel_state[n].nFramesDecoded << 2
                      | (condCoding == CODE_CONDITIONALLY) * OREC_SF_COND;
+            channel_state[n].left = (channel_state[n].nFramesPerPacket - channel_state[n].nFramesDecoded)
+                                  * decControl->nChannelsInternal - n;
             orec_spos = 0;
             silk_decode_frame(&channel_state[n], psRangeDec, lostFlag, condCoding);
         }

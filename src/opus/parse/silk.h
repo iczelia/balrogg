@@ -188,7 +188,7 @@ typedef struct {
     SideInfoIndices             indices;
     silk_frame_ref              work;
     silk_frame_ref              src[ 2 ][ MAX_FRAMES_PER_PACKET ];
-    opus_int                    src_cur;
+    opus_int                    src_cur, left;
     const silk_frame_ref        *ref, *last;
 } silk_decoder_state;
 
