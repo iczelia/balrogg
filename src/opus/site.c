@@ -17,7 +17,10 @@ static mctx * icdf_ctx(const oprec * op) {
   okey id = stable ? tab_id(op->pdf, wide, op->ftb)
                    : tab_hash(op->pdf, wide, op->ftb);
   prior * pr = prior_icdf(id, op->pdf, wide, op->ftb);
-  okey key = id ^ (okey) op->site << 40 ^ (okey) site_hist[op->site] << 3;
+  okey h = op->site > OREC_S_SILK_SIGN ? site_hist[op->site]
+         : orec_sctx >= 0 ? 8 + (okey) orec_sctx
+         : silk_hist[orec_sfr & 3][op->site];
+  okey key = id ^ (okey) op->site << 40 ^ h << 3;
   return ctx_find(key, pr);
 }
 
@@ -27,6 +30,7 @@ static void icdf_note(const oprec * op, int b, int c, int v) {
   if (op->site == OREC_S_CELT_COARSE_SMALL && OM_TRACK)
     en_coarse(b, c, unzig(v));
   site_hist[op->site] = (u8) MIN(7, v);
+  if (op->site <= OREC_S_SILK_SIGN) silk_hist[orec_sfr & 3][op->site] = (u8) MIN(7, v);
 }
 
 static int dn_ctx(void) {

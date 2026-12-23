@@ -403,6 +403,7 @@ static int c0_fine, c0_fineb = -1, c0_finen = -1;
 static u32 last_pvq[NB][8][8], last_pvqV[NB][8][8];
 static int have_pvq[NB][8][8];
 static u8 site_hist[OREC_S_COUNT];
+static u8 silk_hist[4][OREC_S_SILK_SIGN + 1];
 
 static int oz_on, oz_pdep, oz_tree;
 static int oz_part;
@@ -425,7 +426,7 @@ static void om_reset(void) {
   memset(prev_theta, 0, sizeof prev_theta);
   c0_qi = 0;  c0_qib = -1;  c0_fine = 0;  c0_fineb = -1;  c0_finen = -1;
   memset(have_pvq, 0, sizeof have_pvq);  memset(last_pvqV, 0, sizeof last_pvqV);
-  memset(site_hist, 0, sizeof site_hist);
+  memset(site_hist, 0, sizeof site_hist);  memset(silk_hist, 0, sizeof silk_hist);
   fh_reset();  ps_reset();  th_reset();  en_reset();  orec_frame = 0;
   if (oz_on) oz_reset();
 }

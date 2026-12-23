@@ -27,8 +27,29 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "silk.h"
 
-int orec_sfr, orec_spos, orec_sinfo;
+int orec_sfr, orec_spos, orec_sinfo, orec_sctx = -1;
 
+int silk_shape(int a, int b) {
+    int t = a + b;
+    if (!t) return 9;
+    if (!a) return 0;
+    if (!b) return 4;
+    return 5 * a < 2 * t ? 1 : 5 * a > 3 * t ? 3 : 2;
+}
+
+static const silk_frame_ref *silk_lbrr_ref(const silk_decoder_state *psDec, opus_int i) {
+    const silk_frame_ref *r = &psDec->src[psDec->src_cur ^ 1][i];
+    return r->valid && r->frame_length == psDec->frame_length ? r : NULL;
+}
+
+static void silk_keep_frame(silk_decoder_state *psDec, opus_int i, opus_int condCoding) {
+    silk_frame_ref *r = &psDec->src[psDec->src_cur][i];
+    psDec->work.indices = psDec->indices;
+    psDec->work.frame_length = (opus_int16) psDec->frame_length;
+    psDec->work.cond = (opus_int8) condCoding;
+    psDec->work.valid = 1;
+    *r = psDec->work;
+}
 static void silk_init_decoder(silk_decoder_state *psDec) {
     silk_memset(psDec, 0, sizeof(*psDec));
 }
@@ -80,9 +101,11 @@ static void silk_decode_frame(silk_decoder_state *psDec, ec_dec *psRangeDec,
         (lostFlag == FLAG_DECODE_LBRR && psDec->LBRR_flags[psDec->nFramesDecoded] == 1)) {
         opus_int16 pulses[(MAX_FRAME_LENGTH + SHELL_CODEC_FRAME_LENGTH - 1) &
                           ~(SHELL_CODEC_FRAME_LENGTH - 1)];
+        psDec->ref = NULL;
         silk_decode_indices(psDec, psRangeDec, psDec->nFramesDecoded, lostFlag, condCoding);
-        silk_decode_pulses(psRangeDec, pulses, psDec->indices.signalType,
-                           psDec->indices.quantOffsetType, psDec->frame_length);
+        silk_decode_pulses(psDec, psRangeDec, pulses);
+        if (lostFlag == FLAG_DECODE_NORMAL && psDec->nFramesDecoded < MAX_FRAMES_PER_PACKET)
+            silk_keep_frame(psDec, psDec->nFramesDecoded, condCoding);
     }
 }
 
@@ -139,6 +162,10 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
     if (lostFlag != FLAG_PACKET_LOST && channel_state[0].nFramesDecoded == 0) {
         orec_sfr = OREC_SF_HEAD;  orec_spos = 0;
         for (n = 0; n < decControl->nChannelsInternal; n++) {
+            channel_state[n].src_cur ^= 1;
+            for (i = 0; i < MAX_FRAMES_PER_PACKET; i++) channel_state[n].src[channel_state[n].src_cur][i].valid = 0;
+        }
+        for (n = 0; n < decControl->nChannelsInternal; n++) {
             for (i = 0; i < channel_state[n].nFramesPerPacket; i++)
                 channel_state[n].VAD_flags[i] = ec_dec_bit_logp(psRangeDec, 1, OREC_S_SILK_VAD);
             channel_state[n].LBRR_flag = ec_dec_bit_logp(psRangeDec, 1, OREC_S_SILK_LBRR_FLAG);
@@ -172,9 +199,9 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
                         if (i > 0 && channel_state[n].LBRR_flags[i - 1]) condCoding = CODE_CONDITIONALLY;
                         else condCoding = CODE_INDEPENDENTLY;
                         orec_sfr |= (condCoding == CODE_CONDITIONALLY) * OREC_SF_COND;
+                        channel_state[n].ref = silk_lbrr_ref(&channel_state[n], i);
                         silk_decode_indices(&channel_state[n], psRangeDec, i, 1, condCoding);
-                        silk_decode_pulses(psRangeDec, pulses, channel_state[n].indices.signalType,
-                                           channel_state[n].indices.quantOffsetType, channel_state[n].frame_length);
+                        silk_decode_pulses(&channel_state[n], psRangeDec, pulses);
                     }
                 }
             }

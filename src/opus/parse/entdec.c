@@ -455,6 +455,7 @@ int ec_dec_icdf(ec_dec * d, const unsigned char * icdf, unsigned ftb, int site) 
     op.v = 0;  op.v = om_icdf(&op);
     ec_enc_icdf(d, op.v, icdf, ftb);  d->ostorage = d->storage;
   }
+  orec_sctx = -1;
   return op.v;
 }
 

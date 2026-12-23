@@ -94,6 +94,8 @@ POSSIBILITY OF SUCH DAMAGE.
 #define silk_SMLABB(a32, b32, c32)          ((a32) + ((opus_int32)((opus_int16)(b32))) * (opus_int32)((opus_int16)(c32)))
 #define silk_SMULWB(a32, b32)               ((opus_int32)(((a32) * (opus_int64)((opus_int16)(b32))) >> 16))
 #define silk_DIV32_16(a32, b16)             ((opus_int32)((a32) / (b16)))
+#define silk_LIMIT(a, lo, hi)               ((a) < (lo) ? (lo) : (a) > (hi) ? (hi) : (a))
+#define silk_abs(a)                         ((a) > 0 ? (a) : -(a))
 
 typedef struct {
     const opus_int16             nVectors;
@@ -160,6 +162,13 @@ extern const silk_NLSF_CB_struct silk_NLSF_CB_WB;
 extern const silk_NLSF_CB_struct silk_NLSF_CB_NB_MB;
 
 typedef struct {
+    SideInfoIndices             indices;
+    opus_int16                  exc[ MAX_FRAME_LENGTH ];
+    opus_int16                  frame_length;
+    opus_int8                   rate, cond, valid;
+} silk_frame_ref;
+
+typedef struct {
     opus_int                    fs_kHz;
     opus_int                    nb_subfr;
     opus_int                    frame_length;
@@ -176,6 +185,10 @@ typedef struct {
     opus_int                    LBRR_flag;
     opus_int                    LBRR_flags[ MAX_FRAMES_PER_PACKET ];
     SideInfoIndices             indices;
+    silk_frame_ref              work;
+    silk_frame_ref              src[ 2 ][ MAX_FRAMES_PER_PACKET ];
+    opus_int                    src_cur;
+    const silk_frame_ref        *ref;
 } silk_decoder_state;
 
 typedef struct {
@@ -200,13 +213,14 @@ opus_int silk_Decode(silk_decoder *psDec, silk_DecControlStruct *decControl,
 
 void silk_decode_indices(silk_decoder_state *psDec, ec_dec *psRangeDec,
                          opus_int FrameIndex, opus_int decode_LBRR, opus_int condCoding);
-void silk_decode_pulses(ec_dec *psRangeDec, opus_int16 pulses[],
-                        const opus_int signalType, const opus_int quantOffsetType,
-                        const opus_int frame_length);
-void silk_shell_decoder(opus_int16 *pulses0, ec_dec *psRangeDec, const opus_int pulses4);
+void silk_decode_pulses(silk_decoder_state *psDec, ec_dec *psRangeDec, opus_int16 pulses[]);
+void silk_shell_decoder(opus_int16 *pulses0, ec_dec *psRangeDec, const opus_int pulses4,
+                        const opus_int16 *ref);
 void silk_decode_signs(ec_dec *psRangeDec, opus_int16 pulses[], opus_int length,
                        const opus_int signalType, const opus_int quantOffsetType,
-                       const opus_int sum_pulses[ MAX_NB_SHELL_BLOCKS ]);
+                       const opus_int sum_pulses[ MAX_NB_SHELL_BLOCKS ], opus_int seed,
+                       const opus_int16 *ref, opus_int16 *exc);
+int silk_shape(int a, int b);
 void silk_NLSF_unpack(opus_int16 ec_ix[], opus_uint8 pred_Q8[],
                       const silk_NLSF_CB_struct *psNLSF_CB, const opus_int CB1_index);
 void silk_stereo_decode_pred(ec_dec *psRangeDec);

@@ -27,20 +27,30 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #include "silk.h"
 
+static int silk_ref_mass(const opus_int16 *ref, int n) {
+    int i, s = 0;
+    for (i = 0; i < n; i++) s += silk_abs(ref[i]);
+    return s;
+}
+
 void silk_decode_pulses(
+    silk_decoder_state          *psDec,
     ec_dec                      *psRangeDec,
-    opus_int16                  pulses[],
-    const opus_int              signalType,
-    const opus_int              quantOffsetType,
-    const opus_int              frame_length
+    opus_int16                  pulses[]
 )
 {
     opus_int   i, j, k, iter, abs_q, nLS, RateLevelIndex;
     opus_int   sum_pulses[ MAX_NB_SHELL_BLOCKS ], nLshifts[ MAX_NB_SHELL_BLOCKS ];
     opus_int16 *pulses_ptr;
     const opus_uint8 *cdf_ptr;
+    const opus_int signalType = psDec->indices.signalType;
+    const opus_int quantOffsetType = psDec->indices.quantOffsetType;
+    const opus_int frame_length = psDec->frame_length;
+    const silk_frame_ref *r = psDec->ref;
 
+    if (r) orec_sctx = OREC_SC_PRED + r->rate;
     RateLevelIndex = ec_dec_icdf( psRangeDec, silk_rate_levels_iCDF[ signalType >> 1 ], 8 , OREC_S_SILK_RATE_LEVEL);
+    psDec->work.rate = (opus_int8) RateLevelIndex;
 
     silk_assert( 1 << LOG2_SHELL_CODEC_FRAME_LENGTH == SHELL_CODEC_FRAME_LENGTH );
     iter = silk_RSHIFT( frame_length, LOG2_SHELL_CODEC_FRAME_LENGTH );
@@ -53,6 +63,7 @@ void silk_decode_pulses(
     for( i = 0; i < iter; i++ ) {
         orec_spos = i;
         nLshifts[ i ] = 0;
+        if (r) orec_sctx = OREC_SC_PRED + silk_min(silk_ref_mass(r->exc + i * SHELL_CODEC_FRAME_LENGTH, SHELL_CODEC_FRAME_LENGTH), 17);
         sum_pulses[ i ] = ec_dec_icdf( psRangeDec, cdf_ptr, 8 , OREC_S_SILK_PULSES);
 
         while( sum_pulses[ i ] == SILK_MAX_PULSES + 1 ) {
@@ -65,7 +76,8 @@ void silk_decode_pulses(
     for( i = 0; i < iter; i++ ) {
         if( sum_pulses[ i ] > 0 ) {
             orec_spos = i << 4;
-            silk_shell_decoder( &pulses[ silk_SMULBB( i, SHELL_CODEC_FRAME_LENGTH ) ], psRangeDec, sum_pulses[ i ] );
+            silk_shell_decoder( &pulses[ silk_SMULBB( i, SHELL_CODEC_FRAME_LENGTH ) ], psRangeDec, sum_pulses[ i ],
+                                r ? r->exc + i * SHELL_CODEC_FRAME_LENGTH : NULL );
         } else {
             silk_memset( &pulses[ silk_SMULBB( i, SHELL_CODEC_FRAME_LENGTH ) ], 0, SHELL_CODEC_FRAME_LENGTH * sizeof( pulses[0] ) );
         }
@@ -88,5 +100,6 @@ void silk_decode_pulses(
         }
     }
 
-    silk_decode_signs( psRangeDec, pulses, frame_length, signalType, quantOffsetType, sum_pulses );
+    silk_decode_signs( psRangeDec, pulses, frame_length, signalType, quantOffsetType, sum_pulses,
+                       psDec->indices.Seed, r ? r->exc : NULL, psDec->work.exc );
 }

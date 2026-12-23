@@ -128,7 +128,8 @@ extern int orec_bstart, orec_bend;
 extern int orec_fq[], orec_fpri[];
 extern int orec_pdep, orec_pB, orec_pb, orec_tfc;
 
-extern int orec_sfr, orec_spos, orec_sinfo;
+extern int orec_sfr, orec_spos, orec_sinfo, orec_sctx;
+#define OREC_SC_PRED 256
 #define OREC_SF_LBRR 1
 #define OREC_SF_CH   2
 #define OREC_SF_IX(f) ((f) >> 2 & 3)
