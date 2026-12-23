@@ -198,7 +198,8 @@ static void t_stored(const char * data) {
   in = load(path);
   if (!in.b) { CHECK(0, "stored set up");  return; }
   crc = crc32c_bits(0, in.b, in.n);
-  put(&fr, "BLRF\2", 5);
+  { unsigned char v = BLRF_VERSION;
+    put(&fr, "BLRF", 4);  put(&fr, &v, 1); }
   put(&fr, "\2", 1);  put_var(&fr, in.n);  put_var(&fr, in.n + 22);
   put_var(&fr, 1);
   put(&fr, "BALROGG\0\x81\0", 10);

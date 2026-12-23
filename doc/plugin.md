@@ -7,7 +7,7 @@
 | Name | `BLR` |
 | Method ID | `0x037F62`, in 7-Zip's `03 7F` range for experimental methods, outside `0x037F00`-`0x037F5F` |
 | Streams | one in, one out; a filter, placed first in the chain |
-| Property | one byte, the frame format version (2) |
+| Property | one byte, the frame format version (1) |
 | Options | `x=N` effort 1 to 20 (default 8); `mem=SIZE` the memory budget; the thread count comes from `-mmt` |
 | License | GNU GPL version 3 |
 
@@ -51,7 +51,7 @@ the characters, allocated with `malloc`.
 
 ```
 stream  = "BLRF" version records
-version = 2
+version = 1
 record  = 0x00 total:varint crc32c:u32le          end, last
         | 0x01 n:varint byte[n]                  raw bytes, n > 0
         | 0x02 n:varint m:varint k:varint archive[m]
