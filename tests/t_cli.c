@@ -72,6 +72,7 @@ static const struct regression {
 static const struct { const char * name, * msg; } ARCREG[] = {
   { "o04-claims-16m-pages.blr", "the Opus stream ran out" },
   { "v02-gaps-claim-2-40.blr", "Ogg gap" },
+  { "f04-claims-4g-of-padding.blr", "corrupt FLAC archive" },
   { NULL, NULL }
 };
 

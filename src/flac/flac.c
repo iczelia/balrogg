@@ -71,7 +71,7 @@ typedef struct {
   u8 * t;
   sz tcap;
   uint64_t gd, cum;
-  u32 pseq;
+  u32 pseq, npz;
   int ogg, cont;
   fqueue q;
 } fx;
@@ -263,7 +263,10 @@ static void meta_body(fx * x, int type, u8 * b, sz n) {
     sz i;
     int z = 1;
     if (!dec) Fi(n, if (b[i]) { z = 0;  break; });
-    if (xbit(x, &x->pz, z)) { memset(b, 0, n);  goto done; }
+    if (x->npz < 8 && xbit(x, &x->pz, z)) {
+      memset(b, 0, n);  x->npz++;
+      goto done;
+    }
   }
   kind = type == 3 && n % 18 == 0 ? 1 : type == 4 ? 2
        : type == 6 && (dec || pic_ok(b, n)) ? 3 : 0;
@@ -293,7 +296,10 @@ static void meta_block(fx * x, u8 * h, const u8 * body, int ogg) {
   else n = 34;
   FATAL_UNLESS(n < (1u << 24), "corrupt FLAC metadata length");
   h[1] = (u8) (n >> 16);  h[2] = (u8) (n >> 8);  h[3] = (u8) n;
-  if (dec) put(x, h, 4);
+  if (dec) {
+    FATAL_UNLESS(!rc_dec_spent(x->rc.d), "corrupt FLAC archive");
+    put(x, h, 4);
+  }
   b = scratch(x, n);
   if (!dec) memcpy(b, body, n);
   meta_body(x, type, b, n);
@@ -344,6 +350,7 @@ static sz code_frame(fx * x) {
   need_side(x);
   fl_side_frame(x->S, &x->rc, &x->k);
   if (x->rc.d) {
+    FATAL_UNLESS(!rc_dec_spent(x->rc.d), "corrupt FLAC archive");
     m = fl_write(&x->k);
     put(x, x->k.out, m);
   }
@@ -364,7 +371,10 @@ static sz code_raw(fx * x, sz at, const u8 * b, sz n) {
     sz take = MIN(n, (sz) 1 << 20), i;
     if (!x->rc.d) memcpy(t, b ? b : see(x, at, take), take);
     Fi(take, t[i] = xbyte(x, 1, prev, t[i]);  prev = t[i]);
-    if (x->rc.d) put(x, t, take);
+    if (x->rc.d) {
+      FATAL_UNLESS(!rc_dec_spent(x->rc.d), "corrupt FLAC archive");
+      put(x, t, take);
+    }
     if (b) b += take;
     at += take;  n -= take;
   }
@@ -488,6 +498,7 @@ static void native_dec(fx * x) {
   for (;;) {
     int el = el_code(x, prev, 0);
     if (el == EL_END) break;
+    FATAL_UNLESS(!rc_dec_spent(x->rc.d), "corrupt FLAC archive");
     FATAL_UNLESS(el == EL_FRAME || el == EL_RAW, "corrupt FLAC element");
     if (el == EL_FRAME) {
       FATAL_UNLESS(x->bps >= 4 && x->bps <= 32, "corrupt FLAC stream");
@@ -700,6 +711,7 @@ static void ogg_dec(fx * x) {
     p.nseg = pn = (u8) fl_sym(&x->rc, x->pseg[pn], 8, 0);
     while (q->ln - q->lh < p.nseg) ogg_packet(x, NULL, 0, 0, &prev);
     ogg_head(x, &p, i == 0);
+    FATAL_UNLESS(!rc_dec_spent(x->rc.d), "corrupt Ogg FLAC archive");
     memcpy(page, "OggS", 4);  page[4] = 0;  page[5] = p.type;
     wr32le(page + 6, (u32) p.gran);  wr32le(page + 10, (u32) (p.gran >> 32));
     wr32le(page + 14, serial);  wr32le(page + 18, p.seq);

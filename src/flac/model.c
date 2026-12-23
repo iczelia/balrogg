@@ -450,6 +450,7 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
         node = node * 2 + (u32) bit;
       }
       b = l; }
+    if (rc->d) FATAL_UNLESS(b <= bps + 2 - t, "corrupt FLAC sample");
     FL_SITE(P_LMANT);
     if (b > 1) {
       int nb = b - 1, vv = 2, bit;
