@@ -239,12 +239,14 @@ const char * xt_basename(const char * path) {
   return s ? s + 1 : path;
 }
 
+#define XT_NTMP 256
+
 const char * xt_tmp(const char * tag) {
-  static char buf[96][128], tags[96][32];
+  static char buf[XT_NTMP][128], tags[XT_NTMP][32];
   static int used;
   int i;
   Fi(used, if (!strcmp(tags[i], tag)) return buf[i]);
-  if (used == 96)
+  if (used == XT_NTMP)
     FATAL_CODE(BLR_EXIT_INTERNAL, "t_suite: too many scratch names");
   FATAL_UNLESS(strlen(tag) < sizeof tags[0],
                "t_suite: scratch tag is too long");
