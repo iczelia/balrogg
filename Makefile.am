@@ -237,7 +237,8 @@ EXTRA_DIST = \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
   contrib/dos/run-suite.sh \
-  plugin/plugin.mk plugin/check-7z.sh plugin/frame.h plugin/thr.h plugin/7zip.c
+  plugin/plugin.mk plugin/check-7z.sh plugin/frame.h plugin/thr.h plugin/7zip.c \
+  doc/plugin.md
 
 
 .PHONY: check-full check-torture check-regress check-simd win95-check windows-check \
