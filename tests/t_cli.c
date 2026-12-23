@@ -232,11 +232,14 @@ static void t_batch(void) {
   { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
   spew(blr[0], (const u8 *) "keep me", 7);
   sprintf(args, "-b e %s %s", copy[0], blr[0]);
-  CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
-        xt_file_contains(log, "over the input") &&
-        xt_file_size(blr[0]) == 7 && xt_file_contains(blr[0], "keep me") &&
-        xt_file_size(xt_batch_name(1, blr[0])) < 0,
-        "batch e refuses to write over another job's input");
+  /*  On DOS the second job's output replaces the extension: it is blr[0]
+      itself, which must be kept, not a new name that must not appear.  */
+  { const char * b2 = xt_batch_name(1, blr[0]);
+    CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
+          xt_file_contains(log, "over the input") &&
+          xt_file_size(blr[0]) == 7 && xt_file_contains(blr[0], "keep me") &&
+          (!strcmp(b2, blr[0]) || xt_file_size(b2) < 0),
+          "batch e refuses to write over another job's input"); }
   sprintf(args, "-3 e %s %s", copy[0], blr[0]);
   CHECK(xt_run(args, log) == 0, "e makes an archive for the next check");
   spew(copy[0], (const u8 *) "keep me", 7);
