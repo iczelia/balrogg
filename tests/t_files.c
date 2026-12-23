@@ -199,7 +199,10 @@ static void t_no_eos(void) {
 
 static void t_acm(void) {
   static const char * const VB[] = { "vibrato.ogg", "chain3.ogg" };
-  static const char * const OP[] = { "celt_st_96k_60ms.opus" };
+  static const struct { const char * name;  int cfg; } OP[] = {
+    { "celt_st_96k_60ms.opus", 342 }, { "silk_st_fec_40ms.opus", 391 },
+    { "silk_st_fec_40ms.opus", 358 }
+  };
   const char * arc = xt_tmp("max.blr"), * out = xt_tmp("max.out");
   int i;
   xt_section_begin("ACM round trip");
@@ -209,12 +212,13 @@ static void t_acm(void) {
     CHECK(xt_same_file(in, out), "%s: not lossless with ACM", VB[i]);
     xt_trace("%-24s %8ld -> %8ld (ACM)", VB[i], xt_file_size(in),
              xt_file_size(arc)));
-  Fi(1,
-    const char * in = xt_fixture(xt_data, OP[i]);
-    CHECK(!opus_pack(in, arc, 342) && !opus_unpack(arc, out) &&
-          xt_same_file(in, out), "%s: not lossless with ACM", OP[i]);
-    xt_trace("%-24s %8ld -> %8ld (ACM)", OP[i], xt_file_size(in),
-             xt_file_size(arc)));
+  Fi(3,
+    const char * in = xt_fixture(xt_data, OP[i].name);
+    CHECK(!opus_pack(in, arc, OP[i].cfg) && !opus_unpack(arc, out) &&
+          xt_same_file(in, out), "%s: not lossless with ACM configuration %d",
+          OP[i].name, OP[i].cfg);
+    xt_trace("%-24s %8ld -> %8ld (ACM %d)", OP[i].name, xt_file_size(in),
+             xt_file_size(arc), OP[i].cfg));
   xt_unlink(arc);  xt_unlink(out);
 }
 
@@ -251,7 +255,8 @@ static void t_classes(void) {
   static const struct { const char * name;  int k; } OC[] = {
     { "silk_speech_12k.opus", OC_SILK }, { "silk_mono_16k.opus", OC_SILK },
     { "hyb_mono_40k.opus", OC_MONO }, { "celt_st_128k.opus", OC_LOW },
-    { "celt_st_96k_60ms.opus", OC_LOW }, { "silence_st_64k.opus", OC_LOW }
+    { "celt_st_96k_60ms.opus", OC_LOW }, { "silence_st_64k.opus", OC_LOW },
+    { "silk_st_fec_40ms.opus", OC_SILK }
   };
   static const struct { const char * name;  int k; } VC[] = {
     { "sweep.ogg", VC_MONO_HI }, { "eq_mono8k.ogg", VC_MONO },
@@ -260,7 +265,7 @@ static void t_classes(void) {
   };
   int i;
   xt_section_begin("level classes");
-  Fi(6,
+  Fi(7,
     const char * in = xt_fixture(xt_data, OC[i].name);
     int k = opus_classify(in);
     CHECK(k == OC[i].k && opus_classify(in) == k,
