@@ -47,10 +47,10 @@ build() {               # object, flags..., source
   while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-8}" ]; do sleep 0.1; done
 }
 rm -f "$OBJ/failed"
-for s in sys/common sys/op sys/map sys/file sys/cpu sys/crc coder/rc coder/model \
-         coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg fmt/oggsec \
-         vorbis/pack vorbis/vb vorbis/acm vorbis/zc vorbis/dict mp3/mp3 \
-         mp3/tab mp3/z \
+for s in sys/common sys/op sys/map sys/file sys/cpu sys/crc coder/rc \
+         coder/model coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg \
+         fmt/oggsec fmt/mkv dispatch vorbis/pack vorbis/vb vorbis/acm \
+         vorbis/zc vorbis/dict mp3/mp3 mp3/tab mp3/z \
          mod/mod mod/lay mod/code mod/patfast mod/patcm mod/smpfast mod/smpls \
          mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz \
          flac/flac flac/frame flac/side flac/model flac/cfg; do
