@@ -81,15 +81,18 @@ static int compute_qn(int N, int b, int offset, int pulse_cap, int stereo)
 #define THETA_L2T_OFF (1 << 30)
 static opus_int32 theta_l2t[16385];
 
+/* Every angle a stream can hold: k*16384/qn with qn at most 256. */
 void celt_theta_init(void)
 {
-   int itheta;
-   for (itheta = 1; itheta < 16384; itheta++)
-   {
-      int imid = bitexact_cos((opus_int16)itheta);
-      int iside = bitexact_cos((opus_int16)(16384-itheta));
-      theta_l2t[itheta] = bitexact_log2tan(iside,imid) + THETA_L2T_OFF;
-   }
+   int qn, k;
+   for (qn = 2; qn <= 256; qn++)
+      for (k = 1; k < qn; k++)
+      {
+         int itheta = (opus_int32)k*16384/qn;
+         int imid = bitexact_cos((opus_int16)itheta);
+         int iside = bitexact_cos((opus_int16)(16384-itheta));
+         theta_l2t[itheta] = bitexact_log2tan(iside,imid) + THETA_L2T_OFF;
+      }
 }
 
 struct band_ctx {
@@ -155,14 +158,14 @@ static void compute_theta(struct band_ctx *ctx, struct split_ctx *sctx,
    {
       delta = 16384;
    } else {
-      opus_int32 *l2t = theta_l2t + itheta;
-      if (!*l2t)
+      opus_int32 l2t = itheta > 0 && itheta < 16384 ? theta_l2t[itheta] : 0;
+      if (!l2t)
       {
          imid = bitexact_cos((opus_int16)itheta);
          iside = bitexact_cos((opus_int16)(16384-itheta));
-         *l2t = bitexact_log2tan(iside,imid) + THETA_L2T_OFF;
+         l2t = bitexact_log2tan(iside,imid) + THETA_L2T_OFF;
       }
-      delta = FRAC_MUL16((N-1)<<7,*l2t - THETA_L2T_OFF);
+      delta = FRAC_MUL16((N-1)<<7,l2t - THETA_L2T_OFF);
    }
 
    sctx->delta = delta;
