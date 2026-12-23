@@ -237,11 +237,54 @@ EXTRA_DIST = \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
   contrib/dos/run-suite.sh \
-  plugin/frame.h plugin/thr.h
+  plugin/plugin.mk plugin/check-7z.sh plugin/frame.h plugin/thr.h plugin/7zip.c
 
 
 .PHONY: check-full check-torture check-regress check-simd win95-check windows-check \
-        print-distfiles test-programs
+        print-distfiles test-programs plugin shared check-plugin
+
+##  The 7-Zip codec and the shared library, from position-independent objects
+##  built with the normal C runtime (plugin/plugin.mk).
+BLR_PIC_SOURCES = $(BLR_SOURCES)
+if BLR_SSE2
+BLR_PIC_SSE2 = src/coder/cmmix.c
+endif
+if BLR_AVX2
+BLR_PIC_AVX2 = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c src/it/s16.c
+endif
+if BLR_SSE42
+BLR_PIC_SSE42 = src/sys/crcx86.c
+endif
+if BLR_CLMUL
+BLR_PIC_CLMUL = src/fmt/oggclmul.c
+endif
+if BLR_ARMCRC
+BLR_PIC_ARMCRC = src/sys/crcarm.c
+endif
+BLR_PIC_MAKE = $(MAKE) -f $(top_srcdir)/plugin/plugin.mk \
+  top_srcdir='$(top_srcdir)' top_builddir='$(top_builddir)' \
+  CC='$(CC)' CFLAGS='$(CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_SAN_CFLAGS)' \
+  LDFLAGS='$(LDFLAGS) $(BLR_SAN_LDFLAGS)' WARN_CFLAGS='$(BLR_WARN_CFLAGS)' \
+  WINDOWS='$(BLR_IS_WINDOWS_YN)' SOURCES='$(BLR_PIC_SOURCES)' \
+  SSE2_SOURCES='$(BLR_PIC_SSE2)' SSE2_CFLAGS='$(BLR_SSE2_CFLAGS)' \
+  AVX2_SOURCES='$(BLR_PIC_AVX2)' AVX2_CFLAGS='$(BLR_AVX2_CFLAGS)' \
+  SSE42_SOURCES='$(BLR_PIC_SSE42)' SSE42_CFLAGS='$(BLR_SSE42_CFLAGS)' \
+  CLMUL_SOURCES='$(BLR_PIC_CLMUL)' CLMUL_CFLAGS='$(BLR_CLMUL_CFLAGS)' \
+  ARMCRC_SOURCES='$(BLR_PIC_ARMCRC)' ARMCRC_CFLAGS='$(BLR_ARMCRC_CFLAGS)'
+
+plugin:
+	+$(BLR_PIC_MAKE) plugin
+
+shared:
+	+$(BLR_PIC_MAKE) shared
+
+##  Round trips through 7-Zip with the codec; skipped without 7z.
+check-plugin: plugin balrogg$(EXEEXT)
+	SEVENZIP='$(SEVENZIP)' BLR_TEST_DATA='$(abs_top_srcdir)/tests/data' \
+	  $(SHELL) $(top_srcdir)/plugin/check-7z.sh '$(abs_top_builddir)'
+
+clean-local:
+	-$(BLR_PIC_MAKE) clean >/dev/null 2>&1
 
 ##  Full tests also scan BLR_TEST_CORPUS.
 check-full:

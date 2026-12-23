@@ -31,6 +31,14 @@ extern "C" {
 
 #define BLR_API_VERSION 1
 
+#if defined(BLR_SHARED) && defined(_WIN32)
+#define BLR_API __declspec(dllexport)
+#elif defined(BLR_SHARED) && defined(__GNUC__)
+#define BLR_API __attribute__((visibility("default")))
+#else
+#define BLR_API
+#endif
+
 /*  Return codes.  1-4 match the command's exit statuses.  */
 enum {
   BLR_OK = 0,
@@ -63,38 +71,38 @@ typedef long (* blr_read_fn)(void * ctx, void * p, size_t n);
 /*  Take n bytes; return 0, or nonzero to stop with BLR_E_IO.  */
 typedef int (* blr_write_fn)(void * ctx, const void * p, size_t n);
 
-void blr_options_default(blr_options * opt);
+BLR_API void blr_options_default(blr_options * opt);
 
 /*  NULL opt means the defaults.  Returns NULL when out of memory or when
     the options are invalid.  */
-blr * blr_new(const blr_options * opt);
-void blr_free(blr * h);
+BLR_API blr * blr_new(const blr_options * opt);
+BLR_API void blr_free(blr * h);
 
 /*  Encode a file or decode an archive held in memory.  On success *out
     holds *out_len bytes from malloc, which blr_release frees.  */
-int blr_encode(blr * h, const void * in, size_t in_len,
-               void ** out, size_t * out_len);
-int blr_decode(blr * h, const void * in, size_t in_len,
-               void ** out, size_t * out_len);
-void blr_release(void * p);
+BLR_API int blr_encode(blr * h, const void * in, size_t in_len,
+                       void ** out, size_t * out_len);
+BLR_API int blr_decode(blr * h, const void * in, size_t in_len,
+                       void ** out, size_t * out_len);
+BLR_API void blr_release(void * p);
 
 /*  The same, reading the input from rd and giving the output to wr in
     pieces once it is complete.  */
-int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx,
-                  blr_write_fn wr, void * wctx);
-int blr_decode_cb(blr * h, blr_read_fn rd, void * rctx,
-                  blr_write_fn wr, void * wctx);
+BLR_API int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx,
+                          blr_write_fn wr, void * wctx);
+BLR_API int blr_decode_cb(blr * h, blr_read_fn rd, void * rctx,
+                          blr_write_fn wr, void * wctx);
 
 /*  The kind of file in the first n bytes, n at least 4096 or the whole
     file for a reliable answer about MP3.  */
-int blr_detect(const void * in, size_t n);
+BLR_API int blr_detect(const void * in, size_t n);
 
 /*  The last call's error message, "" after success.  */
-const char * blr_message(const blr * h);
+BLR_API const char * blr_message(const blr * h);
 /*  The peak memory of the last call in bytes.  */
-size_t blr_peak(const blr * h);
+BLR_API size_t blr_peak(const blr * h);
 
-const char * blr_version(void);
+BLR_API const char * blr_version(void);
 
 #ifdef __cplusplus
 }

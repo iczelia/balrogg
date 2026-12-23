@@ -58,6 +58,11 @@ conftest.*
 
 /build-dos/
 /fuzz/cmmix_sse2.o
+/pic/
+/balrogg.so
+/balrogg.dll
+/libbalrogg.so
+/libbalrogg.dll
 /tests/t_api
 /tests/t_api.exe
 /tests/t_frame

@@ -79,6 +79,9 @@ case "$host_os" in
   *)                    blr_is_windows=no  ;;
 esac
 AM_CONDITIONAL([BLR_IS_WINDOWS], [test "x$blr_is_windows" = "xyes"])
+BLR_IS_WINDOWS_YN=no
+test "x$blr_is_windows" = "xyes" && BLR_IS_WINDOWS_YN=yes
+AC_SUBST([BLR_IS_WINDOWS_YN])
 if test "x$blr_is_windows" = "xyes"; then
   AC_DEFINE([BLR_WIN32], [1], [Define on Win32 hosts])
   AC_CHECK_TOOL([WINDRES], [windres])
