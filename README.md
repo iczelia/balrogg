@@ -31,45 +31,9 @@ remaining path is processed using the available cores and memory. Encoding
 appends `.blr`; decoding removes it. Larger inputs run first. Each archive
 stores the length and CRC-32C of its original file, and decoding checks both.
 
-`--verify` decodes each new archive in memory after writing it and checks the
-result against the input's length and CRC-32C. If the check fails, balrogg
-deletes the archive and exits with status 4. Verification is off by default
-and costs about as much time as decoding, plus memory for the decoded file.
-
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines labeled with
 the input filename.
-
-## Matroska and WebM
-
-balrogg also takes Matroska and WebM files (`.mka`, `.mkv`, `.webm`) with a
-Vorbis or Opus track, so audio taken out of a video file need not be remuxed
-into Ogg first:
-
-```sh
-ffmpeg -i film.mkv -map 0:a:0 -c copy track.mka     # no re-encoding
-balrogg e track.mka track.blr
-balrogg d track.blr track.mka                       # the same bytes
-```
-
-The first Vorbis or Opus track is recompressed and every other byte of the
-file (headers, cues, tags, other tracks) is kept and coded on its own, so a
-whole `.mkv` with video also works, though only its audio shrinks. Inside,
-the track's packets go through the Ogg coders as an Ogg stream that is never
-written out, and decoding puts them back where they were in the file.
-
-The file is coded in pieces of 16 MiB, cut between packets as balrogg walks
-the file's elements, so memory does not grow with the file: a 2.2 GB `.mkv`
-of video and Vorbis encodes in 8 MB and decodes in 7 MB. Live recordings
-whose segment has no length, files cut short and bytes after the last
-element all work; the walk ends at the first bytes that are no Matroska
-element and keeps the rest as it is.
-
-Vorbis and Opus have no raw stream format of their own: their packets need
-framing to be told apart, and Ogg and Matroska are where that framing lives.
-That is why balrogg takes the Matroska file itself as the "raw" form. Tracks
-with content encodings (header stripping, compression, encryption) are
-refused, as is a file whose track is damaged.
 
 ## Library
 
@@ -104,18 +68,12 @@ blr_release(arc);  blr_free(h);
 7z x music.7z                                       # needs the codec too
 ```
 
-BLR is a filter: it finds the Ogg Vorbis, Ogg Opus, MP3, module, Matroska and
+BLR is a filter that it finds the Ogg Vorbis, Ogg Opus, MP3, module, Matroska and
 WebM files in the solid stream wherever they start, inside other files too,
-recompresses them, and passes every other byte on. Its output depends only on
-its input, not on the thread count or on how 7-Zip feeds it. Its threads share
-one memory budget, by default 192 MiB a thread within half the machine's
-memory; `-m0=BLR:mem=512m` sets it, and extracting never fails for lack of
-it. On 87 files of music, modules and other data
-(11.3 MB), `-m0=BLR -m1=LZMA2 -mx=9` gives 8.41 MB where `-mx=9` gives
-9.42 MB. `make check-plugin` tests it against `SEVENZIP=/path/to/7z`. The
-codec is under GPL version 3 like the rest of balrogg. Its method ID is
-0x037F62, in 7-Zip's range for experimental methods. See
-[doc/plugin.md](doc/plugin.md) for the format.
+and recompresses them. Its threads share one memory budget, by default 192 MiB
+a thread within half the machine's memory; `-m0=BLR:mem=512m` can be used to
+override this setting. The codec is under GPL version 3 like the rest of balrogg.
+Its method ID is 0x037F62, in 7-Zip's range for experimental methods.
 
 ## Installation
 
@@ -153,7 +111,7 @@ The flags `-1` through `-20` select effort.  The default effort level `-8`.
 | 1 | Malformed, unsupported, or unrecognized input |
 | 2 | Usage error |
 | 3 | File access error |
-| 4 | Internal error, or an archive that fails `--verify` |
+| 4 | Internal error |
 
 Batch mode returns the highest nonzero status reported by any file.
 
@@ -192,19 +150,3 @@ make
 DOS batch mode replaces the extension and runs serially. `song.ogg` becomes
 `song.blr`, then expands to `song.ogg`, `song.opu` for Opus, `song.mkv` for
 Matroska, `song.fla` for FLAC or `song.oga` for Ogg FLAC.
-
-## FLAC
-
-balrogg reads each FLAC frame to its subframes and partitions and writes it
-back; a frame that gives the same bytes has its samples coded by an adaptive
-predictor and context-mixed residual coder, with FLAC's own predictor as one of
-its inputs, and the frame's FLAC parameters are coded after the samples against
-what an encoder would have chosen. Anything else (frames that do not come back
-the same, junk between or after frames, ID3v2 tags before `fLaC`) is kept as
-bytes, so every file that starts like FLAC comes back exactly. Ogg FLAC files
-of one logical stream are taken page by page; chained or multiplexed Ogg FLAC
-keeps the rest of the file as bytes. Frames of more than 24 bits per sample
-are kept as bytes.
-
-Effort selects the predictor: about 1.8 MB/s at `-1` and 0.8 MB/s at `-8` on
-one core, both ways, and much slower at the highest levels.
