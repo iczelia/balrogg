@@ -78,6 +78,7 @@ static INLINE u32 orc_dec_uni(rc_dec * d, u32 ft) {
 #define OF_ACMX   0x80000
 #define OF_ACMQ   0x100000
 #define OF_ACML   0x200000
+#define OF_ACMS   0x400000
 #define OF_ACMN   0x800000
 #define OF_ACMW   0x2000000
 #define OF_ACMF   0x4000000
