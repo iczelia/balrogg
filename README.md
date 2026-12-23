@@ -1,9 +1,11 @@
 # balrogg
 
-balrogg losslessly recompresses Ogg Vorbis and Opus files, MP3 files, and MOD,
-IT, S3M and XM modules, and Vorbis and Opus audio in Matroska and WebM files.
+balrogg losslessly recompresses Ogg Vorbis and Opus files, MP3 files, FLAC
+files (native and Ogg FLAC), and MOD, IT, S3M and XM modules, and Vorbis and
+Opus audio in Matroska and WebM files.
 Archives are typically 10-25% smaller than `.ogg` files, 5-10% smaller than
-`.opus` files and 15-24% smaller than `.mp3` files.
+`.opus` files, 15-24% smaller than `.mp3` files and 4-7% smaller than `.flac`
+files.
 
 Releases are not backwards or forwards compatible until v2.0 is reached.
 
@@ -188,5 +190,21 @@ make
 ```
 
 DOS batch mode replaces the extension and runs serially. `song.ogg` becomes
-`song.blr`, then expands to `song.ogg`, `song.opu` for Opus or `song.mkv` for
-Matroska.
+`song.blr`, then expands to `song.ogg`, `song.opu` for Opus, `song.mkv` for
+Matroska, `song.fla` for FLAC or `song.oga` for Ogg FLAC.
+
+## FLAC
+
+balrogg reads each FLAC frame to its subframes and partitions and writes it
+back; a frame that gives the same bytes has its samples coded by an adaptive
+predictor and context-mixed residual coder, with FLAC's own predictor as one of
+its inputs, and the frame's FLAC parameters are coded after the samples against
+what an encoder would have chosen. Anything else (frames that do not come back
+the same, junk between or after frames, ID3v2 tags before `fLaC`) is kept as
+bytes, so every file that starts like FLAC comes back exactly. Ogg FLAC files
+of one logical stream are taken page by page; chained or multiplexed Ogg FLAC
+keeps the rest of the file as bytes. Frames of more than 24 bits per sample
+are kept as bytes.
+
+Effort selects the predictor: about 1.8 MB/s at `-1` and 0.8 MB/s at `-8` on
+one core, both ways, and much slower at the highest levels.

@@ -43,7 +43,8 @@ balrogg \- lossless Ogg Vorbis and Ogg Opus recompressor
 .SH DESCRIPTION
 .B balrogg
 losslessly recompresses Ogg Vorbis and Opus files, MP3 files (MPEG-1, 2
-and 2.5 Layer III), and MOD modules (ProTracker and compatible 31-sample
+and 2.5 Layer III), FLAC files (native, after ID3v2 tags, and Ogg FLAC),
+and MOD modules (ProTracker and compatible 31-sample
 modules, and 15-sample Soundtracker modules), Impulse Tracker IT modules,
 Scream Tracker 3 S3M modules and FastTracker 2 XM modules. It also takes
 Matroska and WebM files (such as
@@ -199,6 +200,10 @@ is refused. Decoding a file whose streams interleave, or decoding a file with
 kept bytes or cut pages to a pipe or a device, writes the pages to a temporary
 file first, beside the output or, for a pipe or a device, in the temporary
 directory; it needs disk room for about the size of the output.
+.PP
+FLAC frames that do not read back to the same bytes, frames of more than 24
+bits per sample, and anything around the frames are kept as bytes. Ogg FLAC
+files of more than one logical stream keep everything after the first as bytes.
 .PP
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.
