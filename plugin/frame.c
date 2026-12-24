@@ -402,10 +402,17 @@ static void job_dec(blrf * f, item * it) {
     for a piece's peak is the model and buffers about as long as the
     piece.  Its bytes are in the flight, and its archive is copied out
     after the model is gone, which twice the piece covers.  The decoder:
-    what the record says its coding took.  A test may fix it.  */
+    what the record says its coding took, less the archive, which the
+    flight holds, and at least twice the bytes it gives.  A test may fix
+    it.  */
 static size_t reserve(blrf * f, const item * it) {
   size_t r, s = it->mk ? f->pseen[it->kind] : 0;
-  if (!f->enc) return f->fixed ? f->fixed : it->need;
+  if (!f->enc) {
+    if (f->fixed) return f->fixed;
+    s = 2 * (size_t) it->orig + (size_t) it->orig / 8;
+    r = it->need > it->n ? it->need - it->n : 0;
+    return r > s ? r : s;
+  }
   if (f->fixed) r = f->fixed;
   else if (s) {
     r = s + it->n;

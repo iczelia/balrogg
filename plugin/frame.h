@@ -58,8 +58,9 @@
     of file was measured to take and wait for room, and one that takes
     more than it reserved runs again alone, which changes when it runs but
     never what it writes.  The decoder reserves what each record says its
-    coding took, runs fewer jobs at once to fit, and runs one larger than
-    the budget alone, so it never refuses a stream for memory.  */
+    coding took, less the archive it holds, runs fewer jobs at once to
+    fit, and runs one larger than the budget alone, so it never refuses a
+    stream for memory.  */
 
 #ifndef BLR_FRAME_H
 #define BLR_FRAME_H
