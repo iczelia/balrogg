@@ -167,7 +167,7 @@ if BLR_AVX2
 noinst_LIBRARIES += libbalrogg_prof_avx2.a
 libbalrogg_prof_avx2_a_SOURCES  = src/coder/cmmix.c src/coder/acmmix.c \
                                   src/mod/smpfast.c src/mod/smpls.c \
-                                  src/it/s16.c
+                                  src/it/s16.c src/flac/model.c
 libbalrogg_prof_avx2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE -DBLR_CM_AVX2
 libbalrogg_prof_avx2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_AVX2_CFLAGS)
 balrogg_prof_LDADD += libbalrogg_prof_avx2.a
