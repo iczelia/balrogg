@@ -96,9 +96,10 @@ struct blrf {
   int enc, err, level, nthr;
   /* the memory budget: the whole, one file's most, the longest file coded
      and the bytes records may hold; reserved by running jobs */
-  size_t budget, jobmax, candmax, flightcap, resv, wcap;
+  size_t budget, jobmax, candmax, flightcap, resv, wcap, fixed;
   int running, excl;
   size_t seen[K_N];
+  unsigned long again;
   blrf_write_fn wr;  void * wctx;
   char msg[256];
   uint64_t tin, tout;
@@ -135,7 +136,7 @@ static unsigned char ANC[256];
 static void anc_init(void);
 
 void blrf_options_default(blrf_options * o) {
-  o->level = 8;  o->threads = 1;  o->memory_mib = 0;
+  o->level = 8;  o->threads = 1;  o->memory_mib = 0;  o->reserve_kib = 0;
 }
 
 static uint64_t phys_mem(void) {
@@ -390,13 +391,16 @@ static void job_dec(blrf * f, item * it) {
 
 /*  What a job reserves of the budget: what its kind of file was measured
     to take, until one is seen, then a quarter more than the most seen;
-    and its bytes, its archive and their copy.  */
+    and its bytes, its archive and their copy.  A test may fix it.  */
 static size_t reserve(blrf * f, const item * it) {
   size_t r;
-  if (!f->enc) return it->need;
-  r = f->seen[it->kind] ? f->seen[it->kind] + f->seen[it->kind] / 4
-                        : model_mib(it->kind, f->level) * MIB;
-  r += 3 * it->n;
+  if (!f->enc) return f->fixed ? f->fixed : it->need;
+  if (f->fixed) r = f->fixed;
+  else {
+    r = f->seen[it->kind] ? f->seen[it->kind] + f->seen[it->kind] / 4
+                          : model_mib(it->kind, f->level) * MIB;
+    r += 3 * it->n;
+  }
   return r < f->jobmax ? r : f->jobmax;
 }
 
@@ -414,7 +418,7 @@ static void run_job(blrf * f, item * it) {
   else if (job_enc(f, it, f->nlive > 1 ? r : f->jobmax)) {
     thr_lock(&f->mu);
     f->resv -= r;  f->running--;
-    f->excl++;
+    f->excl++;  f->again++;
     while (f->running) thr_wait(&f->cv, &f->mu);
     f->resv += f->jobmax;  f->running++;
     r = f->jobmax;
@@ -496,6 +500,7 @@ blrf * blrf_new(int enc, const blrf_options * o, blrf_write_fn wr, void * ctx) {
   f->nthr = o->threads < 1 ? 1 : o->threads > 64 ? 64 : o->threads;
   if (!THR_ON) f->nthr = 1;
   plan(f, o->memory_mib);
+  f->fixed = o->reserve_kib > f->budget >> 10 ? f->budget : o->reserve_kib << 10;
   thr_mutex_init(&f->mu);  thr_cond_init(&f->cv);
   if (f->nthr > 1)
     for (i = 0; i < f->nthr; i++)
@@ -527,6 +532,8 @@ void blrf_stats(const blrf * f, uint64_t * in, uint64_t * out,
   if (coded) *coded = f->ncoded;
   if (raw) *raw = f->nraw;
 }
+
+unsigned long blrf_again(const blrf * f) { return f ? f->again : 0; }
 
 /* ------------------------------------------------------------ detection */
 

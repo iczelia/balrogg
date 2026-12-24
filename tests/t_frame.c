@@ -62,8 +62,9 @@ static buf load(const char * path) {
 }
 
 /*  Code a buffer, feeding it in pieces of step bytes.  */
-static unsigned long n_coded, n_raw;
+static unsigned long n_coded, n_raw, n_again;
 static size_t mem_mib;  /* the budget, 0 for the default */
+static size_t res_kib;  /* what every job reserves, 0 for the measured figure */
 
 static int code(int enc, const buf * in, buf * out, int threads, int level,
                 size_t step, char * msg) {
@@ -73,6 +74,7 @@ static int code(int enc, const buf * in, buf * out, int threads, int level,
   int e = BLRF_OK;
   blrf_options_default(&o);
   o.threads = threads;  o.level = level;  o.memory_mib = mem_mib;
+  o.reserve_kib = res_kib;
   out->n = 0;
   if (!(f = blrf_new(enc, &o, sink, out))) return BLRF_EMEM;
   while (at < in->n && e == BLRF_OK) {
@@ -83,6 +85,7 @@ static int code(int enc, const buf * in, buf * out, int threads, int level,
   if (e == BLRF_OK) e = blrf_end(f);
   if (msg) strcpy(msg, blrf_message(f));
   blrf_stats(f, NULL, NULL, &n_coded, &n_raw);
+  n_again = blrf_again(f);
   blrf_free(f);
   return e;
 }
@@ -324,6 +327,52 @@ static void t_budget(const char * data) {
   free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
+/*  A job that takes more than it reserved runs again alone, with the
+    most one file may take: with every reservation far too small, the
+    frame is the one a single thread makes, under the default budget and
+    under 256 MiB, and it decodes with every record reserving too little.  */
+static void t_reserve(const char * data) {
+  static const char * const F[] = {
+    "mkv_vorbis.mka", "chain3.ogg", "opus_speech.webm", "vbr_v4.mp3",
+    "silence_st_64k.opus"
+  };
+  buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
+  buf c = { NULL, 0, 0 };
+  char path[4096], msg[256];
+  size_t i, k;
+  int e, m;
+  for (i = 0; i < sizeof F / sizeof *F; i++) {
+    buf f;
+    snprintf(path, sizeof path, "%s/%s", data, F[i]);
+    f = load(path);
+    if (!f.b) { CHECK(0, "%s loads", path);  return; }
+    for (k = rnd() % 3000; k; k--) { unsigned char x = (unsigned char) rnd();  put(&in, &x, 1); }
+    if (!i) long_mkv(&f, &in);
+    else put(&in, f.b, f.n);
+    free(f.b);
+  }
+  for (m = 0; m < 2; m++) {
+    unsigned long coded;
+    mem_mib = m ? 256 : 0;
+    e = code(1, &in, &a, 1, 2, 65536, msg);
+    coded = n_coded;
+    CHECK(e == BLRF_OK && coded >= 6, "%s budget: the reference encodes "
+          "(%lu coded): %s", m ? "a 256 MiB" : "the default", coded, msg);
+    res_kib = 64;
+    e = code(1, &in, &b, 4, 2, 1 << 20, msg);
+    CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
+          "jobs over their reservations give the same frame: %s", msg);
+    CHECK(n_again >= coded, "every coded job ran again alone (%lu of %lu)",
+          n_again, coded);
+    e = code(0, &a, &c, 4, 2, 1 << 16, msg);
+    CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
+          "and it decodes reserving too little: %s", msg);
+    res_kib = 0;
+  }
+  mem_mib = 0;
+  free(in.b);  free(a.b);  free(b.b);  free(c.b);
+}
+
 int main(int argc, char ** argv) {
   const char * data = getenv("BLR_TEST_DATA");
   if (argc >= 4) {
@@ -353,6 +402,7 @@ int main(int argc, char ** argv) {
   t_stored(data);
   t_matroska(data);
   t_budget(data);
+  t_reserve(data);
   printf("t_frame: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

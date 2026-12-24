@@ -56,10 +56,10 @@
     256 MiB.  The input window counts against the budget; a quarter holds
     the records in flight (at most 512 MiB); jobs reserve what their kind
     of file was measured to take and wait for room, and one that takes
-    more than it reserved runs again alone.  The decoder reserves what
-    each record says its coding took, runs fewer jobs at once to fit, and
-    runs one larger than the budget alone, so it never refuses a stream
-    for memory.  */
+    more than it reserved runs again alone, which changes when it runs but
+    never what it writes.  The decoder reserves what each record says its
+    coding took, runs fewer jobs at once to fit, and runs one larger than
+    the budget alone, so it never refuses a stream for memory.  */
 
 #ifndef BLR_FRAME_H
 #define BLR_FRAME_H
@@ -86,6 +86,8 @@ typedef struct {
   int level;          /* balrogg effort, 1 to 20 */
   int threads;        /* coding threads; 1 codes on the caller's thread */
   size_t memory_mib;  /* the coder's memory budget in MiB; 0 for the default */
+  size_t reserve_kib; /* for tests: what every job reserves, in KiB; 0 for
+                         the measured figure */
 } blrf_options;
 
 void blrf_options_default(blrf_options * o);
@@ -103,6 +105,8 @@ size_t blrf_budget(const blrf * f);
 /*  Bytes in and out so far, and the files coded and kept raw.  */
 void blrf_stats(const blrf * f, uint64_t * in, uint64_t * out,
               unsigned long * coded, unsigned long * raw);
+/*  The jobs that took more than they reserved and ran again alone.  */
+unsigned long blrf_again(const blrf * f);
 void blrf_free(blrf * f);
 
 #endif

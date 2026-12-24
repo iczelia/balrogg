@@ -142,12 +142,14 @@ Decoding takes a little less than encoding.
   is the same for any thread count with the same budget.
 
 A job that takes more than it reserved runs again alone with the most a file
-may take; one that still does not fit is kept raw.  Every coded record says
-how much memory its coding took, and the decoder reserves that, running
-fewer jobs at once when the budget is short and a record larger than the
-whole budget alone.  So extracting never fails for memory on an archive
-the encoder made, whatever the budget or the thread count; only the time
-changes.
+may take; one that still does not fit is kept raw.  What a job reserves
+changes only when it runs, never its record: balrogg's output does not
+depend on the room it is given, so a job that fits gives the record it
+would give alone.  Every coded record says how much memory its coding took,
+and the decoder reserves that, running fewer jobs at once when the budget
+is short and a record larger than the whole budget alone.  So extracting
+never fails for memory on an archive the encoder made, whatever the budget
+or the thread count; only the time changes.
 
 On glibc the codec fixes the process's mmap threshold at 1 MiB
 (`mallopt(M_MMAP_THRESHOLD)`): glibc otherwise raises it to the largest
