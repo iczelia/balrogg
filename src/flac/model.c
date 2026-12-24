@@ -131,24 +131,48 @@ static INLINE int ilog64(uint64_t v) {
 #endif
 }
 
-/*  Both shifts are made and one kept, so that no branch waits on m.  */
-static INLINE sf sfn(i64 m, int e) {
+/*  m * 2^e brought to the form, given s = ilog2|m| - 62: both shifts are
+    made and one kept, so that no branch waits on m.  */
+static INLINE sf sfsh(i64 m, int e, int s) {
   sf r;
-  int s;
-  i64 dn, up;
+  i64 dn = m >> (s & 63), up = (i64) ((uint64_t) m << (-s & 63));
   r.m = 0;  r.e = -SFE;
-  if (!m) return r;
-  s = ilog64(m < 0 ? 0 - (uint64_t) m : (uint64_t) m) - 62;
-  dn = m >> (s & 63);
-  up = (i64) ((uint64_t) m << (-s & 63));
-  m = s > 0 ? dn : up;
   if (e + s < -SFE) return r;
-  r.m = m;  r.e = MIN(e + s, SFE);
+  r.m = s > 0 ? dn : up;  r.e = MIN(e + s, SFE);
   return r;
 }
 
+static INLINE uint64_t uabs64(i64 m) {
+  return m < 0 ? 0 - (uint64_t) m : (uint64_t) m;
+}
+
+static INLINE sf sfn(i64 m, int e) {
+  sf r;
+  r.m = 0;  r.e = -SFE;
+  if (!m) return r;
+  return sfsh(m, e, ilog64(uabs64(m)) - 62);
+}
+
+/*  The same for |m| <= 2^62, by compares where m is near the top.  */
+static INLINE sf sfn62(i64 m, int e) {
+  uint64_t a = uabs64(m);
+  sf r;
+  r.m = 0;  r.e = -SFE;
+  if (!m) return r;
+  if (a >> 58)
+    return sfsh(m, e, (a >> 59 != 0) + (a >> 60 != 0) + (a >> 61 != 0) +
+                      (a >> 62 != 0) - 3);
+  return sfsh(m, e, ilog64(a) - 62);
+}
+
+/*  The halves are within [2^30, 2^31], their product within [2^60, 2^62].  */
 static INLINE sf sfmul(sf a, sf b) {
-  return sfn((a.m >> 31) * (b.m >> 31), a.e + b.e + 62);
+  i64 p = (a.m >> 31) * (b.m >> 31);
+  uint64_t u = uabs64(p);
+  sf r;
+  r.m = 0;  r.e = -SFE;
+  if (!p) return r;
+  return sfsh(p, a.e + b.e + 62, (u >> 61 != 0) + (u >> 62 != 0) - 1);
 }
 
 static INLINE sf sfsub(sf a, sf b) {
@@ -161,7 +185,7 @@ static INLINE sf sfsub(sf a, sf b) {
     int he = sw ? b.e : a.e, le = sw ? a.e : b.e;
     d = he - le;
     if (d > 62) { a.m = hm;  a.e = he;  return a; }
-    return sfn((hm >> 1) + (lm >> 1 >> d), he + 1); }
+    return sfn62((hm >> 1) + (lm >> 1 >> d), he + 1); }
 }
 
 static INLINE sf sfinv(sf a) {
