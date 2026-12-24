@@ -100,6 +100,7 @@ struct fl_mdl {
   rcm r;
   i64 A[NA][NA];
   sf L[NA][NA];
+  i64 Um[NA][NA + 4], Ue[NA][NA + 4], ym[NA + 4], ye[NA + 4];
 };
 
 #if !FM_AVX2
@@ -209,6 +210,7 @@ static INLINE i64 sffix(sf a, int q, i64 lim) {
     Each entry of L starts as A's and has its terms taken off in the order
     of k as soon as column k is done, so the rows' chains run side by side
     and come out as they would one at a time.  */
+#if !FM_AVX2
 static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
   i64 (*A)[NA] = m->A, em = 1;
   sf (*L)[NA] = m->L, D[NA], y[NA], v, id, nreg, reg, dmin;
@@ -239,6 +241,164 @@ static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
   Fi(n, if (y[i].m && y[i].e >= -51) return);
   Fi(n, w[i] = (i32) sffix(y[i], 16, (i64) 1 << 26));
 }
+#else
+/*  The same four rows at a time: L by columns, mantissas and exponents
+    apart.  Lanes above the diagonal or past n compute what is not used.  */
+typedef struct { __m256i m, e; } sf4;
+
+#define V1(x) _mm256_set1_epi64x(x)
+
+static INLINE __m256i vsgn(__m256i x) {
+  return _mm256_cmpgt_epi64(_mm256_setzero_si256(), x);
+}
+
+static INLINE __m256i vsra(__m256i x, __m256i n) {
+  __m256i s = vsgn(x);
+  return _mm256_xor_si256(_mm256_srlv_epi64(_mm256_xor_si256(x, s), n), s);
+}
+
+static INLINE __m256i vsra1(__m256i x) {
+  __m256i s = vsgn(x);
+  return _mm256_xor_si256(_mm256_srli_epi64(_mm256_xor_si256(x, s), 1), s);
+}
+
+static INLINE __m256i vabs64(__m256i x) {
+  __m256i s = vsgn(x);
+  return _mm256_sub_epi64(_mm256_xor_si256(x, s), s);
+}
+
+/*  ilog2 of each lane in [1, 2^63), from the exponents of its halves made
+    into doubles, which hold them exactly.  */
+static INLINE __m256i vilog(__m256i u) {
+  const __m256i k = V1(0x4330000000000000);
+  const __m256d kd = _mm256_castsi256_pd(k);
+  __m256i hi = _mm256_srli_epi64(u, 32), lo = _mm256_and_si256(u, V1(0xFFFFFFFF));
+  __m256i eh = _mm256_srli_epi64(_mm256_castpd_si256(_mm256_sub_pd(
+                 _mm256_castsi256_pd(_mm256_or_si256(hi, k)), kd)), 52);
+  __m256i el = _mm256_srli_epi64(_mm256_castpd_si256(_mm256_sub_pd(
+                 _mm256_castsi256_pd(_mm256_or_si256(lo, k)), kd)), 52);
+  return _mm256_blendv_epi8(_mm256_sub_epi64(eh, V1(990)),
+                            _mm256_sub_epi64(el, V1(1022)),
+                            _mm256_cmpeq_epi64(hi, _mm256_setzero_si256()));
+}
+
+/*  sfsh on four lanes, s at most 1; z marks the lanes that are zero.  */
+static INLINE sf4 vsh(__m256i m, __m256i e, __m256i s, __m256i z) {
+  sf4 r;
+  __m256i up = _mm256_sllv_epi64(m, _mm256_sub_epi64(_mm256_setzero_si256(), s));
+  __m256i dn = vsra1(m);
+  e = _mm256_add_epi64(e, s);
+  z = _mm256_or_si256(z, _mm256_cmpgt_epi64(V1(-SFE), e));
+  e = _mm256_blendv_epi8(e, V1(SFE), _mm256_cmpgt_epi64(e, V1(SFE)));
+  r.m = _mm256_andnot_si256(z, _mm256_blendv_epi8(up, dn,
+          _mm256_cmpgt_epi64(s, _mm256_setzero_si256())));
+  r.e = _mm256_blendv_epi8(e, V1(-SFE), z);
+  return r;
+}
+
+/*  a times b, given b's half mantissa in every lane and b.e + 62.  */
+static INLINE sf4 vmul(sf4 a, __m256i bh, __m256i be) {
+  __m256i p = _mm256_mul_epi32(_mm256_srli_epi64(a.m, 31), bh);
+  __m256i u = vabs64(p);
+  __m256i s = _mm256_sub_epi64(_mm256_sub_epi64(V1(-1),
+                _mm256_cmpgt_epi64(u, V1(((i64) 1 << 61) - 1))),
+                _mm256_cmpgt_epi64(u, V1(((i64) 1 << 62) - 1)));
+  return vsh(p, _mm256_add_epi64(a.e, be), s,
+             _mm256_cmpeq_epi64(p, _mm256_setzero_si256()));
+}
+
+static INLINE sf4 vsub(sf4 a, sf4 b) {
+  const __m256i z = _mm256_setzero_si256();
+  __m256i bm = _mm256_sub_epi64(z, b.m), sw = _mm256_cmpgt_epi64(b.e, a.e);
+  __m256i hm = _mm256_blendv_epi8(a.m, bm, sw), lm = _mm256_blendv_epi8(bm, a.m, sw);
+  __m256i he = _mm256_blendv_epi8(a.e, b.e, sw), le = _mm256_blendv_epi8(b.e, a.e, sw);
+  __m256i d = _mm256_sub_epi64(he, le), sum, k;
+  sf4 r;
+  sum = _mm256_add_epi64(vsra1(hm), vsra(lm, _mm256_add_epi64(d, V1(1))));
+  r = vsh(sum, _mm256_add_epi64(he, V1(1)),
+          _mm256_sub_epi64(vilog(vabs64(sum)), V1(62)), _mm256_cmpeq_epi64(sum, z));
+  k = _mm256_cmpgt_epi64(d, V1(62));
+  r.m = _mm256_blendv_epi8(r.m, hm, k);  r.e = _mm256_blendv_epi8(r.e, he, k);
+  k = _mm256_cmpeq_epi64(a.m, z);
+  r.m = _mm256_blendv_epi8(r.m, bm, k);  r.e = _mm256_blendv_epi8(r.e, b.e, k);
+  k = _mm256_cmpeq_epi64(bm, z);
+  r.m = _mm256_blendv_epi8(r.m, a.m, k);  r.e = _mm256_blendv_epi8(r.e, a.e, k);
+  return r;
+}
+
+static INLINE sf4 vld(const i64 * m, const i64 * e) {
+  sf4 r;
+  r.m = _mm256_loadu_si256((const void *) m);
+  r.e = _mm256_loadu_si256((const void *) e);
+  return r;
+}
+
+static INLINE void vst(i64 * m, i64 * e, sf4 a) {
+  _mm256_storeu_si256((void *) m, a.m);
+  _mm256_storeu_si256((void *) e, a.e);
+}
+
+static INLINE sf sfat(const i64 * m, const i64 * e, int i) {
+  sf r;
+  r.m = m[i];  r.e = (int) e[i];
+  return r;
+}
+
+static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
+  i64 (*A)[NA] = m->A, (*Um)[NA + 4] = m->Um, (*Ue)[NA + 4] = m->Ue,
+      * ym = m->ym, * ye = m->ye, em = 1;
+  sf D[NA], y[NA], v, id, nreg, reg, dmin, t;
+  __m256i vh, ve, ix;
+  int i, j, k, n4 = (n + 3) & ~3;
+  Fi(n, em = MAX(em, A[i][i]));
+  reg = sfn(em, -RS);  dmin = sfn(em, -RS - 2);
+  nreg = sfn(-reg.m, reg.e);
+  Fj(n,
+    t = sfsub(sfn(A[j][j], 0), nreg);
+    Um[j][j] = t.m;  Ue[j][j] = t.e;
+    for (i = j + 1; i < n; i++) {
+      t = sfn(A[i][j], 0);
+      Um[j][i] = t.m;  Ue[j][i] = t.e;
+    }
+    for (i = n; i < n4; i++) { Um[j][i] = 0;  Ue[j][i] = -SFE; });
+  Fk(n,
+    t = sfat(Um[k], Ue[k], k);
+    D[k] = sfgt(t, dmin) ? t : dmin;
+    id = sfinv(D[k]);
+    vh = V1(id.m >> 31);  ve = V1(id.e + 62);
+    for (i = (k + 1) & ~3; i < n4; i += 4)
+      vst(Um[k] + i, Ue[k] + i, vmul(vld(Um[k] + i, Ue[k] + i), vh, ve));
+    for (j = k + 1; j < n; j++) {
+      v = sfmul(sfat(Um[k], Ue[k], j), D[k]);
+      vh = V1(v.m >> 31);  ve = V1(v.e + 62);
+      for (i = j & ~3; i < n4; i += 4)
+        vst(Um[j] + i, Ue[j] + i, vsub(vld(Um[j] + i, Ue[j] + i),
+                                       vmul(vld(Um[k] + i, Ue[k] + i), vh, ve)));
+    }
+    D[k] = id);
+  Fi(n, t = sfn(b[i], 0);  ym[i] = t.m;  ye[i] = t.e);
+  for (i = n; i < n4; i++) { ym[i] = 0;  ye[i] = -SFE; }
+  Fk(n,
+    vh = V1(ym[k] >> 31);  ve = V1(ye[k] + 62);
+    for (i = (k + 1) & ~3; i < n4; i += 4) {
+      sf4 o = vld(ym + i, ye + i),
+          r = vsub(o, vmul(vld(Um[k] + i, Ue[k] + i), vh, ve));
+      ix = _mm256_cmpgt_epi64(_mm256_add_epi64(V1(i), _mm256_set_epi64x(3, 2, 1, 0)),
+                              V1(k));
+      r.m = _mm256_blendv_epi8(o.m, r.m, ix);
+      r.e = _mm256_blendv_epi8(o.e, r.e, ix);
+      vst(ym + i, ye + i, r);
+    });
+  Fi(n, y[i] = sfmul(sfat(ym, ye, i), D[i]));
+  for (i = n - 1; i >= 0; i--) {
+    t = y[i];
+    for (k = i + 1; k < n; k++) t = sfsub(t, sfmul(sfat(Um[i], Ue[i], k), y[k]));
+    y[i] = t;
+  }
+  Fi(n, if (y[i].m && y[i].e >= -51) return);
+  Fi(n, w[i] = (i32) sffix(y[i], 16, (i64) 1 << 26));
+}
+#endif
 
 static void ols_solve(fl_mdl * m, ols * o) {
   i64 (*A)[NA] = m->A, b[NA];
