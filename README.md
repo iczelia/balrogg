@@ -37,9 +37,9 @@ the input filename.
 
 ## Library
 
-`make` also builds `libbalrogg.a`, and `make shared` builds `libbalrogg.so`
-(`libbalrogg.dll` on Windows; `./configure --enable-shared-lib` makes `make`
-build it too). Both have the API in `src/balrogg.h`, which works on memory or
+`make shared` builds the shared library `libbalrogg.so` (`libbalrogg.dll` on
+Windows; `./configure --enable-shared-lib` makes `make` build it too). No
+static library is built. Its API is in `src/balrogg.h`, which works on memory or
 callbacks, is thread-safe with one handle for each thread, has a memory cap
 for each call, and returns error codes instead of exiting:
 

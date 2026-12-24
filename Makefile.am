@@ -53,8 +53,11 @@ BLR_MOD = src/mod/mod.c src/mod/lay.c src/mod/code.c src/mod/patfast.c \
 BLR_IT_PARTS = src/it/st.c src/it/pt.c src/it/xm.c
 BLR_IT = src/it/it.c src/it/lay.c src/it/code.c src/it/s16.c src/it/itz.c
 BLR_FLAC = src/flac/flac.c src/flac/frame.c src/flac/side.c src/flac/model.c src/flac/cfg.c
-BLR_SOURCES = src/dispatch.c src/api.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) $(BLR_FLAC) \
-  $(BLR_OPUS_PARSE)
+##  The codec, compiled into each program that uses it; the entry points of
+##  the API in src/api.c are added where they are used.  No library of it is
+##  built, other than the shared one.
+BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) \
+  $(BLR_FLAC) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
 BLR_SOURCES += src/sys/win32.c
 endif
@@ -77,59 +80,62 @@ noinst_HEADERS = \
   src/opus/parse/ecintrin.h src/opus/parse/entcode.h src/opus/parse/entdec.h \
   src/opus/parse/entenc.h src/opus/parse/mfrngcod.h
 
-##  The program's sources, shared by the binary and the tests, and the kernels built for instruction sets beyond the
-##  baseline, which run when the CPU has them.
-noinst_LIBRARIES = libbalrogg.a
-libbalrogg_a_SOURCES = $(BLR_SOURCES)
-BLR_LIBS = libbalrogg.a
-
+##  The kernels built for instruction sets beyond the baseline, which run when
+##  the CPU has them.  Automake gives a file its own flags only in a library of
+##  its own, so each set's few files are kept in a small internal archive.
+noinst_LIBRARIES =
+BLR_ISA =
+BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
+                   src/it/s16.c src/flac/model.c
 if BLR_SSE2
-noinst_LIBRARIES += libbalrogg_sse2.a
-libbalrogg_sse2_a_SOURCES  = src/coder/cmmix.c
-libbalrogg_sse2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_CM_SSE2
-libbalrogg_sse2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_SSE2_CFLAGS)
-BLR_LIBS += libbalrogg_sse2.a
+noinst_LIBRARIES += libisa_sse2.a
+libisa_sse2_a_SOURCES  = src/coder/cmmix.c
+libisa_sse2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_CM_SSE2
+libisa_sse2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_SSE2_CFLAGS)
+BLR_ISA += libisa_sse2.a
 endif
 if BLR_AVX2
-noinst_LIBRARIES += libbalrogg_avx2.a
-libbalrogg_avx2_a_SOURCES  = src/coder/cmmix.c src/coder/acmmix.c \
-                             src/mod/smpfast.c src/mod/smpls.c src/it/s16.c \
-                             src/flac/model.c
-libbalrogg_avx2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_CM_AVX2
-libbalrogg_avx2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_AVX2_CFLAGS)
-BLR_LIBS += libbalrogg_avx2.a
+noinst_LIBRARIES += libisa_avx2.a
+libisa_avx2_a_SOURCES  = $(BLR_AVX2_SOURCES)
+libisa_avx2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_CM_AVX2
+libisa_avx2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_AVX2_CFLAGS)
+BLR_ISA += libisa_avx2.a
 endif
 if BLR_SSE42
-noinst_LIBRARIES += libbalrogg_sse42.a
-libbalrogg_sse42_a_SOURCES = src/sys/crcx86.c
-libbalrogg_sse42_a_CFLAGS  = $(AM_CFLAGS) $(BLR_SSE42_CFLAGS)
-BLR_LIBS += libbalrogg_sse42.a
+noinst_LIBRARIES += libisa_sse42.a
+libisa_sse42_a_SOURCES = src/sys/crcx86.c
+libisa_sse42_a_CFLAGS  = $(AM_CFLAGS) $(BLR_SSE42_CFLAGS)
+BLR_ISA += libisa_sse42.a
 endif
 if BLR_CLMUL
-noinst_LIBRARIES += libbalrogg_clmul.a
-libbalrogg_clmul_a_SOURCES = src/fmt/oggclmul.c
-libbalrogg_clmul_a_CFLAGS  = $(AM_CFLAGS) $(BLR_CLMUL_CFLAGS)
-BLR_LIBS += libbalrogg_clmul.a
+noinst_LIBRARIES += libisa_clmul.a
+libisa_clmul_a_SOURCES = src/fmt/oggclmul.c
+libisa_clmul_a_CFLAGS  = $(AM_CFLAGS) $(BLR_CLMUL_CFLAGS)
+BLR_ISA += libisa_clmul.a
 endif
 if BLR_ARMCRC
-noinst_LIBRARIES += libbalrogg_armcrc.a
-libbalrogg_armcrc_a_SOURCES = src/sys/crcarm.c
-libbalrogg_armcrc_a_CFLAGS  = $(AM_CFLAGS) $(BLR_ARMCRC_CFLAGS)
-BLR_LIBS += libbalrogg_armcrc.a
+noinst_LIBRARIES += libisa_armcrc.a
+libisa_armcrc_a_SOURCES = src/sys/crcarm.c
+libisa_armcrc_a_CFLAGS  = $(AM_CFLAGS) $(BLR_ARMCRC_CFLAGS)
+BLR_ISA += libisa_armcrc.a
 endif
 
-balrogg_SOURCES = src/main.c
-balrogg_CFLAGS = $(AM_CFLAGS)
+##  The binary and the tests share one set of objects, so they have no flags
+##  of their own.
+balrogg_SOURCES = src/main.c $(BLR_SOURCES)
 balrogg_LDFLAGS = $(AM_LDFLAGS)
-balrogg_LDADD = $(BLR_LIBS)
+balrogg_LDADD = $(BLR_ISA)
 
 ##  Native Windows: a freestanding C runtime on KERNEL32 replaces MSVCRT/UCRT.
+##  Only the runtime itself is built without the compiler's builtins.
+BLR_WINCRT_CFLAGS = $(AM_CFLAGS) -fno-builtin -fno-tree-loop-distribute-patterns
 if BLR_IS_WINDOWS
-balrogg_SOURCES += src/sys/wincrt.c
-balrogg_CFLAGS += -fno-builtin -fno-tree-loop-distribute-patterns
+noinst_LIBRARIES += libwincrt.a
+libwincrt_a_SOURCES = src/sys/wincrt.c
+libwincrt_a_CFLAGS = $(BLR_WINCRT_CFLAGS)
 balrogg_LDFLAGS += -nostartfiles -nodefaultlibs -Wl,-e,$(BLR_WIN_ENTRY) \
                    -static -static-libgcc -Wl,--subsystem,console
-balrogg_LDADD += balrogg-res.$(OBJEXT) -lgcc -lkernel32
+balrogg_LDADD += libwincrt.a balrogg-res.$(OBJEXT) -lgcc -lkernel32
 
 balrogg-res.$(OBJEXT): $(top_srcdir)/src/balrogg.rc $(top_srcdir)/src/balrogg.ico config.h
 	$(AM_V_GEN)$(WINDRES) -I$(top_builddir) -I$(top_srcdir)/src \
@@ -144,66 +150,67 @@ endif
 
 ##  Optional profiling build with per-component bit accounting and dumps.
 EXTRA_PROGRAMS = balrogg_prof
+EXTRA_LIBRARIES =
 balrogg_prof_SOURCES  = src/main.c src/sys/prof.c $(BLR_SOURCES)
 balrogg_prof_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE
-balrogg_prof_CFLAGS   = $(AM_CFLAGS)
+balrogg_prof_LDADD    =
 if BLR_IS_WINDOWS
-balrogg_prof_SOURCES += src/sys/wincrt.c
-balrogg_prof_CFLAGS  += -fno-builtin -fno-tree-loop-distribute-patterns
+EXTRA_LIBRARIES += libwincrt_prof.a
+libwincrt_prof_a_SOURCES  = src/sys/wincrt.c
+libwincrt_prof_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE
+libwincrt_prof_a_CFLAGS   = $(BLR_WINCRT_CFLAGS)
 balrogg_prof_LDFLAGS  = $(balrogg_LDFLAGS)
-balrogg_prof_LDADD    = balrogg_prof-res.$(OBJEXT) -lgcc -lkernel32
+BLR_PROF_LIBS         = libwincrt_prof.a balrogg_prof-res.$(OBJEXT) -lgcc -lkernel32
 else
 balrogg_prof_LDFLAGS  = $(AM_LDFLAGS)
-balrogg_prof_LDADD    = -lm
+BLR_PROF_LIBS         = -lm
 endif
 if BLR_SSE2
-noinst_LIBRARIES += libbalrogg_prof_sse2.a
-libbalrogg_prof_sse2_a_SOURCES  = src/coder/cmmix.c
-libbalrogg_prof_sse2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE -DBLR_CM_SSE2
-libbalrogg_prof_sse2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_SSE2_CFLAGS)
-balrogg_prof_LDADD += libbalrogg_prof_sse2.a
+EXTRA_LIBRARIES += libisa_prof_sse2.a
+libisa_prof_sse2_a_SOURCES  = src/coder/cmmix.c
+libisa_prof_sse2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE -DBLR_CM_SSE2
+libisa_prof_sse2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_SSE2_CFLAGS)
+balrogg_prof_LDADD += libisa_prof_sse2.a
 endif
 if BLR_AVX2
-noinst_LIBRARIES += libbalrogg_prof_avx2.a
-libbalrogg_prof_avx2_a_SOURCES  = src/coder/cmmix.c src/coder/acmmix.c \
-                                  src/mod/smpfast.c src/mod/smpls.c \
-                                  src/it/s16.c src/flac/model.c
-libbalrogg_prof_avx2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE -DBLR_CM_AVX2
-libbalrogg_prof_avx2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_AVX2_CFLAGS)
-balrogg_prof_LDADD += libbalrogg_prof_avx2.a
+EXTRA_LIBRARIES += libisa_prof_avx2.a
+libisa_prof_avx2_a_SOURCES  = $(BLR_AVX2_SOURCES)
+libisa_prof_avx2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE -DBLR_CM_AVX2
+libisa_prof_avx2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_AVX2_CFLAGS)
+balrogg_prof_LDADD += libisa_prof_avx2.a
 endif
 if BLR_SSE42
-balrogg_prof_LDADD += libbalrogg_sse42.a
+balrogg_prof_LDADD += libisa_sse42.a
 endif
 if BLR_CLMUL
-balrogg_prof_LDADD += libbalrogg_clmul.a
+balrogg_prof_LDADD += libisa_clmul.a
 endif
 if BLR_ARMCRC
-balrogg_prof_LDADD += libbalrogg_armcrc.a
+balrogg_prof_LDADD += libisa_armcrc.a
 endif
+balrogg_prof_LDADD += $(BLR_PROF_LIBS)
 
-##  Test suite linked to the library and built binary.
+##  Test suite linked to the codec and built binary.
 check_PROGRAMS = tests/t_suite tests/t_api tests/t_frame
 TESTS = tests/t_suite tests/t_api tests/t_frame
 
 tests_t_suite_SOURCES = tests/t_suite.c tests/t_harness.c tests/t_unit.c \
-                        tests/t_layers.c tests/t_files.c tests/t_cli.c tests/t_comments.c
-tests_t_suite_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/tests
-tests_t_suite_LDADD = $(BLR_LIBS)
+                        tests/t_layers.c tests/t_files.c tests/t_cli.c tests/t_comments.c \
+                        $(BLR_SOURCES)
+tests_t_suite_LDADD = $(BLR_ISA)
 
-tests_t_api_SOURCES = tests/t_api.c
-tests_t_api_LDADD = $(BLR_LIBS)
+tests_t_api_SOURCES = tests/t_api.c src/api.c $(BLR_SOURCES)
+tests_t_api_LDADD = $(BLR_ISA)
 
-tests_t_frame_SOURCES = tests/t_frame.c plugin/frame.c
-tests_t_frame_CPPFLAGS = $(AM_CPPFLAGS) -I$(top_srcdir)/plugin
-tests_t_frame_LDADD = $(BLR_LIBS)
+tests_t_frame_SOURCES = tests/t_frame.c plugin/frame.c src/api.c $(BLR_SOURCES)
+tests_t_frame_LDADD = $(BLR_ISA)
 
 if BLR_IS_WINDOWS
 check_PROGRAMS += tests/t_wincrt
 TESTS += tests/t_wincrt
 tests_t_wincrt_SOURCES = tests/t_wincrt.c src/sys/wincrt.c src/sys/win32.c
 tests_t_wincrt_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE
-tests_t_wincrt_CFLAGS = $(balrogg_CFLAGS)
+tests_t_wincrt_CFLAGS = $(BLR_WINCRT_CFLAGS)
 tests_t_wincrt_LDFLAGS = $(balrogg_LDFLAGS)
 tests_t_wincrt_LDADD = -lgcc -lkernel32
 endif
@@ -257,64 +264,61 @@ EXTRA_DIST = \
 BLR_PIC_CPPFLAGS_ALL = -I$(top_builddir) -I$(top_srcdir)/src \
                        -I$(top_srcdir)/plugin $(BLR_PIC_CPPFLAGS)
 BLR_PIC_CFLAGS_ALL = -std=c99 $(BLR_WARN_CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_PIC_CFLAGS)
-EXTRA_LIBRARIES = libbalrogg_pic.a
-libbalrogg_pic_a_SOURCES = $(BLR_SOURCES)
-libbalrogg_pic_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
-libbalrogg_pic_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
-BLR_PIC_LIBA = libbalrogg_pic.a
+BLR_PIC_ISA =
 if BLR_SSE2
-EXTRA_LIBRARIES += libbalrogg_pic_sse2.a
-libbalrogg_pic_sse2_a_SOURCES = src/coder/cmmix.c
-libbalrogg_pic_sse2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_SSE2
-libbalrogg_pic_sse2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE2_CFLAGS)
-BLR_PIC_LIBA += libbalrogg_pic_sse2.a
+EXTRA_LIBRARIES += libisa_pic_sse2.a
+libisa_pic_sse2_a_SOURCES = src/coder/cmmix.c
+libisa_pic_sse2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_SSE2
+libisa_pic_sse2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE2_CFLAGS)
+BLR_PIC_ISA += libisa_pic_sse2.a
 endif
 if BLR_AVX2
-EXTRA_LIBRARIES += libbalrogg_pic_avx2.a
-libbalrogg_pic_avx2_a_SOURCES = src/coder/cmmix.c src/coder/acmmix.c \
-                                src/mod/smpfast.c src/mod/smpls.c src/it/s16.c \
-                                src/flac/model.c
-libbalrogg_pic_avx2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_AVX2
-libbalrogg_pic_avx2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_AVX2_CFLAGS)
-BLR_PIC_LIBA += libbalrogg_pic_avx2.a
+EXTRA_LIBRARIES += libisa_pic_avx2.a
+libisa_pic_avx2_a_SOURCES = $(BLR_AVX2_SOURCES)
+libisa_pic_avx2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_AVX2
+libisa_pic_avx2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_AVX2_CFLAGS)
+BLR_PIC_ISA += libisa_pic_avx2.a
 endif
 if BLR_SSE42
-EXTRA_LIBRARIES += libbalrogg_pic_sse42.a
-libbalrogg_pic_sse42_a_SOURCES = src/sys/crcx86.c
-libbalrogg_pic_sse42_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
-libbalrogg_pic_sse42_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE42_CFLAGS)
-BLR_PIC_LIBA += libbalrogg_pic_sse42.a
+EXTRA_LIBRARIES += libisa_pic_sse42.a
+libisa_pic_sse42_a_SOURCES = src/sys/crcx86.c
+libisa_pic_sse42_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libisa_pic_sse42_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE42_CFLAGS)
+BLR_PIC_ISA += libisa_pic_sse42.a
 endif
 if BLR_CLMUL
-EXTRA_LIBRARIES += libbalrogg_pic_clmul.a
-libbalrogg_pic_clmul_a_SOURCES = src/fmt/oggclmul.c
-libbalrogg_pic_clmul_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
-libbalrogg_pic_clmul_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_CLMUL_CFLAGS)
-BLR_PIC_LIBA += libbalrogg_pic_clmul.a
+EXTRA_LIBRARIES += libisa_pic_clmul.a
+libisa_pic_clmul_a_SOURCES = src/fmt/oggclmul.c
+libisa_pic_clmul_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libisa_pic_clmul_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_CLMUL_CFLAGS)
+BLR_PIC_ISA += libisa_pic_clmul.a
 endif
 if BLR_ARMCRC
-EXTRA_LIBRARIES += libbalrogg_pic_armcrc.a
-libbalrogg_pic_armcrc_a_SOURCES = src/sys/crcarm.c
-libbalrogg_pic_armcrc_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
-libbalrogg_pic_armcrc_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_ARMCRC_CFLAGS)
-BLR_PIC_LIBA += libbalrogg_pic_armcrc.a
+EXTRA_LIBRARIES += libisa_pic_armcrc.a
+libisa_pic_armcrc_a_SOURCES = src/sys/crcarm.c
+libisa_pic_armcrc_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
+libisa_pic_armcrc_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_ARMCRC_CFLAGS)
+BLR_PIC_ISA += libisa_pic_armcrc.a
 endif
 
+##  The two have the same flags and the same short name, so they share one set
+##  of objects (the rules use blr7z's flags): keep their flags the same.  The
+##  library's src/apishared.c is src/api.c with its entry points exported.
 EXTRA_PROGRAMS += blr7z blrlib
-blr7z_SOURCES = plugin/7zip.c plugin/frame.c
+blr7z_SOURCES = plugin/7zip.c plugin/frame.c src/api.c $(BLR_SOURCES)
+blr7z_SHORTNAME = pic
 blr7z_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
 blr7z_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
 blr7z_LDFLAGS = $(BLR_PIC_LDFLAGS)
-blr7z_LDADD = $(BLR_PIC_LIBA) $(BLR_PIC_LIBS)
-blr7z_DEPENDENCIES = $(BLR_PIC_LIBA)
-##  The library's entry points, exported; the archive's own copy of api.c
-##  is never pulled in, as these define every symbol it would.
-blrlib_SOURCES = src/api.c
-blrlib_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_SHARED
+blr7z_LDADD = $(BLR_PIC_ISA) $(BLR_PIC_LIBS)
+blr7z_DEPENDENCIES = $(BLR_PIC_ISA)
+blrlib_SOURCES = src/apishared.c $(BLR_SOURCES)
+blrlib_SHORTNAME = pic
+blrlib_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
 blrlib_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
 blrlib_LDFLAGS = $(BLR_PIC_LDFLAGS)
-blrlib_LDADD = $(BLR_PIC_LIBA) $(BLR_PIC_LIBS)
-blrlib_DEPENDENCIES = $(BLR_PIC_LIBA)
+blrlib_LDADD = $(BLR_PIC_ISA) $(BLR_PIC_LIBS)
+blrlib_DEPENDENCIES = $(BLR_PIC_ISA)
 
 $(BLR_PLUGIN_FILE): blr7z$(EXEEXT)
 	cp blr7z$(EXEEXT) $@
