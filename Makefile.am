@@ -93,7 +93,8 @@ endif
 if BLR_AVX2
 noinst_LIBRARIES += libbalrogg_avx2.a
 libbalrogg_avx2_a_SOURCES  = src/coder/cmmix.c src/coder/acmmix.c \
-                             src/mod/smpfast.c src/mod/smpls.c src/it/s16.c
+                             src/mod/smpfast.c src/mod/smpls.c src/it/s16.c \
+                             src/flac/model.c
 libbalrogg_avx2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_CM_AVX2
 libbalrogg_avx2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_AVX2_CFLAGS)
 BLR_LIBS += libbalrogg_avx2.a
@@ -271,7 +272,8 @@ endif
 if BLR_AVX2
 EXTRA_LIBRARIES += libbalrogg_pic_avx2.a
 libbalrogg_pic_avx2_a_SOURCES = src/coder/cmmix.c src/coder/acmmix.c \
-                                src/mod/smpfast.c src/mod/smpls.c src/it/s16.c
+                                src/mod/smpfast.c src/mod/smpls.c src/it/s16.c \
+                                src/flac/model.c
 libbalrogg_pic_avx2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_AVX2
 libbalrogg_pic_avx2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_AVX2_CFLAGS)
 BLR_PIC_LIBA += libbalrogg_pic_avx2.a

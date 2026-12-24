@@ -22,12 +22,24 @@
 
 #include "flac/fm.h"
 #include "coder/acm.h"
+#include "sys/cpu.h"
 
 #if defined(HAVE_SSE2) && defined(__SSE2__)
 #include <emmintrin.h>
 #define FM_SSE2 1
 #else
 #define FM_SSE2 0
+#endif
+
+/*  Built a second time for AVX2, which runs when the CPU has it: integers
+    only, so the two give the same numbers.  */
+#if defined(BLR_CM_AVX2)
+#include <immintrin.h>
+#define FM_AVX2 1
+#define FM_SAMPLE fl_mdl_sample_avx2
+#else
+#define FM_AVX2 0
+#define FM_SAMPLE sample
 #endif
 
 typedef int64_t i64;
@@ -50,7 +62,7 @@ typedef struct { i64 m;  int e; } sf;
 
 typedef struct {
   int n, m, kk, fs, cnt, rp;
-  i64 r[NM + 1], rh[NM][NM + 1], c[NM][NX], g[NX][NX], bx[NX];
+  i64 r[NM + 1], rh[NM][NM + 1], c[NX][NM], g[NX][NX], bx[NX];
   i32 w[NA];
 } ols;
 
@@ -82,7 +94,7 @@ typedef struct {
 
 struct fl_mdl {
   fl_cfg c;
-  int nch, nsh, sc;
+  int nch, nsh, sc, avx;
   chs ch[FL_MAXCH];
   i32 cur[FL_MAXCH];
   rcm r;
@@ -90,6 +102,7 @@ struct fl_mdl {
   sf L[NA][NA];
 };
 
+#if !FM_AVX2
 static const fl_cfg CFGS[] = {
   /* on om kk fs   nn                ns            gn gk sse o2
      o2: a second OLS for the GLS, its forgetting shift in the low four
@@ -105,18 +118,30 @@ static const fl_cfg CFGS[] = {
 const fl_cfg * fl_cfg_of(int cfg) {
   return cfg >= 0 && cfg < (int) ARRAY_LEN(CFGS) ? CFGS + cfg : NULL;
 }
+#endif
 
 /*  Soft floats for the solves: m * 2^e, |m| in [2^61, 2^62) or zero.  */
 static INLINE i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
 
+static INLINE int ilog64(uint64_t v) {
+#if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
+  return 64 - __builtin_clzll(v);
+#else
+  return (int) blr_ilog64(v);
+#endif
+}
+
+/*  Both shifts are made and one kept, so that no branch waits on m.  */
 static INLINE sf sfn(i64 m, int e) {
   sf r;
   int s;
+  i64 dn, up;
   r.m = 0;  r.e = -SFE;
   if (!m) return r;
-  s = (int) blr_ilog64(m < 0 ? 0 - (uint64_t) m : (uint64_t) m) - 62;
-  if (s > 0) m >>= s;
-  else m *= (i64) 1 << -s;
+  s = ilog64(m < 0 ? 0 - (uint64_t) m : (uint64_t) m) - 62;
+  dn = m >> (s & 63);
+  up = (i64) ((uint64_t) m << (-s & 63));
+  m = s > 0 ? dn : up;
   if (e + s < -SFE) return r;
   r.m = m;  r.e = MIN(e + s, SFE);
   return r;
@@ -131,10 +156,12 @@ static INLINE sf sfsub(sf a, sf b) {
   b.m = -b.m;
   if (!b.m) return a;
   if (!a.m) return b;
-  if (a.e < b.e) { sf t = a;  a = b;  b = t; }
-  d = a.e - b.e;
-  if (d > 62) return a;
-  return sfn((a.m >> 1) + (b.m >> 1 >> d), a.e + 1);
+  { int sw = a.e < b.e;
+    i64 hm = sw ? b.m : a.m, lm = sw ? a.m : b.m;
+    int he = sw ? b.e : a.e, le = sw ? a.e : b.e;
+    d = he - le;
+    if (d > 62) { a.m = hm;  a.e = he;  return a; }
+    return sfn((hm >> 1) + (lm >> 1 >> d), he + 1); }
 }
 
 static INLINE sf sfinv(sf a) {
@@ -154,30 +181,34 @@ static INLINE i64 sffix(sf a, int q, i64 lim) {
 }
 
 /*  A w = b for the symmetric A in m->A (lower triangle), by LDL' with a
-    small ridge; w keeps its old value when the answer is out of range.  */
+    small ridge; w keeps its old value when the answer is out of range.
+    Each entry of L starts as A's and has its terms taken off in the order
+    of k as soon as column k is done, so the rows' chains run side by side
+    and come out as they would one at a time.  */
 static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
   i64 (*A)[NA] = m->A, em = 1;
-  sf (*L)[NA] = m->L, D[NA], ID[NA], v[NA], y[NA], d, t, reg, dmin;
+  sf (*L)[NA] = m->L, D[NA], y[NA], v, id, nreg, reg, dmin;
   int i, j, k;
   Fi(n, em = MAX(em, A[i][i]));
   reg = sfn(em, -RS);  dmin = sfn(em, -RS - 2);
+  nreg = sfn(-reg.m, reg.e);
   Fj(n,
-    d = sfsub(sfn(A[j][j], 0), sfn(-reg.m, reg.e));
-    Fk(j, v[k] = sfmul(L[j][k], D[k]);  d = sfsub(d, sfmul(L[j][k], v[k])));
-    D[j] = sfgt(d, dmin) ? d : dmin;
-    ID[j] = sfinv(D[j]);
-    for (i = j + 1; i < n; i++) {
-      t = sfn(A[i][j], 0);
-      Fk(j, t = sfsub(t, sfmul(L[i][k], v[k])));
-      L[i][j] = sfmul(t, ID[j]);
-    });
-  Fi(n,
-    t = sfn(b[i], 0);
-    Fk(i, t = sfsub(t, sfmul(L[i][k], y[k])));
-    y[i] = t);
-  Fi(n, y[i] = sfmul(y[i], ID[i]));
+    L[j][j] = sfsub(sfn(A[j][j], 0), nreg);
+    for (i = j + 1; i < n; i++) L[i][j] = sfn(A[i][j], 0));
+  Fk(n,
+    D[k] = sfgt(L[k][k], dmin) ? L[k][k] : dmin;
+    id = sfinv(D[k]);
+    for (i = k + 1; i < n; i++) L[i][k] = sfmul(L[i][k], id);
+    for (j = k + 1; j < n; j++) {
+      v = sfmul(L[j][k], D[k]);
+      for (i = j; i < n; i++) L[i][j] = sfsub(L[i][j], sfmul(L[i][k], v));
+    }
+    D[k] = id);
+  Fi(n, y[i] = sfn(b[i], 0));
+  Fk(n, for (i = k + 1; i < n; i++) y[i] = sfsub(y[i], sfmul(L[i][k], y[k])));
+  Fi(n, y[i] = sfmul(y[i], D[i]));
   for (i = n - 1; i >= 0; i--) {
-    t = y[i];
+    sf t = y[i];
     for (k = i + 1; k < n; k++) t = sfsub(t, sfmul(L[k][i], y[k]));
     y[i] = t;
   }
@@ -193,21 +224,40 @@ static void ols_solve(fl_mdl * m, ols * o) {
     for (j = i; j < n; j++) A[j][i] = h[j - i];
     b[i] = o->r[i + 1]);
   Fj(x,
-    Fi(n, A[n + j][i] = o->c[i][j]);
-    Fi(j + 1, A[n + j][n + i] = o->g[i][j]);
+    Fi(n, A[n + j][i] = o->c[j][i]);
+    Fi(j + 1, A[n + j][n + i] = o->g[j][i]);
     b[n + j] = o->bx[j]);
   ldl(m, b, n + x, o->w);
 }
 
+/*  c[k] += u[k] v - c[k] / 2^fs, the sums the solves are made of.  */
+static INLINE void decay(i64 * c, const i32 * u, i32 v, int n, int fs) {
+  int k = 0;
+#if FM_AVX2
+  __m256i vv = _mm256_set1_epi64x(v), z = _mm256_setzero_si256(), x, t;
+  __m128i sh = _mm_cvtsi32_si128(fs);
+  for (; k + 4 <= n; k += 4) {
+    x = _mm256_loadu_si256((const void *) (c + k));
+    t = _mm256_cmpgt_epi64(z, x);
+    t = _mm256_xor_si256(_mm256_srl_epi64(_mm256_xor_si256(x, t), sh), t);
+    x = _mm256_add_epi64(x, _mm256_sub_epi64(_mm256_mul_epi32(
+          _mm256_cvtepi32_epi64(_mm_loadu_si128((const void *) (u + k))), vv),
+          t));
+    _mm256_storeu_si256((void *) (c + k), x);
+  }
+#endif
+  for (; k < n; k++) c[k] += (i64) u[k] * v - (c[k] >> fs);
+}
+
 static void ols_upd(fl_mdl * m, ols * o, const i32 * h, const i32 * g) {
-  int n = o->n, x = o->m, k, j, v = h[0], fs = o->fs;
+  int n = o->n, x = o->m, j, v = h[0], fs = o->fs;
   Fj(x,
-    Fk(n, o->c[k][j] += (i64) h[k + 1] * g[j] - (o->c[k][j] >> fs));
-    Fk(j + 1, o->g[k][j] += (i64) g[k] * g[j] - (o->g[k][j] >> fs));
-    o->bx[j] += (i64) v * g[j] - (o->bx[j] >> fs));
+    decay(o->c[j], h + 1, g[j], n, fs);
+    decay(o->g[j], g, g[j], j + 1, fs));
+  decay(o->bx, g, v, x, fs);
   memcpy(o->rh[o->rp], o->r, (sz) (n + 1) * sizeof (i64));
   o->rp = (o->rp + 1) % n;
-  Fk(n + 1, o->r[k] += (i64) v * h[k] - (o->r[k] >> fs));
+  decay(o->r, h, v, n + 1, fs);
   if (++o->cnt >= 1 << o->kk) { o->cnt = 0;  ols_solve(m, o); }
 }
 
@@ -240,7 +290,21 @@ static INLINE i64 gls_pred(const gls * g, const i32 * u) {
 
 static INLINE int vdot(const i16 * w, const i16 * h, int n) {
   int j;
-#if FM_SSE2
+#if FM_AVX2
+  __m256i t = _mm256_setzero_si256();
+  __m128i u;
+  for (j = 0; j + 16 <= n; j += 16)
+    t = _mm256_add_epi32(t, _mm256_madd_epi16(
+          _mm256_loadu_si256((const void *) (w + j)),
+          _mm256_loadu_si256((const void *) (h + j))));
+  u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
+  if (j < n)
+    u = _mm_add_epi32(u, _mm_madd_epi16(_mm_loadu_si128((const void *) (w + j)),
+                                        _mm_loadu_si128((const void *) (h + j))));
+  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0x4E));
+  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0xB1));
+  return _mm_cvtsi128_si32(u);
+#elif FM_SSE2
   __m128i t = _mm_setzero_si128();
   for (j = 0; j < n; j += 8)
     t = _mm_add_epi32(t, _mm_madd_epi16(_mm_loadu_si128((const void *) (w + j)),
@@ -257,7 +321,28 @@ static INLINE int vdot(const i16 * w, const i16 * h, int n) {
 
 static INLINE int vupd(i16 * w, const i16 * d, const i16 * h, int n, int sg) {
   int j;
-#if FM_SSE2
+#if FM_AVX2
+  __m256i k = _mm256_set1_epi16((short) sg), t = _mm256_setzero_si256(), x;
+  __m128i u, y;
+  for (j = 0; j + 16 <= n; j += 16) {
+    x = _mm256_add_epi16(_mm256_loadu_si256((const void *) (w + j)),
+          _mm256_mullo_epi16(_mm256_loadu_si256((const void *) (d + j)), k));
+    _mm256_storeu_si256((void *) (w + j), x);
+    t = _mm256_add_epi32(t, _mm256_madd_epi16(x,
+          _mm256_loadu_si256((const void *) (h + j))));
+  }
+  u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
+  if (j < n) {
+    y = _mm_add_epi16(_mm_loadu_si128((const void *) (w + j)),
+          _mm_mullo_epi16(_mm_loadu_si128((const void *) (d + j)),
+                          _mm256_castsi256_si128(k)));
+    _mm_storeu_si128((void *) (w + j), y);
+    u = _mm_add_epi32(u, _mm_madd_epi16(y, _mm_loadu_si128((const void *) (h + j))));
+  }
+  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0x4E));
+  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0xB1));
+  return _mm_cvtsi128_si32(u);
+#elif FM_SSE2
   __m128i k = _mm_set1_epi16((short) sg), t = _mm_setzero_si128(), x;
   for (j = 0; j < n; j += 8) {
     x = _mm_add_epi16(_mm_loadu_si128((const void *) (w + j)),
@@ -275,6 +360,7 @@ static INLINE int vupd(i16 * w, const i16 * d, const i16 * h, int n, int sg) {
 #endif
 }
 
+#if !FM_AVX2
 static void nl_init(nlf * f, int n, int sh) {
   f->n = n;  f->sh = sh;  f->q = NNWIN;  f->avg = 0;  f->dt = 0;
   f->w = xcalloc((sz) n, sizeof (i16));
@@ -283,6 +369,8 @@ static void nl_init(nlf * f, int n, int sh) {
 }
 
 static void nl_free(nlf * f) { xfree(f->w);  xfree(f->h);  xfree(f->ad); }
+
+#endif
 
 static INLINE int nl_pred(const nlf * f) {
   return (int) (((i64) f->dt + (1 << (f->sh - 1))) >> f->sh);
@@ -307,6 +395,7 @@ static INLINE void nl_upd(nlf * f, int u, int r) {
   f->ad[q + 8] = (i16) (f->ad[q + 8] >> 1);
 }
 
+#if !FM_AVX2
 static void rcm_init(rcm * r) {
   int i, j, k;
   memset(r, 0, sizeof *r);
@@ -330,6 +419,9 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh) {
     if (c->gn) s->g.w[0] = 65536;
     Fi(3, if (c->nn[i]) nl_init(s->f + i, c->nn[i], c->ns[i])));
   rcm_init(&m->r);
+#if defined(HAVE_AVX2)
+  m->avx = blr_cpu_avx2();
+#endif
   return m;
 }
 
@@ -339,6 +431,8 @@ void fl_mdl_free(fl_mdl * m) {
   Fk(m->nch, Fi(3, if (m->ch[k].f[i].n) nl_free(m->ch[k].f + i)));
   xfree(m);
 }
+
+#endif
 
 static INLINE int qlog(i32 e) {
   u32 v = (u32) e + 1, b = blr_ilog(v);
@@ -374,16 +468,21 @@ static INLINE int cbit(fl_rc * c, u32 * s, int bit) {
   return fl_bit(c, s, bit);
 }
 
-void fl_mdl_known(fl_mdl * m, int ch, i32 x) {
-  fl_hint h;
-  h.on = 2;  h.v = x;
-  fl_mdl_sample(m, NULL, ch, 0, h, x, 24);
-}
+#if FM_AVX2
+i32 FM_SAMPLE(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
+              int bps);
+#elif defined(HAVE_AVX2)
+i32 fl_mdl_sample_avx2(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint,
+                       i32 x, int bps);
+#endif
 
 /*  One sample of channel ch: coded as (x >> t) unless the hint is exact;
     every filter then learns it.  */
-i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
-                  int bps) {
+#if !FM_AVX2
+static INLINE
+#endif
+i32 FM_SAMPLE(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
+              int bps) {
   chs * s = m->ch + ch;
   ols * o = &s->o;
   rcm * r = &m->r;
@@ -503,3 +602,19 @@ i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
   if (s->g.n) gls_upd(m, &s->g, gu, x * 16 >> sc);
   return x;
 }
+
+#if !FM_AVX2
+i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
+                  int bps) {
+#if defined(HAVE_AVX2)
+  if (m->avx) return fl_mdl_sample_avx2(m, rc, ch, t, hint, x, bps);
+#endif
+  return sample(m, rc, ch, t, hint, x, bps);
+}
+
+void fl_mdl_known(fl_mdl * m, int ch, i32 x) {
+  fl_hint h;
+  h.on = 2;  h.v = x;
+  fl_mdl_sample(m, NULL, ch, 0, h, x, 24);
+}
+#endif
