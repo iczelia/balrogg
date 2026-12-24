@@ -285,8 +285,9 @@ static char * tmp_open(const char * out) {
   return NULL;
 }
 
+#if !defined(BLR_WIN32) && !defined(BLR_DOS)
 static void sync_dir(const char * out) {
-#if !defined(BLR_WIN32) && !defined(BLR_DOS) && defined(HAVE_FSYNC)
+#if defined(HAVE_FSYNC)
   const char * base = base_of(out);
   sz dn = (sz) (base - out);
   char * d = xmalloc(dn + 2);
@@ -301,6 +302,7 @@ static void sync_dir(const char * out) {
   (void) out;
 #endif
 }
+#endif
 
 /*  0 when the temporary now has the real name, 1 when an output
     appeared meanwhile and -f was not given, -1 on an error.  */
@@ -839,7 +841,7 @@ int main(int argc, char ** argv) {
 #endif
       rc = do_batch(!strcmp(verb, "e"), self, lev, r, level, jobs);
 #if defined(BLR_WIN32)
-      xfree(image);
+      free(image);
 #endif
     }
   }

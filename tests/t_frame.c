@@ -93,9 +93,9 @@ static const char * const NAMES[] = {
   "free_32k.mp3", "vbr_v4.mp3", "hyb_mono_40k.opus"
 };
 
-static unsigned long rng = 12345;
+static uint64_t rng = 12345;
 static unsigned rnd(void) {
-  rng = rng * 6364136223846793005UL + 1442695040888963407UL;
+  rng = rng * 6364136223846793005ULL + 1442695040888963407ULL;
   return (unsigned) (rng >> 33);
 }
 

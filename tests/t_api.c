@@ -80,6 +80,18 @@ static buf load(const char * dir, const char * name) {
   return r;
 }
 
+/*  cmd.exe drops the first and the last quote of a command that holds more
+    than two, so the whole command goes in one more pair there.  */
+static int run_cmd(const char * cmd) {
+#ifdef _WIN32
+  char w[8320];
+  snprintf(w, sizeof w, "\"%s\"", cmd);
+  return system(w);
+#else
+  return system(cmd);
+#endif
+}
+
 static int spew(const char * path, const buf * b) {
   FILE * f = fopen(path, "wb");
   int bad = !f || fwrite(b->b, 1, b->n, f) != b->n;
@@ -130,7 +142,7 @@ static void t_single(const char * data, const char * bin) {
       remove(tmp);
       CHECK(spew(src, &in[i]), "%s: a copy for the command", NAMES[i]);
       snprintf(cmd, sizeof cmd, "\"%s\" -2 e %s %s", bin, src, tmp);
-      CHECK(system(cmd) == 0, "%s: the command encodes", NAMES[i]);
+      CHECK(run_cmd(cmd) == 0, "%s: the command encodes", NAMES[i]);
       c = load(".", tmp);
       CHECK(c.b && same(c.b, c.n, &arc[i]),
             "%s: the library writes the command's archive", NAMES[i]);
@@ -381,7 +393,7 @@ static void t_stored(const char * data, const char * bin) {
     remove("t_api-st.blr");
     snprintf(cmd, sizeof cmd,
              "\"%s\" -1 e \"%s/short_4fr_lsf.mp3\" t_api-st.blr", bin, data);
-    CHECK(system(cmd) == 0, "the command stores it too");
+    CHECK(run_cmd(cmd) == 0, "the command stores it too");
     c = load(".", "t_api-st.blr");
     CHECK(c.b && same(c.b, c.n, &a),
           "the library writes the command's stored archive");

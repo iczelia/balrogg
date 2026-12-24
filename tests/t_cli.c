@@ -69,12 +69,15 @@ static const struct regression {
   { NULL, NULL, 0, NULL }
 };
 
-static const struct { const char * name, * msg; } ARCREG[] = {
-  { "o04-claims-16m-pages.blr", "the Opus stream ran out" },
-  { "v02-gaps-claim-2-40.blr", "Ogg gap" },
-  { "f04-claims-4g-of-padding.blr", "corrupt FLAC archive" },
-  { "f05-order-past-block.blr", "corrupt FLAC fixed order" },
-  { NULL, NULL }
+/*  msg32, when set, is the refusal of a build with a 32-bit size_t, which
+    turns the archive down before reading it.  */
+static const struct { const char * name, * msg, * msg32; } ARCREG[] = {
+  { "o04-claims-16m-pages.blr", "the Opus stream ran out", NULL },
+  { "v02-gaps-claim-2-40.blr", "Ogg gap", NULL },
+  { "f04-claims-4g-of-padding.blr", "corrupt FLAC archive",
+    "too large for this build" },
+  { "f05-order-past-block.blr", "corrupt FLAC fixed order", NULL },
+  { NULL, NULL, NULL }
 };
 
 static void t_options(void) {
@@ -537,12 +540,14 @@ void xt_run_regress(void) {
     xt_trace("%-36s %s", p->name, rc ? "refused" : "accepted");
   }
   Fi(ARRAY_LEN(ARCREG) - 1,
+    const char * msg = sizeof (size_t) < 8 && ARCREG[i].msg32
+                     ? ARCREG[i].msg32 : ARCREG[i].msg;
     path = xt_fixture(xt_regress, ARCREG[i].name);
     xt_unlink(out);
     sprintf(args, "d \"%s\" \"%s\"", path, out);
     CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
-          xt_file_contains(log, ARCREG[i].msg) && xt_file_size(out) < 0,
-          "%s is not refused with '%s'", ARCREG[i].name, ARCREG[i].msg));
+          xt_file_contains(log, msg) && xt_file_size(out) < 0,
+          "%s is not refused with '%s'", ARCREG[i].name, msg));
   xt_unlink(log);  xt_unlink(arc);  xt_unlink(out);
 }
 
