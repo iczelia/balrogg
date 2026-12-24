@@ -165,15 +165,20 @@ then stay in their arenas, which on eight threads took half again the
 budget.
 
 Measured with 7-Zip 26.06 on Linux, `-m1=Copy` so that only the codec
-counts, peak RSS of the whole 7z process:
+counts, peak RSS of the whole 7z process (`7z t` takes no `mem=` and tests
+with the default budget):
 
 | input | budget | `-mmt1` pack / test | `-mmt8` pack / test |
 | --- | --- | --- | --- |
-| 105 files, 71.7 MB, Matroska among them | default | 77 / 23 MiB | 166 / 60 MiB |
-| the same | `mem=256m` | 77 / 23 MiB | 138 / 61 MiB |
-| the same | `mem=64m` (Matroska and files over 8 MiB raw) | 24 / 20 MiB | 38 / 48 MiB |
-| a 2.2 GB `.mkv`, video and Vorbis | default | 74 / 57 MiB | 185 / 164 MiB |
-| the same | `mem=256m` | 74 / 57 MiB | 140 / 151 MiB |
+| 111 files, 181 MB, Matroska among them | default | 206 / 162 MiB | 312 / 267 MiB |
+| the same | `mem=256m` | 134 / 101 MiB | 175 / 217 MiB |
+| the same | `mem=64m` (Matroska and files over 8 MiB raw) | 34 / 23 MiB | 50 / 43 MiB |
+| a 2.2 GB `.mkv`, mostly video, with Vorbis | default | 76 / 74 MiB | 580 / 346 MiB |
+| the same | `mem=256m` | 75 / 74 MiB | 171 / 362 MiB |
+| the same | `mem=64m` (stored) | 12 / 9 MiB | 12 / 9 MiB |
+
+With `mem=256m` eight threads code two pieces of that file at once, most of
+the time, and pack it about as fast as with the default budget.
 
 ## Compared with other designs
 
