@@ -17,6 +17,9 @@ v1.8 (??-??-????)
 - Store a file as it is when its archive would be larger.
 - FLAC recompression, native and in Ogg: frames are rebuilt from their
   samples, which an adaptive predictor and residual coder model.
+- FLAC levels -6 to -8 use a lighter model than -9 and -10. FLAC archives
+  made at -6 and above by development builds before this change do not
+  decode.
 - Archives of ordinary files are unchanged; archives that use these features
   cannot be read by v1.7.
 

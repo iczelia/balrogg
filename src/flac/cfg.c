@@ -16,7 +16,7 @@
 
 /*  The model each effort level uses, by its index in model.c's table.  */
 static const u8 LEVELS[BLR_NLEV] = {
-  0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5
+  0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 6
 };
 
 int flac_config(int cfg) { return fl_cfg_of(cfg - FLAC_CFG0) != NULL; }
