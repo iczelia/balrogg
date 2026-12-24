@@ -116,7 +116,11 @@ file coded; a Matroska piece, up to 32 MiB), the records in flight (a
 quarter of the budget, at most 512 MiB), and the jobs.  A job reserves what
 a file of its kind was measured to take (the table below, rounded up) until
 one has been coded, then a quarter more than the most one took, plus three
-times its length, and waits until the budget has room.
+times its length, and waits until the budget has room.  A Matroska piece
+reserves the same until a piece of its codec has been coded, then an eighth
+more than its length and the most a piece took beyond its own: a piece takes
+the model and buffers about as long as the piece, and the archive is copied
+out of balrogg only after the model is freed.
 balrogg's own peaks (model and buffers, files of a few MB):
 
 | effort | Vorbis | Opus | MP3 | modules |
@@ -126,8 +130,10 @@ balrogg's own peaks (model and buffers, files of a few MB):
 | 12 | 57 MB | 61 MB | 16 MB | under 100 MB |
 | 20 | 249 MB | 151 MB | 16 MB | under 160 MB |
 
-A Matroska piece takes what its track's codec does, plus the piece.
-Decoding takes a little less than encoding.
+A Matroska piece takes what its track's codec does, plus one to two times
+the piece: 66 MiB for a piece of 16 MiB that is mostly video at effort 8, 83
+MiB for one that is all Vorbis.  Decoding takes less than encoding (47 MiB
+for the first of those).
 
 * Without `mem=`, the budget is 192 MiB per thread, at least 512 MiB and at
   most 8 GiB, and no more than half the machine's memory.  It then only

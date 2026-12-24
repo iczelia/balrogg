@@ -98,7 +98,8 @@ struct blrf {
      and the bytes records may hold; reserved by running jobs */
   size_t budget, jobmax, candmax, flightcap, resv, wcap, fixed;
   int running, excl;
-  size_t seen[K_N];
+  /* the most a file of each kind took, and a piece beyond its length */
+  size_t seen[K_N], pseen[K_N];
   unsigned long again;
   blrf_write_fn wr;  void * wctx;
   char msg[256];
@@ -341,7 +342,11 @@ static int job_enc(blrf * f, item * it, size_t cap) {
   it->need = peak + it->n + an;
   needk = (it->need + 1023) >> 10;
   thr_lock(&f->mu);
-  if (peak > f->seen[it->kind]) f->seen[it->kind] = peak;
+  {
+    size_t * s = it->mk ? f->pseen : f->seen, v = peak;
+    if (it->mk) v = peak > it->n ? peak - it->n : 1;
+    if (v > s[it->kind]) s[it->kind] = v;
+  }
   thr_unlock(&f->mu);
   if (rc == BLR_OK &&
       1 + var_len(it->n) + var_len(an) + var_len(needk) + an < rawn &&
@@ -389,14 +394,24 @@ static void job_dec(blrf * f, item * it) {
   free(it->in);  it->in = NULL;  it->n = 0;
 }
 
-/*  What a job reserves of the budget: what its kind of file was measured
-    to take, until one is seen, then a quarter more than the most seen;
-    and its bytes, its archive and their copy.  A test may fix it.  */
+/*  What a job reserves of the budget.  A file: what its kind was measured
+    to take until one is seen, then a quarter more than the most seen,
+    and three times its length for its bytes, its archive and their copy.
+    A Matroska piece: the same until a piece of its kind is seen, then an
+    eighth more than its length and the most a piece took beyond its own,
+    for a piece's peak is the model and buffers about as long as the
+    piece.  Its bytes are in the flight, and its archive is copied out
+    after the model is gone, which twice the piece covers.  The decoder:
+    what the record says its coding took.  A test may fix it.  */
 static size_t reserve(blrf * f, const item * it) {
-  size_t r;
+  size_t r, s = it->mk ? f->pseen[it->kind] : 0;
   if (!f->enc) return f->fixed ? f->fixed : it->need;
   if (f->fixed) r = f->fixed;
-  else {
+  else if (s) {
+    r = s + it->n;
+    r += r / 8;
+    if (r < 2 * it->n + it->n / 8) r = 2 * it->n + it->n / 8;
+  } else {
     r = f->seen[it->kind] ? f->seen[it->kind] + f->seen[it->kind] / 4
                           : model_mib(it->kind, f->level) * MIB;
     r += 3 * it->n;
@@ -408,8 +423,8 @@ static size_t reserve(blrf * f, const item * it) {
     wait while others hold the room; one that fails within its share runs
     again alone with the most one file may take.  */
 static void run_job(blrf * f, item * it) {
-  size_t r = reserve(f, it);
-  while (f->excl ||
+  size_t r;
+  while (r = reserve(f, it), f->excl ||
          (f->running && f->resv + r + f->flight + f->wcap > f->budget))
     thr_wait(&f->cv, &f->mu);
   f->resv += r;  f->running++;
