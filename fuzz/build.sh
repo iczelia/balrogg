@@ -65,7 +65,7 @@ fi
 if grep -q '^#define HAVE_AVX2' "$BUILD/config.h"; then
   build "$OBJ/cmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/cmmix.c"
   build "$OBJ/acmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/acmmix.c"
-  for s in mod/smpfast mod/smpls it/s16; do
+  for s in mod/smpfast mod/smpls it/s16 flac/model; do
     build "$OBJ/$(echo "$s" | tr / _)_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/$s.c"
   done
 fi
