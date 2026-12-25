@@ -467,13 +467,12 @@ static void t_dynest(void) {
   opa_dynest(L[0], L[1], 1, 0, 21, 3, est);
   n = 0;  Fi(21, n += i != 10 && est[i]);
   CHECK(est[10] == 13 && !n, "a 24 dB peak in band 10 of a 20 ms frame takes "
-        "6.5 boosts there alone (%d)", est[10]);
+        "6.5 boosts in that band only (%d)", est[10]);
   opa_dynest(L[0], L[1], 2, 0, 21, 3, est);
-  CHECK(est[10] == 13, "a peak in one of two channels, half the excess over "
-        "twice the width, takes as many (%d)", est[10]);
+  CHECK(est[10] == 13, "a peak in one of two channels takes 6.5 boosts (%d)", est[10]);
   L[1][10] = 4 * 256;
   opa_dynest(L[0], L[1], 2, 0, 21, 3, est);
-  CHECK(est[10] == 26, "a peak in both channels takes twice as many (%d)",
+  CHECK(est[10] == 26, "a peak in both channels takes 13 boosts (%d)",
         est[10]);
   L[1][10] = 0;
   memset(est, 9, sizeof est);  L[0][18] = 4 * 256;

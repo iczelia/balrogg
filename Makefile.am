@@ -24,7 +24,7 @@ bin_PROGRAMS = balrogg
 CLEANFILES =
 man1_MANS = balrogg.1
 
-##  Sources by directory; the parts are included by the file before them.
+##  Sources by directory.  The _PARTS files are included by other sources.
 BLR_SYS = src/sys/common.c src/sys/op.c src/sys/map.c src/sys/file.c src/sys/cpu.c src/sys/crc.c
 BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c src/coder/acm.c
 BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c src/fmt/oggsec.c src/fmt/mkv.c

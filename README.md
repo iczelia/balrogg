@@ -32,8 +32,8 @@ appends `.blr`; decoding removes it. Larger inputs run first. Each archive
 stores the length and CRC-32C of its original file, and decoding checks both.
 
 `-p` or `--progress` displays a progress bar on stderr for encoding and
-decoding. Use `--progress-lines` for logs. Batch progress uses separate lines labeled with
-the input filename.
+decoding. Use `--progress-lines` for logs. Batch progress uses separate lines
+labeled with the input filename.
 
 ## Library
 
@@ -88,7 +88,7 @@ The project uses C99 and only the C standard library. The Opus parser in
 | Configure option | Effect |
 | --- | --- |
 | `--enable-sanitizers` | Enable ASan and UBSan for tests |
-| `--enable-region-check` | Check the allocator's blocks: canaries, filled and delayed free blocks, periodic walks |
+| `--enable-region-check` | Enable memory checks in the region allocator |
 | `--disable-simd` | Build the portable mixer and CRC-32C only |
 | `--with-windows-target=win95` | Target Windows 95 on an i486 (MinGW, 32-bit) |
 
@@ -106,7 +106,7 @@ The flags `-1` through `-20` select effort. The default effort level is `-8`.
 | 0 | Success |
 | 1 | Malformed, unsupported, or unrecognized input |
 | 2 | Usage error |
-| 3 | File access error |
+| 3 | File access error, or the output exists |
 | 4 | Internal error |
 
 Batch mode returns the highest nonzero status reported by any file.
@@ -127,7 +127,7 @@ native build's. Windows builds use MinGW as follows:
 make
 ```
 
-A windows 9x build (as opposed to the Windows NT build) targets i486.
+The Windows 9x build targets an i486:
 
 ```sh
 ./configure --host=i686-w64-mingw32 --with-windows-target=win95 \

@@ -61,16 +61,16 @@ fail=0
 cmp -s "$tmp/a1.7z" "$tmp/a8b.7z" ||
   { echo "check-7z: one and eight threads give different archives"; fail=1; }
 "$z" t "$tmp/a1.7z" >/dev/null 2>&1 ||
-  { echo "check-7z: 7z t fails"; fail=1; }
+  { echo "check-7z: 7z t failed"; fail=1; }
 ( cd "$tmp/out" && "$z" x -bd ../a8.7z >/dev/null ) &&
   diff -r "$tmp/in" "$tmp/out/in" >/dev/null ||
-  { echo "check-7z: 7z x does not give the input back"; fail=1; }
+  { echo "check-7z: 7z x output differs from the input"; fail=1; }
 ( cd "$tmp" && "$z" a -bd -mx=9 plain.7z in >/dev/null &&
   "$z" a -bd -m0=BLR -m1=LZMA2 -mx=9 blr9.7z in >/dev/null )
 cp "$tmp/a1.7z" "$tmp/bad.7z"
 printf 'Z' | dd of="$tmp/bad.7z" bs=1 seek=200 conv=notrunc 2>/dev/null
 "$z" t "$tmp/bad.7z" >/dev/null 2>&1 &&
-  { echo "check-7z: a damaged archive tests clean"; fail=1; }
+  { echo "check-7z: 7z t accepts a damaged archive"; fail=1; }
 if [ $fail = 0 ]; then
   echo "check-7z: ok; -mx=9 $(wc -c < "$tmp/plain.7z") bytes," \
        "with -m0=BLR -m1=LZMA2 -mx=9 $(wc -c < "$tmp/blr9.7z")"

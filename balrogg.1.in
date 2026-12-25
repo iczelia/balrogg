@@ -13,7 +13,7 @@
 .\"  along with this program. If not, see <http://www.gnu.org/licenses/>.
 .TH BALROGG 1 "@BLR_DATE@" "balrogg @PACKAGE_VERSION@" "User Commands"
 .SH NAME
-balrogg \- lossless Ogg Vorbis and Ogg Opus recompressor
+balrogg \- lossless audio recompressor
 .SH SYNOPSIS
 .B balrogg
 .RB [ \-1 .. \-20 ]
@@ -76,8 +76,7 @@ devices are written directly. The output cannot be the input file.
 .BR \-1 " .. " \-20
 Effort.
 .B \-8
-is the default. Each level is (ideally) no faster than the one below it and gives
-archives no larger on any class of file.
+is the default. Higher levels are slower and compress better.
 .TP
 .BR \-p ", " \-\-progress
 Show encoding and decoding progress bars on stderr. Off by default.
@@ -86,8 +85,7 @@ Show encoding and decoding progress bars on stderr. Off by default.
 Write progress checkpoints as separate lines, suitable for log files.
 .TP
 .B \-\-no-mmap
-Use heap memory for model arenas and buffered file I/O instead of memory
-mappings.
+Do not use memory mappings.
 .TP
 .BR \-f ", " \-\-force
 Overwrite existing output files. Without this option they are kept, and the
@@ -103,15 +101,15 @@ Every remaining argument is an input. Encoding writes
 .IR file .blr
 beside each input and decoding strips the suffix, or appends
 .B .out
-when there is none. Files run in separate processes within CPU and memory
-limits. Larger inputs start first. Remaining files continue after a refusal.
+when there is none. Files are processed in parallel, largest first, as CPU and
+memory allow. A refused file does not stop the others.
 Nothing is written if two outputs have the same name or if an output would
 replace an input.
 .TP
 .BR \-j ", " \-\-jobs = \fIN\fR
 Run
 .I N
-files at once instead of measuring the machine.
+files at once. The default depends on the available CPUs and memory.
 .TP
 .BR \-h ", " \-\-help
 Print usage and exit.
@@ -170,10 +168,9 @@ AVX2 also requires OS support for saving XMM and YMM state.
 The default prefers AVX2, then SSE2, then the scalar kernel.
 .SH LIMITS
 Inputs and archives must be seekable. Decoded output can also go to a pipe or a
-device. MOD, IT, S3M and XM modules larger than 1 GiB are stored. An output that is not a regular file, such as a pipe or
-.IR /dev/null ,
-is checked as it is written: on a checksum mismatch the bytes already written
-cannot be taken back, and only the exit status reports it.
+device. MOD, IT, S3M and XM modules larger than 1 GiB are stored. Output to a
+pipe or a device is checked while it is written. After a checksum mismatch, the
+exit status is 1 but the wrong data is already written.
 .PP
 All Vorbis and Opus streams in an Ogg file are recompressed. Other streams,
 data between pages and pages with bad checksums are kept but not recompressed.

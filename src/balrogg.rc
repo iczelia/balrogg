@@ -19,10 +19,10 @@
 
 #ifdef BLR_PROFILE
 #define BLR_NAME "balrogg_prof"
-#define BLR_DESCRIPTION "Ogg Vorbis and Opus recompressor with profiling"
+#define BLR_DESCRIPTION "Lossless audio recompressor with profiling"
 #else
 #define BLR_NAME "balrogg"
-#define BLR_DESCRIPTION "Lossless Ogg Vorbis and Opus recompressor"
+#define BLR_DESCRIPTION "Lossless audio recompressor"
 #endif
 
 1 VERSIONINFO

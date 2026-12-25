@@ -2134,19 +2134,19 @@ static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
   while (pos < n) {
     sz ns = (sz) fget_var(&ci, in), wl = 0, i;
     u64 cl;
-    FATAL_UNLESS(ns >= 1 && ns <= cap, "%s: bad segment table", in);
+    FATAL_UNLESS(ns >= 1 && ns <= cap, "%s: invalid segment table", in);
     if (ns > scap) { scap = ns;  s = xrealloc(s, scap * sizeof *s); }
     Fi(ns,
       u64 v = fget_var(&ci, in);
       s[i].run = (u32) (v & 3);  s[i].at = wl;
       FATAL_UNLESS(s[i].run <= SEG_STORED && (v >> 2) <= cap - wl,
-                   "%s: bad segment table", in);
+                   "%s: invalid segment table", in);
       s[i].len = (sz) (v >> 2);
       s[i].nfr = s[i].run == SEG_RUN ? (u32) fget_var(&ci, in) : 0;
       s[i].freeb = s[i].run == SEG_RUN ? (u32) fget_var(&ci, in) : 0;
-      FATAL_UNLESS(s[i].nfr <= s[i].len, "%s: bad segment table", in);
+      FATAL_UNLESS(s[i].nfr <= s[i].len, "%s: invalid segment table", in);
       wl += s[i].len);
-    FATAL_UNLESS(wl && wl <= n - pos, "%s: bad segment table", in);
+    FATAL_UNLESS(wl && wl <= n - pos, "%s: invalid segment table", in);
     memset(t, 0, wl + 8);
     Fi(ns, if (s[i].run == SEG_STORED) fget(&ci, o + s[i].at, s[i].len, in));
     cl = fget_var(&ci, in);

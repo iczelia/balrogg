@@ -13,7 +13,7 @@
 #  You should have received a copy of the GNU General Public License
 #  along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-"""Check modern Windows UTF-8 boundaries on Windows or through Wine."""
+"""Test Unicode paths and arguments on Windows or under Wine."""
 
 import argparse
 import os

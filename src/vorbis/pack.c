@@ -235,7 +235,7 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
         FATAL_UNLESS(!pg[i].skip, "page %d continues a dropped run", i);
         tot = join_len(pg, i, l->z, pl);
         FATAL_UNLESS(tot - pl <= MAXPAY * (sz) OGG_MAXSEG,
-                     "page %d continues a packet too far", i);
+                     "page %d: continued packet is too long", i);
         jb = xgrow(jb, &jc, tot, 1, tot);
         join_pkt(input, pg, i, l->z, off, pl, tot, jb);
         ogg_cont_enc(h, &em, (u32) (tot - pl));
@@ -440,7 +440,7 @@ void vb_pack(const char * in, const char * out, int cfg) {
   archive a;
 
   FATAL_UNLESS(!ogg_demux_open(&dx, raw, OGG_VORBIS, OGG_VORBIS),
-               "%s holds no complete Vorbis stream", in);
+               "%s: no complete Vorbis stream", in);
   output = bf_open(out, 1);
   blr_progress_begin(in, "encoding", dx.sec[0].view->len);
   a = pack_once(dx.sec[0].view, in, cfg, &dx, output);
@@ -492,7 +492,7 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
     u8 df[OGG_MAXSEG];
     u32 ser = 0, pages = 0, had = v.nsu;
 
-    FATAL_UNLESS(!rc_dec_spent(&d0), "%s: the control stream ran out", in);
+    FATAL_UNLESS(!rc_dec_spent(&d0), "%s: truncated control stream", in);
     if (!rc_dec_bit(&d0, cp + C_CONT + prev)) break;
     prev = 1;
     if (rc_dec_bit(&d0, cp + C_SEL)) {
@@ -533,7 +533,7 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
                    "%s: link streams end before the final page", in);
       nopen = ogg_hdr_dec(&h, &dm, &q, first, df);
       FATAL_UNLESS(nopen || q.blen <= MAXPAY,
-                   "%s: a page claims %lu payload bytes", in,
+                   "%s: invalid page payload size %lu", in,
                    (unsigned long) q.blen);
       memset(body, 0, nopen ? dirty : MAX(dirty, q.blen));
       Fj(q.np,
@@ -552,9 +552,9 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
         }
         if (df[j]) {
           FATAL_UNLESS(w >= 3,
-                       "%s: a header packet claims to carry its length", in);
+                       "%s: invalid header packet length", in);
           FATAL_UNLESS(at < MAXPAY,
-                       "%s: a page has no room for its packets", in);
+                       "%s: packets exceed the page size", in);
           vb_aud_dec(&v, &db, &dm, &dt, body + at, MAXPAY - at, q.type & 1,
                      &pl);
           FATAL_UNLESS(pl > 0, "%s: an empty audio packet", in);
@@ -562,11 +562,11 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
         }
         if (!pl) continue;
         FATAL_UNLESS(pl <= MAXPAY - at,
-                     "%s: a page's packets exceed its room", in);
+                     "%s: packets exceed the page size", in);
         if (j == q.np - 1 && q.tail) {
           sz ex = ogg_cont_dec(&h, &dm), tot;
           FATAL_UNLESS(ex <= MAXPAY * (sz) OGG_MAXSEG,
-                       "%s: a packet spills %lu bytes onto later pages", in,
+                       "%s: invalid packet continuation of %lu bytes", in,
                        (unsigned long) ex);
           tot = pl + ex;
           jb = xgrow(jb, &jc, tot, 1, tot);
@@ -666,7 +666,7 @@ void vb_unpack(const char * in, const char * out) {
   ogg_sec_run(&x, &a, n0, x.lead + 1, x.nsec, dst, in);
   ogg_ext_finish(&x, ob);
   FATAL_UNLESS(ob->len == a.size,
-               "%s: %lu bytes decoded, the archive records %lu", in,
+               "%s: %lu bytes decoded, expected %lu", in,
                (unsigned long) ob->len, (unsigned long) a.size);
   bf_close(ob);
   blr_progress_end();

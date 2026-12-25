@@ -47,7 +47,7 @@ AC_SYS_LARGEFILE
 AC_CHECK_HEADERS([unistd.h dirent.h sys/resource.h sys/wait.h sys/mman.h sys/auxv.h])
 AC_CHECK_FUNCS([fork waitpid sysconf mmap munmap msync fsync madvise sched_getaffinity getauxval])
 AC_ARG_ENABLE([mmap],
-  [AS_HELP_STRING([--disable-mmap], [use heap arenas and buffered file I/O])],,
+  [AS_HELP_STRING([--disable-mmap], [do not use memory mappings])],,
   [enable_mmap=yes])
 AS_IF([test "x$enable_mmap" = xno],
   [AC_DEFINE([BLR_NO_MMAP], [1], [Disable memory mappings])])
@@ -302,7 +302,7 @@ AC_SUBST([BLR_SIZE_CFLAGS])
 AC_SUBST([BLR_SIZE_LDFLAGS])
 AC_ARG_ENABLE([region-check],
   [AS_HELP_STRING([--enable-region-check],
-    [check the allocation region: canaries, filled and delayed free blocks, walks of every block])],
+    [enable memory checks in the region allocator])],
   [enable_region_check=$enableval], [enable_region_check=no])
 if test "x$enable_region_check" = xyes; then
   AC_DEFINE([BLR_REGION_CHECK], [1], [Define to check the allocation region's blocks])

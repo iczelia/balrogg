@@ -117,7 +117,7 @@ static void t_mixed(const char * data) {
         (unsigned long) a.n);
   e = code(1, &in, &b, 4, 2, 4093, msg);
   CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
-        "four threads and odd pieces give the same frame");
+        "four threads and odd input sizes give the same frame");
   e = code(0, &a, &c, 1, 2, 7, msg);
   CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
         "the frame decodes: %s", msg);
@@ -151,12 +151,12 @@ static void t_edges(void) {
   CHECK(code(1, &in, &a, 1, 2, 1, NULL) == BLRF_OK && a.n == 5 + 1 + 1 + 4,
         "an empty stream is a header and an end");
   CHECK(code(0, &a, &c, 1, 2, 1, NULL) == BLRF_OK && c.n == 0,
-        "and decodes to nothing");
+        "an empty stream decodes to nothing");
   for (i = 0; i < 3000000; i++) { unsigned char x = (unsigned char) rnd();  put(&in, &x, 1); }
   CHECK(code(1, &in, &a, 3, 2, 100000, NULL) == BLRF_OK &&
         a.n > in.n && a.n < in.n + 64, "random bytes stay raw, in pieces");
   CHECK(code(0, &a, &c, 3, 2, 99999, NULL) == BLRF_OK && c.n == in.n &&
-        !memcmp(c.b, in.b, in.n), "and come back");
+        !memcmp(c.b, in.b, in.n), "random bytes round-trip");
   free(in.b);  free(a.b);  free(c.b);
 }
 
@@ -263,13 +263,13 @@ static void t_matroska(const char * data) {
   }
   e = code(1, &in, &a, 1, 2, 65536, msg);
   CHECK(e == BLRF_OK && a.n < in.n, "a stream with Matroska encodes: %s", msg);
-  CHECK(n_coded >= 6, "its Matroska files are coded, in pieces (%lu)", n_coded);
+  CHECK(n_coded >= 6, "Matroska files are coded in pieces (%lu)", n_coded);
   e = code(1, &in, &b, 4, 2, 3 << 20, msg);
   CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
-        "four threads and other pieces give the same frame");
+        "four threads and large inputs give the same frame");
   e = code(1, &in, &b, 3, 2, 777, msg);
   CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
-        "and small pieces too");
+        "small inputs give the same frame");
   e = code(0, &a, &c, 3, 2, 1 << 16, msg);
   CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
         "the frame decodes: %s", msg);
@@ -295,7 +295,7 @@ static void t_budget(const char * data) {
   CHECK(e == BLRF_OK, "a budget of 16 MiB encodes: %s", msg);
   e = code(1, &in, &b, 4, 2, 4093, msg);
   CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
-        "the same on four threads");
+        "four threads give the same frame within 16 MiB");
   e = code(0, &a, &c, 4, 2, 1 << 16, msg);
   CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
         "and decodes: %s", msg);
@@ -305,7 +305,7 @@ static void t_budget(const char * data) {
   mem_mib = 16;
   e = code(0, &a, &c, 4, 12, 1 << 16, msg);
   CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
-        "and decodes within 16 MiB: %s", msg);
+        "the frame decodes within 16 MiB: %s", msg);
   mem_mib = 0;
   free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
@@ -340,7 +340,7 @@ static void t_reserve(const char * data) {
     res_kib = 64;
     e = code(1, &in, &b, 4, 2, 1 << 20, msg);
     CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
-          "jobs over their reservations give the same frame: %s", msg);
+          "jobs that exceed their reservations give the same frame: %s", msg);
 #ifdef BLR_THREADS
     CHECK(n_again >= coded, "every coded job ran again alone (%lu of %lu)",
           n_again, coded);
@@ -349,7 +349,7 @@ static void t_reserve(const char * data) {
 #endif
     e = code(0, &a, &c, 4, 2, 1 << 16, msg);
     CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
-          "and it decodes reserving too little: %s", msg);
+          "the frame decodes with low reservations: %s", msg);
     res_kib = 0;
   }
   mem_mib = 0;

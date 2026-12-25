@@ -29,7 +29,7 @@ case ${FZ_SAN:-asan} in
   none) SAN=();  OPT=-O2;  COV=-fsanitize=fuzzer-no-link
         LINK=(-fsanitize=fuzzer -Wl,--wrap=__sanitizer_cov_8bit_counters_init) ;;
   standalone) SAN=(-DFZ_STANDALONE);  OPT=-O2;  COV=;  LINK=("$TOP/fuzz/fzmain.c") ;;
-  *) echo "fuzz/build.sh: FZ_SAN is asan, none or standalone" >&2;  exit 2 ;;
+  *) echo "fuzz/build.sh: FZ_SAN must be asan, none or standalone" >&2;  exit 2 ;;
 esac
 FLAGS=(-g "$OPT" -std=c99 -fno-delete-null-pointer-checks -DHAVE_CONFIG_H
        "-I$BUILD" "-I$TOP/src" "${SAN[@]}")

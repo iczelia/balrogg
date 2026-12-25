@@ -331,7 +331,7 @@ void ogg_demux_enc(const ogg_demux * d, blr_file * stream) {
     for (k = 1; k < d->nsec; k++) {
       const ogg_sec * q = d->sec + k;
       if (!q->narc || q->cfg < 0 || q->cfg > 255)
-        FATAL_CODE(BLR_EXIT_INTERNAL, "internal: Ogg section %d is unset", k);
+        FATAL_CODE(BLR_EXIT_INTERNAL, "internal: missing Ogg section %d", k);
       rc_enc_bits(&e, blr_ilog((u32) q->codec), 4);
       rc_enc_bits(&e, (uint64_t) q->cfg, 8);
       gap_num_enc(&e, (sz) q->n);  gap_num_enc(&e, q->narc);

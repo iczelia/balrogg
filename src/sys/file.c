@@ -415,7 +415,7 @@ void bf_cap(blr_file * f, sz len) { f->cap = len; }
 void bf_resize(blr_file * f, sz len) {
   FATAL_UNLESS(!f->parent && f->writable, "invalid resize");
   FATAL_UNLESS(len <= f->cap,
-               "the output would exceed the length the archive records");
+               "output exceeds the recorded length");
   if (f->handle && f->handle == osum.handle && len < osum.len) osum.bad = 1;
   bf_flush(f);  drop_window(f);
   if (!size_file(f, len)) FATAL_CODE(BLR_EXIT_IO, "cannot truncate file");
@@ -548,7 +548,7 @@ void bf_write(blr_file * f, sz at, const void * in, sz n) {
   FATAL_UNLESS(f->writable && at <= f->len && n <= SIZE_MAX - at,
                "invalid file write");
   FATAL_IF_HOT(n > f->cap || at > f->cap - n)
-    ("the output would exceed the length the archive records");
+    ("output exceeds the recorded length");
   if (f->handle && f->handle == osum.handle && at < osum.len) osum.bad = 1;
   while (n) {
     sz take;

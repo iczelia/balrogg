@@ -119,7 +119,7 @@ static void cm_init(void) {
         st++)));
     if (st != 253)
       FATAL_CODE(BLR_EXIT_INTERNAL,
-                 "internal: bit history came out at %d states, not 253", st);
+                 "internal: %d bit history states, expected 253", st);
     Fi(256, cm_nexd[i] = (i8) ((cm_nex[i][3] == 0) - (cm_nex[i][2] == 0))); }
   done = 1;
 }

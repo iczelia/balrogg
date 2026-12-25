@@ -276,14 +276,14 @@ static sz gaps_table(rc_dec * d, ogg_gaps * gs, sz len, sz clean) {
   n = gap_num_dec(d);
   Fi(n,
     sz da = gap_num_dec(d), gl = gap_num_dec(d);
-    FATAL_UNLESS(!rc_dec_spent(d), "the Ogg gap table ran out");
+    FATAL_UNLESS(!rc_dec_spent(d), "truncated Ogg gap table");
     FATAL_UNLESS(da <= clean - at && gl < SIZE_MAX - clean - total,
                  "invalid Ogg gap");
     at += da;  total += gl + 1;
     gs->g = xgrow(gs->g, &gs->cap, gs->n + 1, sizeof *gs->g, 4);
     gs->g[gs->n].at = at;  gs->g[gs->n++].len = gl + 1);
   FATAL_UNLESS(total / GAP_RATIO <= len + RC_SPENT_SLACK,
-               "the Ogg gaps claim more bytes than their stream codes");
+               "invalid Ogg gaps");
   return total;
 }
 
@@ -295,7 +295,7 @@ static void gaps_bytes(rc_dec * d, gap_model * m, const ogg_gaps * gs,
     for (j = 0; j < gs->g[i].len; j += GAP_BLK) {
       sz k, c = MIN((sz) GAP_BLK, gs->g[i].len - j);
       Fk(c, b[k] = (u8) gm_dec(m, d));
-      FATAL_UNLESS(!rc_dec_spent(d), "the Ogg gap bytes ran out");
+      FATAL_UNLESS(!rc_dec_spent(d), "truncated Ogg gap data");
       bf_write(f, gs->g[i].src + j, b, c);
     }
   xfree(b);
@@ -406,7 +406,7 @@ int ogg_hdr_dec(ogg_hdr * h, rc_dec * d, ogg_page * p, int first, u8 * df) {
   p->seq = mdl_dec(h->f + 4, d);
   p->np = (int) mdl_dec(h->f + 5, d);
   FATAL_UNLESS(p->np >= 0 && p->np <= OGG_MAXSEG,
-               "page claims %d packets", p->np);
+               "invalid page packet count %d", p->np);
   p->tail = p->np ? rc_dec_bit(d, &h->tl) : 0;
   Fi(p->np,
     df[i] = 0;  p->plen[i] = 0;

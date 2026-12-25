@@ -98,14 +98,14 @@ static int check_sum(const char * in, const char * out) {
   }
   if (!bf_crc_path(out, &got)) {
     if (!bf_crc_output(&got)) {
-      blr_say("%s: the output cannot be read back to check it", out);
+      blr_say("%s: cannot read the output back", out);
       return BLR_EXIT_IO;
     }
     streamed = 1;
   }
   if (got == want) return BLR_EXIT_OK;
   if (streamed)
-    blr_say("%s: checksum mismatch: the archive is damaged and %s is wrong",
+    blr_say("%s: checksum mismatch: the data written to %s is wrong",
             in, out);
   else blr_say("%s: checksum mismatch: the archive is damaged", in);
   return BLR_EXIT_REFUSED;
@@ -125,8 +125,8 @@ static int blr_is_mkv_piece(const char * path) {
   return n > 0 && arc_is_mkv_piece(b, (sz) n);
 }
 
-#define MKV_OGG "(matroska track)"
-#define MKV_ARC "(matroska archive)"
+#define MKV_OGG "(Matroska track)"
+#define MKV_ARC "(Matroska archive)"
 #define MKV_HDR (ARC_MODHDR + ARC_SUMLEN)
 
 typedef struct { blr_vfile * vf;  int nvf; } vsave;

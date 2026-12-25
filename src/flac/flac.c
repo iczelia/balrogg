@@ -610,7 +610,7 @@ static void body_read(fx * x, fbody * c, const u8 * lace, sz * lat,
       Fj((sz) p->nseg, bl += lace[*lat + j]);
       if (at < c->base + bl) break;
       c->base += bl;  *lat += p->nseg;  c->i++;
-      FATAL_UNLESS(c->i < c->np, "Ogg FLAC packet beyond the pages");
+      FATAL_UNLESS(c->i < c->np, "Ogg FLAC packet exceeds its pages");
     }
     off = (sz) (at - c->base);
     take = MIN(len, bl - off);

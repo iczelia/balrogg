@@ -69,20 +69,20 @@ static void usage(FILE * to) {
   banner(to);
   fprintf(to,
     "\n"
-    "usage: balrogg [-1..-%d] e IN OUT      compress Ogg/FLAC/MP3/MOD/IT/S3M/XM\n"
-    "       balrogg d IN OUT                expand archive to OUT\n"
+    "usage: balrogg [-1..-%d] e IN OUT      compress IN to OUT\n"
+    "       balrogg d IN OUT                expand IN to OUT\n"
     "       balrogg [-1..-%d] -b e|d FILE... process files in parallel\n"
     "       balrogg -h | -v\n"
     "\n"
-    "  -1 .. -%-6d effort: each level is slower and smaller than the one\n"
-    "                below it; -%d is the default; decoding needs no level\n"
+    "  -1 .. -%-6d effort: higher levels are slower and compress better;\n"
+    "                the default is -%d\n"
     "  -b, --batch   process every remaining path\n"
-    "  -f, --force   replace outputs that exist\n"
+    "  -f, --force   overwrite existing outputs\n"
     "  -j, --jobs=N  process N files at once\n"
-    "  -p, --progress show tuning and codec progress on stderr\n"
-    "  --progress-lines write progress as separate log lines\n"
-    "  --no-mmap     use heap arenas and buffered file I/O\n"
-    "  --verify      decode each new archive and check it against its input\n"
+    "  -p, --progress show progress on stderr\n"
+    "  --progress-lines write progress as log lines\n"
+    "  --no-mmap     do not use memory mappings\n"
+    "  --verify      decode each new archive to check it\n"
     "  -h, --help    show help        -v, --version   show version\n"
     "\n"
     "Exit codes  0 success, 1 refused input, 2 usage, 3 I/O error,\n"
@@ -550,7 +550,7 @@ static int batch_clash(const job * q, int n) {
       const job * a = &q[k[o].job], * b = &q[k[x].job];
       if (x == o) continue;
       if (k[x].role == K_IN)
-        fprintf(stderr, "balrogg: %s would write %s over the input %s\n",
+        fprintf(stderr, "balrogg: %s: output %s would overwrite input %s\n",
                 a->name, a->out, b->name);
       else if (k[o].role == K_DUP && hit[k[o].job] && hit[k[x].job])
         continue;
@@ -774,7 +774,7 @@ int main(int argc, char ** argv) {
         strspn(a + 1, "0123456789") == strlen(a + 1)) {
       level = strlen(a + 1) <= 2 ? atoi(a + 1) : 0;
       if (level < 1 || level > BLR_NLEV) {
-        fprintf(stderr, "balrogg: no level %s; levels are -1 to -%d\n", a,
+        fprintf(stderr, "balrogg: invalid level %s; use -1 to -%d\n", a,
                 BLR_NLEV);
         return BLR_EXIT_USAGE;
       }

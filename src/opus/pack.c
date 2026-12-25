@@ -61,7 +61,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
 
   for (;;) {
     if (s.npk > 1L << 24 || s.npg > 1L << 24) {
-      blr_say("%s has %d packets on %d pages, limit %ld",
+      blr_say("%s: %d packets on %d pages, limit %ld",
               in, s.npk, s.npg, 1L << 24);
       goto done;
     }
@@ -96,7 +96,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
 
     dec = decs_open(&s);  ndec = s.nstreams;
     if (!dec) {
-      blr_say("%s cannot create Opus decoder", in);
+      blr_say("%s: cannot create Opus decoder", in);
       goto done;
     }
 
@@ -112,7 +112,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         if (k < s.nstreams - 1) {
           used = ms_split(packet + at, len - at, msb, &L, msb + OPUS_MAXPKT);
           if (used < 0) {
-            blr_say("%s packet %d stream %d is not "
+            blr_say("%s: packet %d stream %d is not "
                     "self-delimited", in, i, k);
             goto done;
           }
@@ -120,11 +120,11 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         }
         nf = opus_packet_parse(sub, L, &toc, frames, sizes, &poff);
         if (nf < 0) {
-          blr_say("%s packet %d parse failed (%d)", in, i, nf);
+          blr_say("%s: packet %d parse failed (%d)", in, i, nf);
           goto done;
         }
         if (poff < 1 || poff > L) {
-          blr_say("%s packet %d header is %d bytes, limit %d",
+          blr_say("%s: packet %d header is %d bytes, limit %d",
                   in, i, poff, L);
           goto done;
         }
@@ -135,7 +135,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         err = opus_decode(dec[k], sub, L);
         oe_end();  orec_mode = OREC_OFF;
         if (err < 0) {
-          blr_say("%s packet %d decode failed (%d)", in, i, err);
+          blr_say("%s: packet %d decode failed (%d)", in, i, err);
           goto done;
         }
         if (orec_lost) { rc = OM_RETRY;  goto done; }
@@ -176,7 +176,7 @@ static void om_close(blr_file * raw, ogg_demux * dx) {
 static int om_open(ogg_demux * dx, blr_file * raw, const char * in, int mix) {
   if (!ogg_demux_open(dx, raw, OGG_OPUS | (mix ? OGG_VORBIS : 0), OGG_OPUS))
     return 0;
-  blr_say("%s holds no complete Opus stream", in);
+  blr_say("%s: no complete Opus stream", in);
   return 1;
 }
 
@@ -292,21 +292,21 @@ int opus_unpack(const char * in, const char * out) {
     own = a.n - (sz) (gap + ext) - ogg_sec_arcs(&x, a.n - (sz) (gap + ext) - 1);
   }
   if (!a.opus || own < 1 || own > 2) {
-    blr_say("%s invalid Opus archive (%lu streams)", in,
+    blr_say("%s: invalid Opus archive (%lu streams)", in,
             (unsigned long) a.n);
     goto done;
   }
   rc_dec_file(&d, a.s[0].file, a.s[0].off, a.s[0].len);
   om_length((sz) a.size);
   if (!om_cfg(OM_CFG0 + a.cfg)) {
-    blr_say("%s holds an unknown Opus configuration", in);
+    blr_say("%s: unknown Opus configuration", in);
     goto done;
   }
   cf = *om_cfg(OM_CFG0 + a.cfg);
   om_level(&cf);  om_init();  om_mode = OM_DEC;  E = NULL;  D = &d;
   memset(&cs, 0, sizeof cs);
   if (own != (sz) 1 + (sz) (cf.oz != 0)) {
-    blr_say("%s invalid Opus archive (%lu streams)", in,
+    blr_say("%s: invalid Opus archive (%lu streams)", in,
             (unsigned long) a.n);
     goto done;
   }
@@ -324,7 +324,7 @@ int opus_unpack(const char * in, const char * out) {
   ogg_sec_run(&x, &a, own, 0, x.lead, w.output, in);
   w.page = xmalloc(OGG_HDRMIN + OGG_MAXSEG + 65025);
   for (;;) {
-    FATAL_UNLESS(!rc_dec_spent(&d), "%s: the Opus stream ran out", in);
+    FATAL_UNLESS(!rc_dec_spent(&d), "%s: truncated Opus archive", in);
     more = 0;  om_bit(K_LINK, 0x8000, &more);
     if (!more) break;
     om_reset();
@@ -333,14 +333,14 @@ int opus_unpack(const char * in, const char * out) {
 
     oc_count(K_COUNT, &u);
     if (u < 2 || u > 1UL << 24) {
-      blr_say("%s invalid packet count %lu", in,
+      blr_say("%s: invalid packet count %lu", in,
               (unsigned long) u);
       goto done;
     }
     s.npk = (int) u;
     oc_count(K_COUNT | 0x100, &u);
     if (u < 1 || u > 1UL << 24) {
-      blr_say("%s invalid page count %lu", in,
+      blr_say("%s: invalid page count %lu", in,
               (unsigned long) u);
       goto done;
     }
@@ -348,7 +348,7 @@ int opus_unpack(const char * in, const char * out) {
     oc_u32(&u);  s.serial = u;
 
     Fi(s.npg,
-      FATAL_UNLESS(!rc_dec_spent(&d), "%s: the Opus stream ran out", in);
+      FATAL_UNLESS(!rc_dec_spent(&d), "%s: truncated Opus archive", in);
       s.pg = xgrow(s.pg, &s.pgcap, (sz) i + 1, sizeof *s.pg, 1024);
       memset(s.pg + i, 0, sizeof *s.pg);
       oc_page(&cs, s.pg + i));
@@ -356,10 +356,10 @@ int opus_unpack(const char * in, const char * out) {
     { int n = 0;
       oc_blob(packet, &n);
       if (n < 19 || memcmp(packet, "OpusHead", 8)) {
-        blr_say("%s has no OpusHead", in);  goto done;
+        blr_say("%s: missing OpusHead", in);  goto done;
       }
       if (head_streams(packet, n, &s)) {
-        blr_say("%s invalid Opus channel mapping", in);
+        blr_say("%s: invalid Opus channel mapping", in);
         goto done;
       }
       page_packet(&w, packet, (sz) n);
@@ -378,13 +378,13 @@ int opus_unpack(const char * in, const char * out) {
 
     dec = decs_open(&s);  ndec = s.nstreams;
     if (!dec) {
-      blr_say("%s cannot create Opus decoder", in);
+      blr_say("%s: cannot create Opus decoder", in);
       goto done;
     }
 
     for (i = 2; i < s.npk; i++) {
       int at = 0, k;
-      FATAL_UNLESS(!rc_dec_spent(&d), "%s: the Opus stream ran out", in);
+      FATAL_UNLESS(!rc_dec_spent(&d), "%s: truncated Opus archive", in);
       Fk(s.nstreams,
         unsigned char toc;
         const unsigned char * frames[48];
@@ -394,14 +394,14 @@ int opus_unpack(const char * in, const char * out) {
         u8 * sub = last ? packet + at : msb;
         oc_packet_hdr(k ? cx + k : &cs, &nhdr, sub, &L);
         if (L < 1 || L > OPUS_MAXPKT - at - 2 * !last || nhdr < 1 || nhdr > L) {
-          blr_say("%s packet %d has header %d and length %d",
+          blr_say("%s: packet %d has header %d and length %d",
                   in, i, nhdr, L);
           goto done;
         }
         memset(sub + nhdr, 0, (sz) (L - nhdr));
         nf = opus_packet_parse(sub, L, &toc, frames, sizes, &poff);
         if (nf < 0 || poff != nhdr) {
-          blr_say("%s packet %d header mismatch "
+          blr_say("%s: packet %d header mismatch "
                   "(parse %d, size %d, expected %d)",
                   in, i, nf, poff, nhdr);
           goto done;
@@ -412,7 +412,7 @@ int opus_unpack(const char * in, const char * out) {
         err = opus_decode(dec[k], sub, L);
         oe_end();  orec_mode = OREC_OFF;
         if (err < 0) {
-          blr_say("%s cannot rebuild packet %d (%d)", in, i, err);
+          blr_say("%s: cannot rebuild packet %d (%d)", in, i, err);
           goto done;
         }
         at += last ? L : ms_join(sub, L, packet + at));
@@ -426,14 +426,14 @@ int opus_unpack(const char * in, const char * out) {
     links++;
   }
   if (!links) {
-    blr_say("%s holds no Opus stream", in);
+    blr_say("%s: no Opus stream", in);
     goto done;
   }
   om_free();  opa_free(om_acm);  om_acm = NULL;
   ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, w.output, in);
   ogg_ext_finish(&x, output);
   FATAL_UNLESS(output->len == a.size,
-               "%s: %lu bytes decoded, the archive records %lu", in,
+               "%s: %lu bytes decoded, expected %lu", in,
                (unsigned long) output->len, (unsigned long) a.size);
   rc = BLR_EXIT_OK;
 done:

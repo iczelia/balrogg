@@ -187,8 +187,8 @@ static void lengths(io * z, vb_book * k) {
     got = 0;  cur = fld(z, M_ORDF, 5, 0) + 1;
     while (got < ent) {
       n = fld(z, M_ORDR, (int) blr_ilog(ent - got), 0);
-      FATAL_UNLESS(n <= ent - got, "vorbis: ordered run overruns its book");
-      FATAL_UNLESS(cur <= 32, "vorbis: ordered lengths run past 32");
+      FATAL_UNLESS(n <= ent - got, "vorbis: ordered run exceeds the codebook");
+      FATAL_UNLESS(cur <= 32, "vorbis: ordered length exceeds 32");
       for (i = got; i < got + n; i++) k->len[i] = (u8) cur;
       got += n;  cur++;
     }
@@ -274,7 +274,7 @@ static void vd_put(u8 * b, sz len, sz at, const u8 * d, u32 n) {
   sz i, k = at >> 3;
   int sh = (int) (at & 7);
   FATAL_UNLESS(at + n <= len * 8,
-               "vorbis: dictionary entry overruns its packet");
+               "vorbis: dictionary entry exceeds the packet");
   Fi(n >> 3,
     b[k + i] |= (u8) (d[i] << sh);
     if (sh) b[k + i + 1] |= (u8) (d[i] >> (8 - sh)));
@@ -663,7 +663,7 @@ static void su_check(vb_setup * s) {
       FATAL_UNLESS(b < 0 || s->bk[b].look == 1, "vorbis: residue book %ld has "
                    "no lookup table", (long) b))));
   Fi(s->nmd,
-    FATAL_UNLESS(s->mdmap[i] < s->nmp, "vorbis: mode %lu names mapping %d",
+    FATAL_UNLESS(s->mdmap[i] < s->nmp, "vorbis: mode %lu has invalid mapping %d",
                  (unsigned long) i, s->mdmap[i]));
   Fi(s->nmp, Fj(s->mp[i].sub,
     FATAL_UNLESS(s->mp[i].fl[j] < s->nfl, "vorbis: submap floor %d",

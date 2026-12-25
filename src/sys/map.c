@@ -286,12 +286,12 @@ static RG_RAW const char * rg_verify(const rg_st * R, const void ** at) {
       *at = b + RG_PRE;
       if (h->c >= RG_NCLS || (sz) (e - b) < rg_csize(h->c) ||
           h->tag != rg_mark(h))
-        return "a block header is overwritten";
+        return "overwritten block header";
       if (h->st != RG_TAKEN && h->st != RG_FREE && h->st != RG_HELD)
-        return "a block header is overwritten";
+        return "overwritten block header";
       if (RG_CHK && h->st == RG_TAKEN && (h->fl & RG_FOOTED) &&
           !rg_foot_ok(b, h->u.n))
-        return "a write past a block's end";
+        return "write past the end of a block";
       b += rg_csize(h->c);
     });
   return NULL;
@@ -352,7 +352,7 @@ static RG_RAW void rg_evict(rg_st * R) {
   R->qh = (R->qh + 1) % RG_QN;  R->qn--;  R->qb -= size;
   if (RG_CHK && (h->fl & RG_JUNKED) &&
       !rg_junk_ok((u8 *) h + RG_PRE, size - RG_PRE))
-    rg_fail("a write to a freed block", (u8 *) h + RG_PRE);
+    rg_fail("write to a freed block", (u8 *) h + RG_PRE);
   rg_set(h, RG_FREE);
   h->u.next = R->list[h->c];  R->list[h->c] = h;
 }
@@ -374,11 +374,11 @@ RG_RAW void * rg_take(sz n, int zero) {
   if (k < c + 4 && k < RG_NCLS) {
     h = R->list[k];  b = (u8 *) h;  c = k;  reused = 1;
     if (h->st != RG_FREE || h->tag != rg_mark(h))
-      rg_fail("a free block is overwritten", b + RG_PRE);
+      rg_fail("overwritten free block", b + RG_PRE);
     R->list[k] = h->u.next;  fl = h->fl;
     if (RG_CHK && (fl & RG_JUNKED) &&
         !rg_junk_ok(b + RG_PRE, rg_csize(c) - RG_PRE))
-      rg_fail("a write to a freed block", b + RG_PRE);
+      rg_fail("write to a freed block", b + RG_PRE);
   } else {
     if ((sz) (R->end - R->at) < rg_csize(c)) {
       void * m = R->dead || R->nseg == RG_NSEG ? MAP_FAILED
@@ -423,11 +423,11 @@ RG_RAW void * rg_take(sz n, int zero) {
 static RG_RAW void rg_mine(const u8 * p, const char * what) {
   const rg_head * h = (const rg_head *) (p - RG_PRE);
   if (((uintptr_t) p & 15) || h->c >= RG_NCLS)
-    rg_fail("a pointer the region did not give", p);
+    rg_fail("invalid pointer", p);
   if (h->st == RG_TAKEN && h->tag == rg_mark(h)) return;
   if (h->tag == rg_mark(h) && (h->st == RG_FREE || h->st == RG_HELD))
     rg_fail(what, p);
-  rg_fail("a pointer the region did not give", p);
+  rg_fail("invalid pointer", p);
 }
 
 RG_RAW int rg_grow(void * p, sz n) {
@@ -438,7 +438,7 @@ RG_RAW int rg_grow(void * p, sz n) {
   const int foot = RG_CHK && !RG_ASANV;
   int ok = 0;
   rg_st * R = blr_cur_op->rg;
-  rg_mine(p, "a freed block grows");
+  rg_mine(p, "resize of a freed block");
   need = RG_PRE + n + RG_RZ + (foot ? RG_FOOT : 0);
   if (need < n || need > RG_MAX) return 0;
   if (!RG_CHK && need <= rg_csize(h->c)) {
@@ -446,7 +446,7 @@ RG_RAW int rg_grow(void * p, sz n) {
     RG_POISON(b, rg_csize(h->c));  RG_UNPOISON(p, n);
     return 1;
   }
-  if (foot && !rg_foot_ok(b, h->u.n)) rg_fail("a write past a block's end", p);
+  if (foot && !rg_foot_ok(b, h->u.n)) rg_fail("write past the end of a block", p);
   c = h->c;  size = rg_csize(c);
   if (need <= size) ok = 1;
   else {
@@ -472,7 +472,7 @@ int rg_owns(const void * p) {
 }
 
 RG_RAW sz rg_size(const void * p) {
-  rg_mine(p, "a freed block is resized");
+  rg_mine(p, "resize of a freed block");
   return ((const rg_head *) ((const u8 *) p - RG_PRE))->u.n;
 }
 
@@ -484,11 +484,11 @@ RG_RAW void rg_give(void * p) {
   sz size;
   rg_st * R = blr_cur_op->rg;
   if (RG_CHK) {
-    rg_mine(p, "a block freed twice");
+    rg_mine(p, "double free");
     if ((h->fl & RG_FOOTED) && !rg_foot_ok(b, h->u.n))
-      rg_fail("a write past a block's end", p);
+      rg_fail("write past the end of a block", p);
     rg_set(h, RG_HELD);
-  } else rg_mine(p, "a block freed twice");
+  } else rg_mine(p, "double free");
   c = h->c;  size = rg_csize(c);
 #if defined(HAVE_MADVISE) && defined(MADV_DONTNEED) && defined(__linux__)
   if (size >= RG_TRIM) {

@@ -109,7 +109,7 @@ static u32 bk_get(io * z, vb_book * b) {
   if (!b->fast) bk_fast(&z->v->tbl, b);
   if (z->len * 8 - z->pos >= b->fbits) {
     u32 f = b->fast[bwin(z) & (((u32) 1 << b->fbits) - 1)];
-    FATAL_IF_HOT(!f)("vorbis: the packet holds no such codeword");
+    FATAL_IF_HOT(!f)("vorbis: invalid codeword");
     z->pos += f & (BK_NODE - 1);
     if (!(f & BK_NODE)) { e = f / (2 * BK_NODE);  goto found; }
     idx = f / (2 * BK_NODE);
@@ -119,7 +119,7 @@ static u32 bk_get(io * z, vb_book * b) {
       z->rawpkt = 1;  return 0;
     }
     t = b->nd[2 * idx + bget1(z)];
-    FATAL_IF_HOT(t == 0)("vorbis: the packet holds no such codeword");
+    FATAL_IF_HOT(t == 0)("vorbis: invalid codeword");
     if (t < 0) break;
     idx = (u32) t;
   }
@@ -902,7 +902,7 @@ static void open_len(io * z, sz at) {
   }
   { sz n = at + mdl_dec(&z->v->apl, z->d[S_TYPE]);
     FATAL_UNLESS(n <= z->len,
-                 "vorbis: an audio packet of %lu bytes, room for %lu",
+                 "vorbis: audio packet has %lu bytes, limit %lu",
                  (unsigned long) n, (unsigned long) z->len);
     z->len = n; }
 }

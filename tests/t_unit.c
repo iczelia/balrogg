@@ -169,7 +169,7 @@ static void t_demux(void) {
     dx_gen(&o, &r, codec);
     if (!dx_trip(o.b, o.n, codec, codec == OGG_VORBIS ? OGG_VORBIS : OGG_OPUS,
                  (i >> 1) & 1, &mux, &strip, &kept, &mixed, &staged)) {
-      if (!bad++) CHECK(0, "random Ogg stream %d does not survive the demultiplexer", i);
+      if (!bad++) CHECK(0, "random Ogg stream %d does not round-trip", i);
     }
     xfree(o.b));
   CHECK(!bad, "%d random Ogg streams of %d do not round-trip", bad, i);

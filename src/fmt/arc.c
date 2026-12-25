@@ -273,7 +273,7 @@ void arc_read(archive * a, blr_file * file) {
   bf_read(file, pos, c, sizeof c);  pos += sizeof c;
   a->size = rd64le(c);
   FATAL_UNLESS((sz) a->size == a->size,
-               "the original is too large for this build");
+               "the file is too large for this build");
   a->crc = rd32le(c + ARC_LENLEN);
   chunk_read(a, file, pos);
 }
@@ -305,7 +305,7 @@ int arc_unstore(const char * in, const char * out) {
   FATAL_UNLESS(arc_is_stored(h, sizeof h), "%s: not a stored archive", in);
   n = rd64le(h + ARC_HDRLEN);
   FATAL_UNLESS(n == src->len - ARC_OGGHDR,
-               "%s: the archive records %llu bytes and stores %lu", in,
+               "%s: stored length mismatch: expected %llu bytes, found %lu", in,
                (unsigned long long) n, (unsigned long) (src->len - ARC_OGGHDR));
   if (bf_virtual(out)) {
     blr_file * dst = bf_open(out, 1);

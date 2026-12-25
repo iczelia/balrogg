@@ -41,7 +41,7 @@ static INLINE u32 orc_div(u32 range, u32 ft) {
 static INLINE void orc_enc_cum(rc_enc * e, u32 fl, u32 fh, u32 ft) {
   u32 r;
   FATAL_IF_HOT(!(fl < fh && fh <= ft && ft <= 1UL << 17))
-    ("opus: bad cumulative step %lu..%lu of %lu",
+    ("opus: invalid cumulative step %lu..%lu of %lu",
      (unsigned long) fl, (unsigned long) fh, (unsigned long) ft);
   r = orc_div(e->range, ft);
   rc_addlow(e, r * fl);
