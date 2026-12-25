@@ -13,9 +13,7 @@
 #  You should have received a copy of the GNU General Public License
 #  along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-#  The smallest BLR_MEMCAP, in MiB, under which a file encodes and its archive
-#  decodes, with --no-mmap so that files are read through a window and not
-#  mapped whole. Build a large interleaved input with contrib/interleave-ogg.py.
+#  Find the smallest BLR_MEMCAP, in MiB, that encodes and decodes a file.
 #
 #    contrib/mux-memory.sh <file.ogg> [level] [balrogg]
 set -eu

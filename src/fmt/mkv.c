@@ -18,8 +18,6 @@
 #include "coder/rc.h"
 #include "sys/crc.h"
 
-/* ------------------------------------------------------------------ EBML */
-
 #define ID_EBML      0x1A45DFA3u
 #define ID_DOCTYPE   0x4282u
 #define ID_SEGMENT   0x18538067u
@@ -36,14 +34,12 @@
 #define ID_VOID      0xECu
 #define ID_CRC32     0xBFu
 
-/*  The width of the variable-length integer led by c, or 0.  */
 static int vw(u8 c) {
   int w = 1;
   while (w <= 8 && !(c & (0x80 >> (w - 1)))) w++;
   return w <= 8 ? w : 0;
 }
 
-/*  An element ID at at, with its marker; its width, or 0.  */
 static int rd_id(const u8 * b, sz n, sz at, u32 * id) {
   int w, i;
   if (at >= n || !(w = vw(b[at])) || w > 4 || n - at < (sz) w) return 0;
@@ -52,7 +48,6 @@ static int rd_id(const u8 * b, sz n, sz at, u32 * id) {
   return w;
 }
 
-/*  A size or number: its width, or 0; *unk when every value bit is set.  */
 static int rd_num(const u8 * b, sz n, sz at, uint64_t * v, int * unk) {
   int w, i, ones;
   if (at >= n || !(w = vw(b[at])) || n - at < (sz) w) return 0;
@@ -66,8 +61,6 @@ static int rd_num(const u8 * b, sz n, sz at, uint64_t * v, int * unk) {
   return w;
 }
 
-/*  The next element in [at, end): its ID, the start and end of its body.
-    An element of unknown size runs to end.  */
 static int element(const u8 * b, sz end, sz at, u32 * id, sz * body,
                    sz * stop, int * unk) {
   uint64_t size;
@@ -105,8 +98,6 @@ static int top_level(u32 id) {
 }
 
 
-/* -------------------------------------------------------------- the walk */
-
 enum { W_EBML, W_SEG, W_TOP, W_CLU, W_GRP, W_DONE };
 
 void mkv_walk_init(mkv_walk * w, uint64_t start) {
@@ -133,8 +124,6 @@ void mkv_walk_drop(mkv_walk * w, sz k) {
   w->npk -= k;
 }
 
-/*  An element's header at b[at] of n bytes: 1 with its ID, size and
-    length, 0 when the bytes are not one, -1 when they run out first.  */
 static int head(const u8 * b, sz n, sz at, u32 * id, uint64_t * size,
                 int * unk, sz * hl) {
   int wi, ws;
@@ -165,7 +154,6 @@ static int w_bad(mkv_walk * w, const char * why) {
   return MKV_W_BAD;
 }
 
-/*  The file's elements end at end.  */
 static int w_done(mkv_walk * w, uint64_t end) {
   if (!w->ready)
     return w_bad(w, !w->found ? "no Vorbis or Opus track"
@@ -186,7 +174,6 @@ static int w_add(mkv_walk * w, uint64_t off, sz len) {
   return 1;
 }
 
-/*  The codec's headers inside CodecPrivate, at cp in the file.  */
 static int heads(mkv_walk * w, const u8 * b, sz n, uint64_t cp) {
   sz at = 1, len[3], i;
   mkv_track * t = &w->t;
@@ -222,7 +209,6 @@ static int heads(mkv_walk * w, const u8 * b, sz n, uint64_t cp) {
   return 1;
 }
 
-/*  The track list in b[at, end), b holding the file from base.  */
 static int tracks(mkv_walk * w, const u8 * b, uint64_t base, sz at, sz end) {
   u32 id;
   sz body, stop;
@@ -255,8 +241,6 @@ static int tracks(mkv_walk * w, const u8 * b, uint64_t base, sz at, sz end) {
   return 1;
 }
 
-/*  A block in [body, end) of the file, its header at w->pos: 1 when done
-    with it, or what the walk returns.  */
 static int w_block(mkv_walk * w, const u8 * b, uint64_t base, uint64_t lim,
                    int eof, uint64_t body, uint64_t end) {
   uint64_t track, v;
@@ -427,8 +411,6 @@ uint64_t mkv_cut(const mkv_walk * w, uint64_t ps, uint64_t end, sz * np) {
   return c;
 }
 
-/* ------------------------------------------------------------ durations */
-
 static int opus_samples(const u8 * p, sz n) {
   static const int SILK[4] = { 480, 960, 1920, 2880 };
   int cfg, fs, c, frames;
@@ -456,8 +438,6 @@ static u32 rbits(const u8 * b, sz n, sz * pos, int k) {
   return v;
 }
 
-/*  The block flags of the modes, read back from the end of the setup
-    header, as other Ogg tools do; 0 when they cannot be found.  */
 static int vorbis_modes(vparse * v, const u8 * id, sz idn, const u8 * b,
                         sz n) {
   sz pos = 0, frame, bits = n * 8, g;
@@ -498,8 +478,6 @@ static int vorbis_samples(vparse * v, const u8 * p, sz n) {
   return r;
 }
 
-/* ------------------------------------------------------- the Ogg stream */
-
 #define OG_BODY 8192
 #define OG_SERIAL 0x4D4B5631u
 
@@ -529,8 +507,6 @@ static void og_page(ogw * w, int eos) {
   w->nseg = 0;  w->nbody = 0;  w->bos = 0;  w->ended = 0;  w->cont = 0;
 }
 
-/*  Add a packet that brings the stream to granule gran; one too long for
-    the page goes on over the next.  */
 static void og_packet(ogw * w, const u8 * d, sz len, uint64_t gran) {
   sz left = len, k;
   do {
@@ -545,8 +521,6 @@ static void og_packet(ogw * w, const u8 * d, sz len, uint64_t gran) {
   if (w->nbody >= OG_BODY) og_page(w, 0);
 }
 
-/*  The packets before the next page fit on it; a packet that would not
-    start in its first 255 segments begins a page.  */
 static void og_room(ogw * w, sz len) {
   if (w->nseg && (sz) w->nseg + len / 255 + 1 > 255) og_page(w, 0);
 }
@@ -626,8 +600,6 @@ bad:
   return 0;
 }
 
-/* -------------------------------------------------------- the skeleton */
-
 #define SK_K    16
 #define SK_RAW  4096
 #define SK_TAIL 64
@@ -640,7 +612,6 @@ typedef struct {
   u16 nb[66];  u8 nbc[66];
   u16 mb[66][4];  u8 mbc[66][4];
   int last;
-  /* the last two stretches, up to SK_RAW bytes from their ends */
   u8 g[2][SK_RAW];  sz gl[2];
   uint64_t prevlen;
   int nfld;  sz fr[SK_FLD];  int fw[SK_FLD];  uint64_t fc[SK_FLD];
@@ -663,9 +634,6 @@ static void sk_init(skm * m) {
 
 static void sk_free(skm * m) { xfree(m->lit);  xfree(m->litc); }
 
-/*  Size fields in the last stretch: numbers a fixed amount above the
-    length of the packet after it, close to its end, found at the same
-    place and amount in the stretch before it too.  */
 static void sk_fields(skm * m, uint64_t plen) {
   const u8 * g = m->g[0];
   sz n = m->gl[0], s, lim = n > 40 ? n - 40 : 0, floor = n, cr[SK_FLD];
@@ -691,8 +659,6 @@ static void sk_fields(skm * m, uint64_t plen) {
   for (i = 0; i < nc; i++) { m->cr[i] = cr[i];  m->cw[i] = cw[i];  m->cc[i] = cc[i]; }
 }
 
-/*  The predicted byte at index t of a stretch of len bytes before a
-    packet of plen bytes (plen < 0 at the end), or -1.  */
 static int sk_pred(const skm * m, sz t, sz len, int64_t next) {
   sz r = len - t;
   int k;
@@ -756,16 +722,12 @@ static sz lit_ctx(sz r, int prev) {
   return (r <= SK_K ? r - 1 : SK_K + (sz) prev) * 256;
 }
 
-/*  The last k bytes of the stretch before a packet of plen bytes.  */
 static void sk_keep(skm * m, const u8 * g, sz k, uint64_t plen) {
   memcpy(m->g[1], m->g[0], m->gl[0]);  m->gl[1] = m->gl[0];
   memcpy(m->g[0], g, k);  m->gl[0] = k;
   sk_fields(m, plen);
 }
 
-/*  Code a stretch of len bytes whose last k, the most of it modelled and
-    what the model keeps, are in g; the bytes before the last SK_TAIL of a
-    stretch longer than SK_RAW go raw.  */
 static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz k, sz len,
                     int64_t next) {
   sz t = 0, hist = 0, d = len - k;
@@ -792,9 +754,6 @@ static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz k, sz len,
   }
 }
 
-/*  Decode the modelled bytes of a stretch of len bytes into the end of
-    g, which holds its last k; for a long stretch g already holds the raw
-    bytes before them.  */
 static void gap_dec(skm * m, rc_dec * dc, u8 * g, sz k, sz len, int64_t next) {
   sz t = 0, hist = 0, d = len - k;
   int prev = 0;
@@ -818,7 +777,6 @@ static void gap_dec(skm * m, rc_dec * dc, u8 * g, sz k, sz len, int64_t next) {
 
 #define SK_BUF ((sz) 1 << 16)
 
-/*  n bytes at at in f into the CRC, and to the end of out when out.  */
 static u32 pass(blr_file * f, sz at, sz n, blr_file * out, u32 c, u8 * buf) {
   while (n) {
     sz k = MIN(n, SK_BUF);

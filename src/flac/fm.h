@@ -18,7 +18,6 @@
 #include "flac/fl.h"
 #include "sys/prof.h"
 
-/*  One coder, two directions: d set decodes, else e encodes.  */
 typedef struct { rc_enc * e;  rc_dec * d; } fl_rc;
 
 #define FL_LIM 60
@@ -63,7 +62,6 @@ static INLINE u32 fl_num(fl_rc * c, model * m, u32 v) {
   return v;
 }
 
-/*  A level's model: the filters' sizes and the coder's inputs.  */
 typedef struct {
   u8 on, om, kk, fs;
   u16 nn[3];
@@ -77,8 +75,6 @@ const fl_cfg * fl_cfg_of(int cfg);
 fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh);
 void fl_mdl_free(fl_mdl * m);
 
-/*  What FLAC's own predictor says of a sample, already in the sample's
-    units: on 0 none, 1 a guess, 2 exact.  */
 typedef struct { int on;  int64_t v; } fl_hint;
 
 i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint h, i32 x,

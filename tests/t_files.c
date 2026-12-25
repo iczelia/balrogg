@@ -408,7 +408,6 @@ static void t_mp3_windows(void) {
   xfree(t);
 }
 
-/*  Packs and unpacks in each configuration; a refusal passes when may.  */
 static void flac_rt(const char * in, const char * name, const int * cfg,
                     int ncfg, long * sizes, int may) {
   const char * arc = xt_tmp("f.blr"), * out = xt_tmp("f.out");
@@ -460,8 +459,6 @@ static void t_flac(void) {
         "input (%ld)", sizes[n - 1], sizes[0], in);
 }
 
-/*  Damage that keeps the stream readable must come back byte for byte;
-    damage that does not may be refused, never mistaken.  */
 static void t_flac_damage(void) {
   static const char * const A = "b192_lpc32.flac";
   static const char * const B = "st_ogg.oga";

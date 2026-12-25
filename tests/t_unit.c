@@ -53,7 +53,6 @@ static void dx_emit(dx_buf * o, ogg_page * p, const u8 * body) {
   xfree(img);
 }
 
-/*  Generate interleaved streams with split packets, junk, damage and cuts.  */
 static void dx_gen(dx_buf * o, xt_rng * r, int codec) {
   static const char * const MAGIC[] = { "\001vorbis", "OpusHead",
                                         "\200theora", "fishead" };

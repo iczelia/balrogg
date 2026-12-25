@@ -28,7 +28,6 @@
 #endif
 #endif
 
-/*  An output that cannot seek, such as a pipe, takes its bytes in order.  */
 static void seek_file(blr_file * f, sz at) {
 #ifdef BLR_WIN32
   unsigned long long off = at;
@@ -52,8 +51,6 @@ static void seek_file(blr_file * f, sz at) {
 #endif
 }
 
-/*  Per operation: the outputs to remove if it fails, and the checksum of
-    an output that cannot be read back.  */
 #define DOOM_N 8
 typedef struct {
   struct { const char * path;  void * handle;  int made; } doom[DOOM_N];
@@ -93,8 +90,6 @@ static int doom_find(const char * path) {
 
 int bf_virtual(const char * path) { return blr_vfind(path) != NULL; }
 
-/*  Up to max bytes from the start of a file, and its length; -1 if it
-    cannot be opened, -2 on a read error.  */
 int bf_peek(const char * path, u8 * b, sz max, uint64_t * size) {
   blr_vfile * v = blr_vfind(path);
   FILE * f;
@@ -132,7 +127,6 @@ static int disk_regular(const char * path) {
 #endif
 }
 
-/*  A memory file is neither: nothing on disk is ever removed for it.  */
 static int regular(const char * path) {
   return !blr_vfind(path) && disk_regular(path);
 }
@@ -228,7 +222,6 @@ void bf_doom_sweep(void) {
 }
 
 #ifndef BLR_WIN32
-/*  From a signal handler: no allocation, only unlink.  */
 void bf_doomed_unlink(void) {
   int i;
   if (!blr_cur_op->st[BLR_ST_FILE]) return;
@@ -308,7 +301,6 @@ blr_file * bf_open(const char * path, int write) {
   return f;
 }
 
-/*  Read f a window at a time from now on, not mapped whole.  */
 void bf_sequential(blr_file * f) {
   if (f->handle && f->map.p && f->memory == f->map.p) {
     bm_free(&f->map);  f->memory = NULL;  f->live = 0;
@@ -680,8 +672,6 @@ static const char * scratch_dir(sz * n) {
 #endif
 }
 
-/*  Names are tried from a seed until one can be created; nothing else
-    picks them, so no clock or counter is needed.  */
 blr_file * bf_scratch(const char * out) {
   const char * dir, * base = out, * p;
   char * t;

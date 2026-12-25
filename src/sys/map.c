@@ -195,8 +195,6 @@ typedef char rg_head_fits[sizeof(rg_head) <= RG_HDR && RG_HDR <= RG_PRE
 enum { RG_TAKEN = 0x5a, RG_FREE = 0xa5, RG_HELD = 0x3c };
 enum { RG_CLEAN = 1, RG_FOOTED = 2, RG_JUNKED = 4 };
 
-/*  Each operation has its own region, made on its first block and unmapped
-    whole when the operation ends.  */
 struct rg_st {
   rg_head * list[RG_NCLS], * q[RG_QN];
   u8 * base[RG_NSEG], * used[RG_NSEG];

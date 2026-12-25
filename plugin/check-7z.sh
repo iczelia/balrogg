@@ -13,12 +13,9 @@
 ##  You should have received a copy of the GNU General Public License
 ##  along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-##  The 7-Zip codec end to end: check-7z.sh BUILDDIR.  SEVENZIP names a
-##  7z whose directory may hold a Codecs folder; without one the test is
-##  skipped (exit 77).  It copies 7z and 7z.so next to a Codecs folder
-##  with the codec in a scratch directory, packs the test files and some
-##  other bytes with -m0=BLR -m1=LZMA2 on one and on eight threads, and
-##  checks that the archives agree, test clean, and extract to the input.
+##  Test the 7-Zip codec with a real 7z.
+##
+##    SEVENZIP=/path/to/7z plugin/check-7z.sh BUILDDIR
 
 set -u
 build=${1:-.}
@@ -49,7 +46,6 @@ cp "$data"/*.ogg "$data"/*.opus "$data"/*.mp3 "$tmp/in/" 2>/dev/null
 for f in "$data"/*.it "$data"/*.mod "$data"/*.s3m "$data"/*.xm; do
   [ -f "$f" ] && cp "$f" "$tmp/in/sub/"
 done
-# files inside another file, between other bytes
 { head -c 5000 /dev/urandom; cat "$data/sweep.ogg"; head -c 3000 /dev/urandom
   cat "$data/cbr128_tags.mp3"; head -c 777 /dev/urandom; } > "$tmp/in/sub/glued.bin"
 cp "$build/src/main.c" "$tmp/in/sub/" 2>/dev/null ||
@@ -71,7 +67,6 @@ cmp -s "$tmp/a1.7z" "$tmp/a8b.7z" ||
   { echo "check-7z: 7z x does not give the input back"; fail=1; }
 ( cd "$tmp" && "$z" a -bd -mx=9 plain.7z in >/dev/null &&
   "$z" a -bd -m0=BLR -m1=LZMA2 -mx=9 blr9.7z in >/dev/null )
-# a damaged archive must not extract silently
 cp "$tmp/a1.7z" "$tmp/bad.7z"
 printf 'Z' | dd of="$tmp/bad.7z" bs=1 seek=200 conv=notrunc 2>/dev/null
 "$z" t "$tmp/bad.7z" >/dev/null 2>&1 &&

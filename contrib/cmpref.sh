@@ -13,14 +13,9 @@
 #  You should have received a copy of the GNU General Public License
 #  along with this program. If not, see <http://www.gnu.org/licenses/>.
 
-#  Encode every file in the directories with a reference build and with a
-#  new one, report the archives that differ in bytes or exit status, and
-#  check that the new archives decode back to their inputs.
+#  Compare the archives of two builds and check that the new ones decode.
 #
-#    contrib/cmpref.sh <reference balrogg> <new balrogg> <dir>...
-#
-#  LEVELS (default "1 8 16") and JOBS (default: the processors) set the
-#  levels tried and the encodes run at once.
+#    LEVELS="1 8 16" JOBS=... contrib/cmpref.sh <reference balrogg> <new balrogg> <dir>...
 set -eu
 REF=${1:?usage: cmpref.sh <reference balrogg> <new balrogg> <dir>...}
 NEW=${2:?usage: cmpref.sh <reference balrogg> <new balrogg> <dir>...}

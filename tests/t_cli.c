@@ -69,8 +69,6 @@ static const struct regression {
   { NULL, NULL, 0, NULL }
 };
 
-/*  msg32, when set, is the refusal of a build with a 32-bit size_t, which
-    turns the archive down before reading it.  */
 static const struct { const char * name, * msg, * msg32; } ARCREG[] = {
   { "o04-claims-16m-pages.blr", "the Opus stream ran out", NULL },
   { "v02-gaps-claim-2-40.blr", "Ogg gap", NULL },
@@ -242,8 +240,6 @@ static void t_batch(void) {
   { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
   spew(blr[0], (const u8 *) "keep me", 7);
   sprintf(args, "-b e %s %s", copy[0], blr[0]);
-  /*  On DOS the second job's output replaces the extension: it is blr[0]
-      itself, which must be kept, not a new name that must not appear.  */
   { const char * b2 = xt_batch_name(1, blr[0]);
     CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
           xt_file_contains(log, "over the input") &&
@@ -289,8 +285,6 @@ static int temporaries(void) {
   return n;
 }
 
-/*  Interrupt an encode while its temporary exists: the signal must
-    still kill it, and neither the temporary nor the output may stay.  */
 static void t_interrupt(const char * fx, const char * arc) {
   struct timespec ms = { 0, 1000000L };
   int st, i, seen = 0;
@@ -651,7 +645,6 @@ static sz sum_at(const u8 * a, sz n) {
 }
 
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
-/*  Decode to a pipe; env goes before the command, as TMPDIR=dir.  */
 static int piped_env(const char * env, const char * arc, const char * out,
                      const char * log) {
   char cmd[8192];
@@ -674,7 +667,6 @@ static int piped(const char * arc, const char * out, const char * log) {
   return piped_env("", arc, out, log);
 }
 
-/*  The scratch files a decode leaves in a directory.  */
 static int scratch_left(const char * dir) {
   DIR * d = opendir(dir);
   struct dirent * e;
@@ -686,8 +678,6 @@ static int scratch_left(const char * dir) {
   return n;
 }
 
-/*  Decode in to /dev/null and through a pipe, with the temporary directory
-    named or, when the archive needs no scratch file, missing.  */
 static void special_ok(const char * in, const char * what, int scratch) {
   char args[8192], env[4200], dir[4096];
   const char * arc = xt_tmp("sp.blr"), * out = xt_tmp("sp.out");
@@ -836,8 +826,6 @@ static void t_checksum(void) {
 }
 
 #ifndef BLR_DOS
-/*  The trials are named after the temporary written beside arc,
-    .ARC.blr-tmp.XXXXXX, with the random part replaced.  */
 static int mp3_block(const char * arc, int c, int make) {
   char p[4096];
   int k, bad = 0;
@@ -1395,8 +1383,6 @@ static int arc_kind(const char * path) {
   return k;
 }
 
-/*  Encodes IN, expands the archive and compares: the archive kind, -1 when
-    the encoder refuses, -2 when the round trip fails.  */
 static int rt_kind(const char * in, const char * lev, long * size) {
   char args[8192];
   const char * log = xt_tmp("rob.log"), * arc = xt_tmp("rob.blr");
@@ -1427,7 +1413,6 @@ static void reserial(u8 * b, sz n, u32 x) {
   }
 }
 
-/*  Repage to ROOM body bytes; give each of the first NHDR packets a page.  */
 static void repage(obuf * o, const u8 * src, sz len, sz room, int nhdr) {
   u8 * pk = xmalloc(len);
   sz * pl = NULL, npk = 0, cap = 0, gcap = 0, at = 0, got, nb = 0, cur = 0;
@@ -1615,8 +1600,6 @@ static void interleave(obuf * o, const u8 * a, sz na, const u8 * b, sz nb) {
   }
 }
 
-/*  The offset after which every stream of an interleaved file has its
-    headers: three packets for Vorbis, two for Opus.  */
 static sz mix_header_end(const u8 * b, sz n) {
   u32 ser[8];
   int need[8], ns = 0, i, left = 0;
@@ -1706,8 +1689,6 @@ static void t_mixed(void) {
           "Theora, Vorbis and Opus from a muxer at %s: kind %d",
           i ? "-8" : "-1", k));
 
-  /*  Cut anywhere: nothing decodes wrong, and only a cut that leaves no
-      stream its headers is refused.  */
   he = mix_header_end(tvo, nt);
   CHECK(he > 0 && he < nt / 2, "the muxed fixture ends its headers early");
   for (cut = 1; cut < nt; cut += nt / 97 + 1) {
@@ -1807,8 +1788,6 @@ static void t_mux(void) {
   xt_unlink(in);
 }
 
-/*  Every kind of archive decodes to a device and through a pipe: those
-    with gaps, strips or interleaved pages through a scratch file.  */
 static void t_special(void) {
 #ifdef XT_POSIX
   static const struct { const char * name;  int scratch; } F[] = {
@@ -1932,9 +1911,6 @@ static void t_verify(void) {
   xt_unlink(arc);  xt_unlink(ref);  xt_unlink(log);
 }
 
-/*  Matroska and WebM: the file comes back byte for byte, a damaged file
-    is coded or refused but never comes back different, and a damaged
-    archive is refused.  */
 static void t_matroska(void) {
   static const char * const NAMES[] = {
     "mkv_vorbis.mka", "opus_speech.webm", "opus_live51.webm", "av_ffv1.mkv"
@@ -1960,7 +1936,6 @@ static void t_matroska(void) {
     sprintf(args, "--verify -2 e \"%s\" \"%s\"", fx, arc2);
     CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
           "%s: --verify passes and the archive is the same", NAMES[i]);
-    /* damaged inputs */
     b = slurp(fx, &n);
     for (k = 0; k < 6; k++) {
       sz cut = k < 3 ? n * (sz) (k + 1) / 4 : n;
@@ -1980,7 +1955,6 @@ static void t_matroska(void) {
                    NAMES[i], k, rc);
     }
     xfree(b);
-    /* damaged archives */
     b = slurp(arc, &n);
     for (k = 0; k < 6; k++) {
       sz at = 23 + (n - 24) / 6 * (sz) k;
@@ -2026,7 +2000,6 @@ static sz find4(const u8 * b, sz n, sz from, const char * id) {
   return n;
 }
 
-/*  Count a Matroska archive's pieces, or 0.  */
 static int mkv_pieces(const char * path) {
   sz n, at = 23;
   u8 * b = slurp(path, &n);
@@ -2041,10 +2014,6 @@ static int mkv_pieces(const char * path) {
   return k;
 }
 
-/*  A long Matroska file in a segment of unknown size: the clusters of a
-    small one three times over between two Void elements of 10 MiB, then
-    bytes that are no element.  It comes back byte for byte in pieces, cut
-    short too, and the same on every run.  */
 static void t_matroska_long(void) {
   static const char TAIL[] = "these bytes are not Matroska";
   const char * fx = xt_fixture(xt_data, "mkv_vorbis.mka");
@@ -2088,9 +2057,9 @@ static void t_matroska_long(void) {
         "--verify passes and the archive is the same");
   {
     sz cuts[3];
-    cuts[0] = k - (end - c0) / 2;   /* inside the last clusters */
-    cuts[1] = c0 + (end - c0) + vn / 2;  /* inside a Void */
-    cuts[2] = (sz) MKV_PIECE + 5;   /* at a piece's edge */
+    cuts[0] = k - (end - c0) / 2;
+    cuts[1] = c0 + (end - c0) + vn / 2;
+    cuts[2] = (sz) MKV_PIECE + 5;
     for (r = 0; r < 3; r++) {
       spew(cut, f, cuts[r]);
       xt_unlink(arc2);  xt_unlink(out);

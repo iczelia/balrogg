@@ -12,9 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  The library: its calls against the command's archives, several threads
-    at once, and its errors, which must come back without leaks or exits.  */
-
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -37,13 +34,9 @@ static const char * const NAMES[] = {
   "tiny.ogg", "chain3.ogg", "surround51.ogg", "silence_st_64k.opus",
   "silk_mono_16k.opus", "hyb_mono_40k.opus", "surround51.opus",
   "cbr128_tags.mp3", "lsf22_mono.mp3", "free_32k.mp3", "short_m25_ape.mp3",
-  /* SILK, a multiplexed file, cut files, leading junk and Matroska */
   "silk_st_fec_40ms.opus", "silk_speech_12k.opus", "theora_vorbis.ogv",
   "vorbis_cut.ogg", "opus_cut.opus", "id3:sweep.ogg", "mkv_vorbis.mka",
-  /* interleaved streams: two Vorbis, a chain of Vorbis with Opus, and
-     Theora, Vorbis and Opus */
   "mux_vv.ogg", "mux_vo_chain.ogg", "theora_vorbis_opus.ogv",
-  /* FLAC: native, behind ID3v2 tags, and in Ogg */
   "mono8_ff12.flac", "id3_tags_st.flac", "id3:ms_ff.flac", "st_ogg.oga"
 };
 #define N (sizeof NAMES / sizeof *NAMES)
@@ -52,7 +45,6 @@ typedef struct { unsigned char * b;  size_t n; } buf;
 
 static buf in[N], arc[N];
 
-/*  "id3:NAME" is NAME behind an ID3v2 tag of 256 zero bytes.  */
 #define ID3_PAD 256
 
 static buf load(const char * dir, const char * name) {
@@ -80,8 +72,6 @@ static buf load(const char * dir, const char * name) {
   return r;
 }
 
-/*  cmd.exe drops the first and the last quote of a command that holds more
-    than two, so the whole command goes in one more pair there.  */
 static int run_cmd(const char * cmd) {
 #ifdef _WIN32
   char w[8320];
@@ -103,8 +93,6 @@ static int same(const void * a, size_t an, const buf * b) {
   return an == b->n && (!an || !memcmp(a, b->b, an));
 }
 
-/*  Encode and decode every file with one handle, and check the archives
-    against the ones the command writes.  */
 static void t_single(const char * data, const char * bin) {
   blr * h = blr_new(NULL);
   blr_options o;
@@ -271,7 +259,6 @@ static void t_callbacks(void) {
   blr_free(h);
 }
 
-/*  Damaged and hostile inputs, and a budget too small to work in.  */
 static void t_errors(void) {
   blr_options o;
   blr * h;
@@ -348,8 +335,6 @@ static void t_verify(void) {
   blr_free(h);
 }
 
-/*  A file whose archive would be larger than itself is stored, and a
-    stored archive decodes through the library like any other.  */
 static void t_stored(const char * data, const char * bin) {
   blr_options o;
   blr * h;

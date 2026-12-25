@@ -12,9 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  A FLAC frame read to its fields and signals, and written back from them:
-    the two must give the same bytes, or the frame is kept as it is.  */
-
 #include "flac/fl.h"
 
 typedef int64_t i64;
@@ -130,7 +127,6 @@ int fl_sub_bps(const fl_frame * f, int ch) {
   return f->bps + side;
 }
 
-/*  Bits, most significant first; reads past the end give zeros and set bad.  */
 typedef struct { const u8 * b;  sz n, pos;  int bad; } br;
 
 static INLINE uint64_t br_win(const br * r) {
@@ -361,7 +357,6 @@ int fl_modelable(fl_blk * k) {
   return 1;
 }
 
-/*  fwd 0: the subframe signals to left and right; 1: back.  */
 void fl_stereo(fl_blk * k, int fwd) {
   const fl_frame * f = &k->f;
   i32 * a = k->sig[0], * b = k->sig[1], * l = k->x[0], * r = k->x[1];
@@ -415,7 +410,6 @@ int fl_residual(const fl_sub * s, const i32 * sig, u32 bs, i32 * res) {
   return 1;
 }
 
-/*  Bits out, most significant first, to the block's growing buffer.  */
 typedef struct { fl_blk * k;  sz len;  uint64_t acc;  int nb; } bw;
 
 static INLINE void bw_byte(bw * w, u8 v) {
@@ -480,8 +474,6 @@ static void sub_write(bw * w, const fl_sub * s, u32 bs, const i32 * sig,
   }
 }
 
-/*  The frame from k->f, its signals and partition fields; CRCs are worked
-    out unless marked bad, when the recorded ones are written.  */
 sz fl_write(fl_blk * k) {
   fl_frame * f = &k->f;
   bw w;

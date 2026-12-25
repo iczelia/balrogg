@@ -26,7 +26,6 @@ static inline int read_le32(blr_file * f, long at, u32 * v) {
 
 #define BSTREAM_SIZE 0x10000
 
-/*  A buffered cursor over a file: base is the file offset of b.  */
 typedef struct {
   blr_file * f;
   u8 * p, * e;

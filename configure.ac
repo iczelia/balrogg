@@ -162,9 +162,7 @@ AC_SUBST([BLR_WIN_LDFLAGS])
 AC_SUBST([BLR_WIN_ENTRY])
 AM_CONDITIONAL([BLR_WIN_LEGACY], [test "x$blr_win_target" = "xwin95"])
 
-dnl  Thread-local storage lets operations run on several threads at once
-dnl  in one process, as the library and the 7-Zip plugin do.  MS-DOS and
-dnl  the freestanding Windows runtime run one operation at a time.
+dnl  MS-DOS and the freestanding Windows runtime have no threads.
 blr_threads=no
 if test "x$blr_is_dos" != "xyes" && test "x$blr_is_windows" != "xyes"; then
   AC_CACHE_CHECK([for __thread], [blr_cv_tls],
@@ -325,10 +323,7 @@ if test -z "$BLR_TIMEOUT_PROG"; then
 fi
 AC_SUBST([BLR_TIMEOUT_PROG])
 
-dnl  The 7-Zip codec and the shared library: position-independent objects
-dnl  with the normal C runtime and threads, linked as shared objects by
-dnl  ordinary automake rules.  `make plugin` and `make shared` build them
-dnl  on demand; the options add them to `make`.
+dnl  The 7-Zip codec and the shared library.
 AC_ARG_ENABLE([plugin],
   [AS_HELP_STRING([--enable-plugin],
     [build the 7-Zip codec (balrogg.so or balrogg.dll) with make])],

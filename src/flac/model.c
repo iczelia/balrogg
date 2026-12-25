@@ -12,14 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  The samples of a FLAC stream, coded one at a time.  A least-squares
-    predictor over the channel's past and its neighbour's, a cascade of
-    sign-LMS filters over what it leaves, and a second least-squares stage
-    that weighs those against FLAC's own predictor give a guess; the miss is
-    coded by its length, top bits and sign, each bit from a mix of counters
-    chosen by how large the misses have lately been.  Integers only, so the
-    same on every machine.  */
-
 #include "flac/fm.h"
 #include "coder/acm.h"
 #include "sys/cpu.h"
@@ -31,8 +23,6 @@
 #define FM_SSE2 0
 #endif
 
-/*  Built a second time for AVX2, which runs when the CPU has it: integers
-    only, so the two give the same numbers.  */
 #if defined(BLR_CM_AVX2)
 #include <immintrin.h>
 #define FM_AVX2 1
@@ -105,9 +95,6 @@ struct fl_mdl {
 
 #if !FM_AVX2
 static const fl_cfg CFGS[] = {
-  /* on om kk fs   nn                ns            gn gk sse o2
-     o2: a second OLS for the GLS, its forgetting shift in the low four
-     bits and a quarter of its order above them (none: the first's).  */
   {  8,  2, 6, 9, {   16,   0,  0 }, { 11,  0,  0 }, 5, 4, 0, 0 },
   {  8,  8, 6, 9, {  256,  16,  0 }, { 13, 11,  0 }, 5, 4, 0, 0 },
   { 12,  8, 7, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
@@ -122,7 +109,6 @@ const fl_cfg * fl_cfg_of(int cfg) {
 }
 #endif
 
-/*  Soft floats for the solves: m * 2^e, |m| in [2^61, 2^62) or zero.  */
 static INLINE i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
 
 static INLINE int ilog64(uint64_t v) {
@@ -133,8 +119,6 @@ static INLINE int ilog64(uint64_t v) {
 #endif
 }
 
-/*  m * 2^e brought to the form, given s = ilog2|m| - 62: both shifts are
-    made and one kept, so that no branch waits on m.  */
 static INLINE sf sfsh(i64 m, int e, int s) {
   sf r;
   i64 dn = m >> (s & 63), up = (i64) ((uint64_t) m << (-s & 63));
@@ -155,7 +139,6 @@ static INLINE sf sfn(i64 m, int e) {
   return sfsh(m, e, ilog64(uabs64(m)) - 62);
 }
 
-/*  The same for |m| <= 2^62, by compares where m is near the top.  */
 static INLINE sf sfn62(i64 m, int e) {
   uint64_t a = uabs64(m);
   sf r;
@@ -167,7 +150,6 @@ static INLINE sf sfn62(i64 m, int e) {
   return sfsh(m, e, ilog64(a) - 62);
 }
 
-/*  The halves are within [2^30, 2^31], their product within [2^60, 2^62].  */
 static INLINE sf sfmul(sf a, sf b) {
   i64 p = (a.m >> 31) * (b.m >> 31);
   uint64_t u = uabs64(p);
@@ -206,11 +188,6 @@ static INLINE i64 sffix(sf a, int q, i64 lim) {
   return cl64(a.m >> -sh, lim);
 }
 
-/*  A w = b for the symmetric A in m->A (lower triangle), by LDL' with a
-    small ridge; w keeps its old value when the answer is out of range.
-    Each entry of L starts as A's and has its terms taken off in the order
-    of k as soon as column k is done, so the rows' chains run side by side
-    and come out as they would one at a time.  */
 #if !FM_AVX2
 static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
   i64 (*A)[NA] = m->A, em = 1;
@@ -243,8 +220,6 @@ static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
   Fi(n, w[i] = (i32) sffix(y[i], 16, (i64) 1 << 26));
 }
 #else
-/*  The same four rows at a time: L by columns, mantissas and exponents
-    apart.  Lanes above the diagonal or past n compute what is not used.  */
 typedef struct { __m256i m, e; } sf4;
 
 #define V1(x) _mm256_set1_epi64x(x)
@@ -268,8 +243,6 @@ static INLINE __m256i vabs64(__m256i x) {
   return _mm256_sub_epi64(_mm256_xor_si256(x, s), s);
 }
 
-/*  ilog2 of each lane in [1, 2^63), from the exponents of its halves made
-    into doubles, which hold them exactly.  */
 static INLINE __m256i vilog(__m256i u) {
   const __m256i k = V1(0x4330000000000000);
   const __m256d kd = _mm256_castsi256_pd(k);
@@ -283,7 +256,6 @@ static INLINE __m256i vilog(__m256i u) {
                             _mm256_cmpeq_epi64(hi, _mm256_setzero_si256()));
 }
 
-/*  sfsh on four lanes, s at most 1; z marks the lanes that are zero.  */
 static INLINE sf4 vsh(__m256i m, __m256i e, __m256i s, __m256i z) {
   sf4 r;
   __m256i up = _mm256_sllv_epi64(m, _mm256_sub_epi64(_mm256_setzero_si256(), s));
@@ -297,7 +269,6 @@ static INLINE sf4 vsh(__m256i m, __m256i e, __m256i s, __m256i z) {
   return r;
 }
 
-/*  a times b, given b's half mantissa in every lane and b.e + 62.  */
 static INLINE sf4 vmul(sf4 a, __m256i bh, __m256i be) {
   __m256i p = _mm256_mul_epi32(_mm256_srli_epi64(a.m, 31), bh);
   __m256i u = vabs64(p);
@@ -415,7 +386,6 @@ static void ols_solve(fl_mdl * m, ols * o) {
   ldl(m, b, n + x, o->w);
 }
 
-/*  c[k] += u[k] v - c[k] / 2^fs, the sums the solves are made of.  */
 static INLINE void decay(i64 * c, const i32 * u, i32 v, int n, int fs) {
   int k = 0;
 #if FM_AVX2
@@ -661,8 +631,6 @@ i32 fl_mdl_sample_avx2(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint,
                        i32 x, int bps);
 #endif
 
-/*  One sample of channel ch: coded as (x >> t) unless the hint is exact;
-    every filter then learns it.  */
 #if !FM_AVX2
 static INLINE
 #endif

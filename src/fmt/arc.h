@@ -33,12 +33,8 @@
 #define ARC_KXM       0x40
 #define ARC_KEXT      0x80
 #define ARC_KSTORE    0x81
-/*  Matroska: a kind no Ogg, MP3 or module archive uses (a codec bit
-    with the extension bit).  */
 #define ARC_KMKV      0x83
-/*  One piece of a Matroska file on its own, as the frame format holds it.  */
 #define ARC_KMKVP     0x8B
-/*  FLAC: another kind no other archive uses, without the Opus bit.  */
 #define ARC_KFLAC     0x89
 #define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)

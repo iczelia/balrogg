@@ -12,9 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  The library's calls: each runs the command's dispatcher in an operation
-    of its own, on files that live in memory.  */
-
 #define BLR_ALLOW_FREE 1
 #include "balrogg.h"
 #include "dispatch.h"
@@ -61,7 +58,6 @@ size_t blr_peak(const blr * h) { return h ? h->peak : 0; }
 
 const char * blr_version(void) { return PACKAGE_VERSION; }
 
-/*  Errors are kept, not printed.  */
 static void quiet(void * ctx, const char * msg) { (void) ctx;  (void) msg; }
 
 typedef struct {

@@ -12,10 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  FLAC files, native and in Ogg: the tags before the stream, the metadata
-    blocks, then the frames, each modelled when it reads and writes back
-    the same, else kept as bytes, as is anything between or after them.  */
-
 #include "flac/side.h"
 #include "fmt/arc.h"
 #include "fmt/cmt.h"
@@ -33,7 +29,6 @@ enum { EL_FRAME, EL_RAW, EL_META, EL_END, EL_MAP = EL_END };
 enum { NM_LEN, NM_PRE, NM_META, NM_RAW, NM_STR, NM_PIC, NM_SEEK, NM_SEEK2,
        NM_PAGES, NM_N };
 
-/*  An Ogg page of the input: where it is and the fields of its header.  */
 typedef struct {
   sz off;
   uint64_t gran;
@@ -41,8 +36,6 @@ typedef struct {
   u8 type, nseg, crcok;
 } fpage;
 
-/*  The segments of packets coded but not yet put in pages, each with the
-    samples of the packet it ends (or none), and on decoding their bytes.  */
 typedef struct {
   u8 * lace;
   uint64_t * smp;
@@ -78,8 +71,6 @@ typedef struct {
 
 static const mdl_cfg NCFG = { 5, 0, 0, 8, 1, 0 };
 
-/*  ----  input windows (encoder) and output (decoder)  ----  */
-
 static const u8 * see(fx * x, sz at, sz n) {
   if (x->in->memory) return x->in->memory + at;
   if (at >= x->wat && at - x->wat + n <= x->wn) return x->wb + (at - x->wat);
@@ -107,8 +98,6 @@ static u8 * scratch(fx * x, sz n) {
   x->t = xgrow(x->t, &x->tcap, n + 1, 1, 4096);
   return x->t;
 }
-
-/*  ----  symmetric primitives  ----  */
 
 static u8 xbyte(fx * x, int set, int ctx, u8 v) {
   u16 * p = x->bp[set][ctx];
@@ -144,8 +133,6 @@ static uint64_t xnum64(fx * x, int m, uint64_t v) {
 }
 
 static int xbit(fx * x, u32 * s, int b) { return fl_bit(&x->rc, s, b); }
-
-/*  ----  metadata  ----  */
 
 typedef struct { fx * x;  const u8 * in;  u8 * out;  sz n, at; } cmt_shim;
 
@@ -284,7 +271,6 @@ done:
   }
 }
 
-/*  A block: its header (h, four bytes) and body; the decoder writes both.  */
 static void meta_block(fx * x, u8 * h, const u8 * body, int ogg) {
   int dec = x->rc.d != NULL, type;
   u32 n = dec ? 0 : (u32) h[1] << 16 | (u32) h[2] << 8 | h[3];
@@ -305,8 +291,6 @@ static void meta_block(fx * x, u8 * h, const u8 * body, int ogg) {
   meta_body(x, type, b, n);
   if (dec) put(x, b, n);
 }
-
-/*  ----  frames  ----  */
 
 static void need_side(fx * x) {
   if (!x->S) {
@@ -330,8 +314,6 @@ static int stereo_ok(fl_blk * k) {
   return 1;
 }
 
-/*  How many bytes of b make a frame the model takes: 0 when none, and
-    *len the bytes of a frame that reads but cannot be modelled.  */
 static sz frame_at(fx * x, const u8 * b, sz n, sz * len) {
   sz m;
   *len = 0;
@@ -357,7 +339,6 @@ static sz code_frame(fx * x) {
   return m;
 }
 
-/*  n bytes kept as they are: from the input at at, or from b when set.  */
 static sz code_raw(fx * x, sz at, const u8 * b, sz n) {
   u8 * t;
   int prev = 0;
@@ -385,8 +366,6 @@ static int el_code(fx * x, int prev, int el) {
   return (int) fl_sym(&x->rc, x->el[prev], 2, (u32) el);
 }
 
-/*  ----  native streams  ----  */
-
 static sz id3_len(const u8 * b, sz n) {
   if (n < 10 || memcmp(b, "ID3", 3) || b[3] == 0xFF || b[4] == 0xFF ||
       (b[6] | b[7] | b[8] | b[9]) & 0x80)
@@ -412,8 +391,6 @@ static sz native_start(blr_file * f) {
   return memcmp(b, "fLaC", 4) ? SIZE_MAX : at;
 }
 
-/*  The metadata must chain to its last block inside the file, with
-    STREAMINFO first, or the file is refused.  */
 static int native_valid(blr_file * f, sz at) {
   u8 h[4];
   int first = 1;
@@ -430,7 +407,6 @@ static int native_valid(blr_file * f, sz at) {
   }
 }
 
-/*  The next offset after at where a frame reads with both CRCs right.  */
 static sz resync(fx * x, sz at) {
   sz len = x->in->len;
   for (at++; at + 6 <= len;) {
@@ -510,12 +486,6 @@ static void native_dec(fx * x) {
   blr_progress_end();
 }
 
-/*  ----  Ogg streams  ----  */
-
-/*  A page is the next nseg segments of the packets coded so far: the coder
-    codes nseg, then packets until that many segments wait, then the rest
-    of the header against what those segments tell.  */
-
 static void q_push(fx * x, sz len, int open, uint64_t smp) {
   fqueue * q = &x->q;
   sz n = open ? len / 255 : len / 255 + 1, i;
@@ -533,7 +503,6 @@ static void q_push(fx * x, sz len, int open, uint64_t smp) {
   q->ln += n;
 }
 
-/*  The packet b (encoder) of len bytes; open when it runs past the end.  */
 static void ogg_packet(fx * x, const u8 * b, sz len, int open, int * prev) {
   int dec = x->rc.d != NULL, el = EL_RAW;
   uint64_t smp = 0;
@@ -580,7 +549,6 @@ static void ogg_packet(fx * x, const u8 * b, sz len, int open, int * prev) {
   q_push(x, len, open, smp);
 }
 
-/*  The header of a page with its nseg segments waiting in the queue.  */
 static void ogg_head(fx * x, fpage * p, int first) {
   fqueue * q = &x->q;
   int done = 0, i;
@@ -602,7 +570,6 @@ static void ogg_head(fx * x, fpage * p, int first) {
   else p->crcok = 1;
 }
 
-/*  The pages from the start of f in one stream, with their segments.  */
 static fpage * ogg_scan(blr_file * f, sz * np, u8 ** lace, sz * nl, sz * end) {
   fpage * pg = NULL;
   u8 * page = xmalloc(OGG_HDRMIN + 255 + 255 * 255);
@@ -631,7 +598,6 @@ static fpage * ogg_scan(blr_file * f, sz * np, u8 ** lace, sz * nl, sz * end) {
   return pg;
 }
 
-/*  Reads len bytes of packet data from offset at of the pages' bodies.  */
 typedef struct { const fpage * pg;  sz np, i;  uint64_t base; } fbody;
 
 static void body_read(fx * x, fbody * c, const u8 * lace, sz * lat,
@@ -733,8 +699,6 @@ static void ogg_dec(fx * x) {
   blr_progress_end();
   xfree(page);
 }
-
-/*  ----  archives  ----  */
 
 static void put_head(u8 * h, int eng, int cfg, uint64_t n) {
   memcpy(h, ARC_MAGIC, ARC_MAGLEN);

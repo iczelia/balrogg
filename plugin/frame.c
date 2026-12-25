@@ -12,13 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  The frame coder.  The encoder scans its input for files balrogg can
-    code; each candidate is copied out and coded, on a pool of threads when
-    there are several, and the records are written in input order.  What
-    becomes a candidate and how raw runs are cut depend only on the bytes,
-    never on how they arrive or on the threads, so the output is the same
-    for any thread count.  */
-
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -42,12 +35,6 @@
 #else
 #include <unistd.h>
 #endif
-/*  glibc moves its mmap threshold up to the largest block freed, after
-    which the pieces' and models' blocks of many MiB come from the heaps of
-    the threads' arenas and stay there, scattered, long after they are
-    freed: half again the budget on eight threads.  A fixed threshold of a
-    MiB maps them and gives them back.  It holds for the whole process,
-    whose own large buffers are mapped either way.  */
 #if defined(__GLIBC__)
 #include <malloc.h>
 #define BIG_MAPPED() mallopt(M_MMAP_THRESHOLD, 1 << 20)
@@ -55,38 +42,34 @@
 #define BIG_MAPPED() ((void) 0)
 #endif
 
-#define RAWMAX ((size_t) 1 << 20)     /* longest raw record */
-#define CANDMAX ((size_t) 256 << 20)  /* longest file coded by default */
-#define CANDMIN ((size_t) 512)        /* shortest file coded */
-#define LOOK 1084                     /* look-ahead of a candidate test */
-#define FLIGHT ((size_t) 512 << 20)   /* most bytes held by records in flight */
+#define RAWMAX ((size_t) 1 << 20)
+#define CANDMAX ((size_t) 256 << 20)
+#define CANDMIN ((size_t) 512)
+#define LOOK 1084
+#define FLIGHT ((size_t) 512 << 20)
 #define ARCMAX ((uint64_t) CANDMAX + (CANDMAX >> 3) + (1 << 20))
 #define MIB ((size_t) 1 << 20)
-/*  The most one file's coding may take with the default budget.  */
 #define JOBMAX (sizeof (size_t) < 8 ? (size_t) 768 << 20 : (size_t) 1 << 30)
-#define NEEDMAX ((uint64_t) 1 << 40)  /* most memory a record may claim */
+#define NEEDMAX ((uint64_t) 1 << 40)
 
 enum { T_END = 0, T_RAW = 1, T_CODED = 2 };
 enum { K_NONE, K_OGG, K_MP3, K_MOD, K_IT, K_S3M, K_XM, K_MKV, K_VORBIS, K_OPUS,
        K_N };
 
-/*  A piece of a Matroska file: its track and packets.  */
 typedef struct {
   mkv_track t;
   mkv_pkt * pk;  size_t np;
   uint64_t start;
 } mkvjob;
 
-/*  An item is a record in output order: raw bytes ready to go, or a
-    file waiting for a worker.  */
 typedef struct item {
   struct item * next, * qnext;
-  unsigned char * in;  size_t n;      /* job input */
-  unsigned char * out;  size_t outn;  /* bytes to write */
-  uint64_t orig;                      /* decoder: the length to expect */
-  size_t held;                        /* bytes it counts in the flight */
-  size_t need;                        /* memory: measured, or recorded */
-  int job, done, err, coded, lossy;   /* lossy: Ogg or MP3, not a module */
+  unsigned char * in;  size_t n;
+  unsigned char * out;  size_t outn;
+  uint64_t orig;
+  size_t held;
+  size_t need;
+  int job, done, err, coded, lossy;
   int kind;
   mkvjob * mk;
   char msg[160];
@@ -94,11 +77,8 @@ typedef struct item {
 
 struct blrf {
   int enc, err, level, nthr;
-  /* the memory budget: the whole, one file's most, the longest file coded
-     and the bytes records may hold; reserved by running jobs */
   size_t budget, jobmax, candmax, flightcap, resv, wcap, fixed;
   int running, excl;
-  /* the most a file of each kind took, and a piece beyond its length */
   size_t seen[K_N], pseen[K_N];
   unsigned long again;
   blrf_write_fn wr;  void * wctx;
@@ -106,33 +86,25 @@ struct blrf {
   uint64_t tin, tout;
   u32 crc;
   unsigned long ncoded, nraw;
-  /* items in output order, and the job queue */
   item * head, * tail, * qhead, * qtail;
   size_t flight;  int nflight;
   int stop;
   thr_mutex mu;  thr_cond cv;
   thr_t thr[64];  int nlive;
-  /* encoder input window: b[0] is at absolute offset base */
   unsigned char * b;  size_t cap, len;
   uint64_t base, pos, raw;
   int eof, started;
-  /* a candidate walk that needs more input */
   int wkind;  uint64_t wstart, wat, wend;  u32 wkey;  int wopen;
   u32 wser[16];
-  /* decoder parse state */
   int st;  unsigned char hdr[5];  int nhdr;
   uint64_t v[3];  int nv, vshift, vcount;
   uint64_t left;  item * cur;
   unsigned char crcb[4];  int ncrc;
   int tag;
-  /* a Matroska file starting at mks: 1 while its track is looked for,
-     2 while it is cut into pieces, the walk at its end with mkend */
   mkv_walk mw;  int mkv, mkend;  uint64_t mks;
-  int okind;  /* the codec of the Ogg file found */
+  int okind;
 };
 
-/*  Bytes that may start a file, or sit where a module's signature does:
-    1 a first byte, 2 the first and 4 the last of a MOD tag.  */
 static unsigned char ANC[256];
 static void anc_init(void);
 
@@ -142,7 +114,7 @@ void blrf_options_default(blrf_options * o) {
 
 static uint64_t phys_mem(void) {
 #if defined(_WIN32)
-  MEMORYSTATUS m;  /* not ...Ex: Windows 95 has only this */
+  MEMORYSTATUS m;
   m.dwLength = sizeof m;
   GlobalMemoryStatus(&m);
   if (m.dwTotalPhys) return (uint64_t) m.dwTotalPhys;
@@ -153,9 +125,6 @@ static uint64_t phys_mem(void) {
   return (uint64_t) 4 << 30;
 }
 
-/*  The budget.  Given one, it rules everything, what is coded too.  The
-    default comes from the thread count, capped by half the memory, and
-    only spaces the jobs out: what is coded then depends on no machine.  */
 static void plan(blrf * f, size_t mib) {
   uint64_t b, lim = sizeof (size_t) < 8 ? (uint64_t) 1 << 30 : (uint64_t) 1 << 40;
   if (mib) {
@@ -207,8 +176,6 @@ static size_t var_len(uint64_t v) {
   return n;
 }
 
-/* ---------------------------------------------------------------- output */
-
 static void emit(blrf * f, const void * p, size_t n) {
   if (f->err || !n) return;
   if (!f->enc) f->crc = crc32c(f->crc, p, n);
@@ -227,7 +194,6 @@ static void item_free(item * it) {
   free(it->in);  free(it->out);  mkvjob_free(it->mk);  free(it);
 }
 
-/*  A job is done: its input is gone and its output counts instead.  */
 static void finish(blrf * f, item * it) {
   f->flight -= it->held;
   it->held = it->outn;
@@ -239,8 +205,6 @@ static void drain_all(blrf * f) {
   while (f->head && !f->err) drain(f, 1);
 }
 
-/*  Write the finished items at the head; with wait, first wait for the
-    head to finish.  Called with the lock held.  */
 static void drain(blrf * f, int wait) {
   for (;;) {
     item * it = f->head;
@@ -270,12 +234,6 @@ static void drain(blrf * f, int wait) {
   }
 }
 
-/* -------------------------------------------------------------- the jobs */
-
-/*  The bytes of p that do not repeat an earlier stretch of 32 bytes: what
-    a dictionary coder after the filter could not take away from a lossy
-    stream.  Real recordings leave nearly all of it; a synthetic file of
-    one frame over and over leaves little, and is better kept raw.  */
 #define REP_BITS 16
 static size_t fresh(const unsigned char * p, size_t n) {
   u32 * tab = calloc((size_t) 1 << REP_BITS, sizeof *tab);
@@ -303,8 +261,6 @@ static size_t fresh(const unsigned char * p, size_t n) {
   return left;
 }
 
-/*  The memory a file's model takes, in MiB, by its kind and the effort:
-    measured peaks, rounded up.  */
 static size_t model_mib(int kind, int level) {
   int hi = level > 12, mid = level > 8;
   switch (kind) {
@@ -323,9 +279,6 @@ static blr * new_handle(blrf * f, size_t cap) {
   return blr_new(&o);
 }
 
-/*  Encode one candidate under a cap; keep it raw when balrogg refuses it,
-    does not make it smaller, or leaves more than its fresh bytes.  1 when
-    the cap was too small and nothing was done.  */
 static int job_enc(blrf * f, item * it, size_t cap) {
   void * a = NULL;
   size_t an = 0, rawn = 1 + var_len(it->n) + it->n, needk;
@@ -377,8 +330,6 @@ static int job_enc(blrf * f, item * it, size_t cap) {
   return 0;
 }
 
-/*  Decoding has no cap: the encoder wrote this record within its budget,
-    and the decoder makes room by running fewer jobs at once.  */
 static void job_dec(blrf * f, item * it) {
   void * o = NULL;
   size_t on = 0;
@@ -394,17 +345,6 @@ static void job_dec(blrf * f, item * it) {
   free(it->in);  it->in = NULL;  it->n = 0;
 }
 
-/*  What a job reserves of the budget.  A file: what its kind was measured
-    to take until one is seen, then a quarter more than the most seen,
-    and three times its length for its bytes, its archive and their copy.
-    A Matroska piece: the same until a piece of its kind is seen, then an
-    eighth more than its length and the most a piece took beyond its own,
-    for a piece's peak is the model and buffers about as long as the
-    piece.  Its bytes are in the flight, and its archive is copied out
-    after the model is gone, which twice the piece covers.  The decoder:
-    what the record says its coding took, less the archive, which the
-    flight holds, and at least twice the bytes it gives.  A test may fix
-    it.  */
 static size_t reserve(blrf * f, const item * it) {
   size_t r, s = it->mk ? f->pseen[it->kind] : 0;
   if (!f->enc) {
@@ -426,9 +366,6 @@ static size_t reserve(blrf * f, const item * it) {
   return r < f->jobmax ? r : f->jobmax;
 }
 
-/*  Run a job once the budget has room for it, with the lock held: jobs
-    wait while others hold the room; one that fails within its share runs
-    again alone with the most one file may take.  */
 static void run_job(blrf * f, item * it) {
   size_t r;
   while (r = reserve(f, it), f->excl ||
@@ -471,8 +408,6 @@ static void worker(void * p) {
   thr_unlock(&f->mu);
 }
 
-/*  Queue an item; a job runs at once when there are no workers.  Holds
-    the flight down by writing what is finished first.  */
 static void submit(blrf * f, item * it) {
   thr_lock(&f->mu);
   drain(f, 0);
@@ -557,13 +492,9 @@ void blrf_stats(const blrf * f, uint64_t * in, uint64_t * out,
 
 unsigned long blrf_again(const blrf * f) { return f ? f->again : 0; }
 
-/* ------------------------------------------------------------ detection */
-
 
 enum { P_NO, P_YES, P_NEED, P_MKV };
 
-/*  An Ogg page at p with a avail bytes: 1 and its size, 0, or -1 for
-    more bytes.  */
 static int page_at(const unsigned char * p, size_t avail, size_t * size) {
   size_t n, i, body = 0;
   if (avail < 27) return -1;
@@ -577,8 +508,6 @@ static int page_at(const unsigned char * p, size_t avail, size_t * size) {
   return 1;
 }
 
-/*  A Layer III frame header: its length, and in key the fields every
-    frame of a file shares.  */
 static size_t mpa_frame(u32 h, u32 * key) {
   static const u16 BR[2][16] = {
     { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 },
@@ -594,8 +523,6 @@ static size_t mpa_frame(u32 h, u32 * key) {
          (h >> 9 & 1);
 }
 
-/*  Frames sharing key from p: how many in a row, at most want, and in
-    *end the end of the last; -1 when the bytes run out first.  */
 static int mpa_run(const unsigned char * p, size_t avail, u32 key, int want,
                    size_t * end) {
   size_t at = 0;
@@ -621,8 +548,6 @@ static int id3_tag(const unsigned char * p, size_t avail, size_t * size) {
   return 1;
 }
 
-/*  The bytes of a module counted from its header, or 0 when it is not
-    one; P_NEED-style -1 when more input is needed.  */
 static int64_t it_size(const unsigned char * p, size_t avail) {
   size_t on, inn, sn, pn, tab, i, end;
   if (avail < 0xC0) return -1;
@@ -659,8 +584,6 @@ static int64_t it_size(const unsigned char * p, size_t avail) {
     len = rd32l(s + 48);  at = rd32l(s + 72);
     if (len > CANDMAX || at > CANDMAX) return 0;
     if (s[18] & 8) {
-      /* compressed: blocks of 0x8000 or 0x4000 samples, each led by its
-         16-bit length, per channel */
       size_t per = s[18] & 2 ? 0x4000 : 0x8000, nb, b;
       nb = (len + per - 1) / per * (s[18] & 4 ? 2 : 1);
       for (b = 0; b < nb; b++) {
@@ -756,7 +679,6 @@ static int64_t mod_size(const unsigned char * p, size_t avail) {
   return (int64_t) end;
 }
 
-/*  Does a file start at p?  1 with its kind, 0, or -1 for more bytes.  */
 static int anchor(const unsigned char * p, size_t avail, int eof) {
   if (avail < LOOK && !eof) return -1;
   if (avail >= 4) {
@@ -775,7 +697,6 @@ static int anchor(const unsigned char * p, size_t avail, int eof) {
   return 0;
 }
 
-/*  The codec a BOS page of size bytes begins: 1 Vorbis, 2 Opus, or 0.  */
 static u32 ogg_codec(const unsigned char * p, size_t size) {
   size_t at = 27 + (size_t) p[26];
   if (!p[26] || size < at + 8) return 0;
@@ -784,9 +705,6 @@ static u32 ogg_codec(const unsigned char * p, size_t size) {
   return 0;
 }
 
-/*  Walk an Ogg file from the scan position: its pages up to the first
-    one that is not valid, belongs to no open stream, or starts a link of
-    another codec.  */
 static int walk_ogg(blrf * f, uint64_t * end) {
   for (;;) {
     size_t at = (size_t) (f->wat - f->base), size = 0, i;
@@ -799,7 +717,6 @@ static int walk_ogg(blrf * f, uint64_t * end) {
     for (i = 0; i < (size_t) f->wopen; i++) if (f->wser[i] == ser) k = (int) i;
     if (p[5] & 2) {
       if (k >= 0) break;
-      /* a chained link must be of the first link's codec */
       if (f->wat > f->wstart && !f->wopen && ogg_codec(p, size) != f->wkey)
         break;
       if (f->wopen == 16) break;
@@ -813,8 +730,6 @@ static int walk_ogg(blrf * f, uint64_t * end) {
   return P_YES;
 }
 
-/*  Walk MP3 frames sharing a key, across a short gap of junk, and the
-    APE and ID3v1 tags after them; stop at an ID3v2 tag.  */
 static int walk_mp3(blrf * f, uint64_t * end) {
   for (;;) {
     size_t at = (size_t) (f->wat - f->base), avail = f->len - at, len, g;
@@ -833,7 +748,6 @@ static int walk_mp3(blrf * f, uint64_t * end) {
       if (f->wat - f->wstart > f->candmax) return P_NO;
       continue;
     }
-    /* a gap: resynchronise within 1 KiB on three frames */
     if (avail < 1024 + 4096 && !f->eof) return P_NEED;
     for (g = 1; g < 1024 && g + 4 <= avail; g++) {
       size_t e;
@@ -859,9 +773,6 @@ static int walk_mp3(blrf * f, uint64_t * end) {
   return P_YES;
 }
 
-/*  A Matroska file is coded in the pieces the library cuts it into, each
-    a record of its own, so that no more than a piece is ever held; the
-    first must find the track within MKV_FIND bytes.  */
 #define MKV_FIND (2 * MKV_PIECE)
 
 static int mkv_go(blrf * f, uint64_t stop) {
@@ -878,7 +789,6 @@ static void mkv_stop(blrf * f) {
   f->mkv = 0;
 }
 
-/*  Walk to the track: P_MKV once it is found, P_NEED, or P_NO.  */
 static int mkv_find(blrf * f) {
   int r = mkv_go(f, 0);
   if (r == MKV_W_NEED && f->mw.need_at + f->mw.need_n <= MKV_FIND)
@@ -892,7 +802,6 @@ static int mkv_find(blrf * f) {
   return P_MKV;
 }
 
-/*  Cut the next piece, at f->raw: 1, or 0 to wait for input.  */
 static int mkv_piece(blrf * f) {
   mkv_walk * w = &f->mw;
   uint64_t ps = f->raw - f->mks, have = f->base + f->len - f->mks, end, c;
@@ -941,8 +850,6 @@ static int mkv_piece(blrf * f) {
   return 1;
 }
 
-/*  Test the scan position for a file: P_YES with its end, P_NO, or
-    P_NEED.  A walk that runs out of input resumes where it stopped.  */
 static int probe(blrf * f, uint64_t * end, int * kind) {
   size_t at = (size_t) (f->pos - f->base), avail = f->len - at, n;
   const unsigned char * p = f->b + at;
@@ -977,7 +884,6 @@ static int probe(blrf * f, uint64_t * end, int * kind) {
       r = id3_tag(p, avail, &n);
       if (r < 0) return f->eof ? P_NO : P_NEED;
       if (r) {
-        /* frames within 4 KiB of the tag's end */
         size_t g;
         if (avail < n + 4096 + 4 * 1441 && !f->eof) return P_NEED;
         for (g = n; g < n + 4096 && g + 4 <= avail; g++)
@@ -1020,8 +926,6 @@ static int probe(blrf * f, uint64_t * end, int * kind) {
   return P_YES;
 }
 
-/* ------------------------------------------------------------- encoding */
-
 static void raw_item(blrf * f, uint64_t from, size_t n) {
   item * it;
   size_t k = 0;
@@ -1055,8 +959,6 @@ static void anc_init(void) {
   for (c = LAST; *c; c++) ANC[(unsigned char) *c] |= 4;
 }
 
-/*  Skip, while every byte has its look-ahead, the positions where no file
-    can start.  */
 static void skip(blrf * f) {
   const unsigned char * b = f->b;
   size_t at = (size_t) (f->pos - f->base), lim;
@@ -1071,7 +973,6 @@ static void skip(blrf * f) {
   f->pos = f->base + at;
 }
 
-/*  Advance the scan as far as the input allows.  */
 static void scan(blrf * f) {
   while (!f->err) {
     uint64_t end = f->base + f->len, cend = 0;
@@ -1166,11 +1067,8 @@ static int enc_end(blrf * f) {
   return f->err;
 }
 
-/* ------------------------------------------------------------- decoding */
-
 enum { S_MAGIC, S_TAG, S_VAR, S_RAW, S_ARC, S_SKIP, S_CRC, S_DONE };
 
-/*  Pass on a finished item, or bytes that are ready, behind what waits.  */
 static void dec_ready(blrf * f, const unsigned char * p, size_t n) {
   item * it;
   thr_lock(&f->mu);
@@ -1188,7 +1086,6 @@ static void dec_ready(blrf * f, const unsigned char * p, size_t n) {
 }
 
 static void dec_record(blrf * f) {
-  /* a record's numbers are in: set up its body */
   if (f->tag == T_RAW) {
     if (!f->v[0]) { fail(f, BLRF_EDATA, "an empty raw record");  return; }
     f->left = f->v[0];  f->st = S_RAW;

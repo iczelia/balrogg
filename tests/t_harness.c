@@ -393,8 +393,6 @@ static int run_args(const char * args, const char * out) {
 
 #endif
 
-/*  The suite reuses its scratch names, so its runs replace outputs as
-    with -f; xt_run_safe leaves -f out to test that outputs are kept.  */
 int xt_run_safe(const char * args, const char * out) {
   return run_args(args, out);
 }

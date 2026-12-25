@@ -18,8 +18,6 @@
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
 
-/*  Where the codecs of an Ogg file meet: the configurations of each by
-    class, and the coders of the sections after the first.  */
 #define OGG_NCLS 8
 typedef struct ogg_cfgs { int vorbis[OGG_NCLS], opus[OGG_NCLS]; } ogg_cfgs;
 
@@ -28,8 +26,6 @@ void ogg_sec_enc(ogg_demux * d, int i, archive * a, const ogg_cfgs * c,
 void ogg_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * out,
                  const char * in);
 sz ogg_sec_arcs(const ogg_ext * x, sz most);
-/*  Decode the sections after the first that come at places from to upto
-    of the order the file needs; own: the archive stream of section 1.  */
 void ogg_sec_run(const ogg_ext * x, archive * a, sz own, int from, int upto,
                  blr_file * out, const char * in);
 int ogg_pack_all(const char * in, const char * out, const ogg_cfgs * c,

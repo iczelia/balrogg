@@ -81,7 +81,6 @@ static int compute_qn(int N, int b, int offset, int pulse_cap, int stereo)
 #define THETA_L2T_OFF (1 << 30)
 static opus_int32 theta_l2t[16385];
 
-/* Every angle a stream can hold: k*16384/qn with qn at most 256. */
 void celt_theta_init(void)
 {
    int qn, k;

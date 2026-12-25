@@ -57,15 +57,8 @@ void bf_resize(blr_file * f, sz len);
 void bf_dropcache(blr_file * f);
 void bf_move(blr_file * f, sz to, sz from, sz n);
 void bf_close(blr_file * f);
-/*  A file for an operation's own bytes: in memory when the output named is
-    or none is named,
-    else a new file beside that output, or in the temporary directory when the
-    output is a pipe or a device. It is removed when it is closed, when the
-    operation fails and on a signal.  */
 blr_file * bf_scratch(const char * out);
-/*  Whether an output takes its bytes only in order: a pipe or a device.  */
 int bf_inorder(const blr_file * f);
-/*  Create path if it does not exist: 1, 0 if it exists, -1 on an error.  */
 int bf_create_new(const char * path);
 void bf_flush(blr_file * f);
 void bf_window(blr_file * f, sz at);

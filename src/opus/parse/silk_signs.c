@@ -31,7 +31,6 @@ POSSIBILITY OF SUCH DAMAGE.
 
 #define silk_RAND(seed)                  ( (opus_int32)( 907633515U + (opus_uint32)(seed) * 196314165U ) )
 
-/* Undo seeded sign flips to recover excitation shared by LBRR and neighbours. */
 void silk_decode_signs(
     ec_dec                      *psRangeDec,
     opus_int16                  pulses[],

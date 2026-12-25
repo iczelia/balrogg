@@ -197,8 +197,6 @@ static int level_acm(int level) {
   return acm;
 }
 
-/*  Write regular outputs to an exclusive temporary, then rename after
-    verification. Clean up on failure or signals. Write devices and pipes directly.  */
 static int blr_force;
 static char * volatile live_tmp;
 
@@ -250,8 +248,6 @@ static void tmp_hooks(void) {
 #endif
 }
 
-/*  Only a starting point: the temporary is created exclusively and the
-    name retried, so no clock is needed (none is in the Windows runtime).  */
 static unsigned long tmp_seed(const char * out) {
   unsigned long s = (unsigned long) (size_t) &out * 2654435761UL;
   while (*out) s = (s ^ (unsigned char) *out++) * 16777619UL;
@@ -304,8 +300,6 @@ static void sync_dir(const char * out) {
 }
 #endif
 
-/*  0 when the temporary now has the real name, 1 when an output
-    appeared meanwhile and -f was not given, -1 on an error.  */
 static int tmp_commit(const char * t, const char * out) {
 #if defined(BLR_WIN32) && defined(BLR_WIN_LEGACY)
   if (MoveFileA(t, out)) return 0;
@@ -354,9 +348,6 @@ static void cli_say(void * ctx, const char * msg) {
   fprintf(stderr, "balrogg: %s\n", msg);
 }
 
-/*  own: to is a temporary balrogg made, removed on any failure, also a
-    fatal one before the codec opens it.  Each file is an operation of its
-    own, so an error ends the file and not the process.  */
 static int run_one(int enc, const char * in, const char * to,
                    int level, int own) {
   blr_op o;
@@ -511,8 +502,6 @@ static int name_cmp(const char * a, const char * b, int on) {
   return fold((u8) *a, on) - fold((u8) *b, on);
 }
 
-/*  Match outputs by file identity, or directory identity and name if absent.
-    Check case-folded names too (t == 3).  */
 enum { K_IN, K_OUT, K_DUP };
 typedef struct { int t, role, job;  fid a, b;  const char * s; } bkey;
 

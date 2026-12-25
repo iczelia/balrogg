@@ -15,8 +15,6 @@
 #define OM_B clampb(om_feat & OF_SIDE ? orec_band : orec_band1)
 #define OM_LM0 ((om_feat & OF_LM0) && !(orec_LM & 3))
 
-/* With OF_ACMS only SILK's side information goes to the ACM: its pulses and
-   signs are near white and gain little from mixing for their cost. */
 static INLINE int om_acm_site(int site) {
   return !(om_feat & OF_ACMS) ||
          (site >= OREC_S_SILK_VAD && site <= OREC_S_SILK_SIGN &&

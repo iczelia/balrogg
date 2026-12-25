@@ -12,17 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  balrogg as a 7-Zip codec: one method, BLR, whose encoder and decoder
-    are ICompressCoder objects over the frame coder.  Written in C with
-    hand-made COM vtables; no virtual destructor, which is what 7-Zip on
-    Windows and 7-Zip 23 and later on Linux expect.
-
-      7z a -m0=BLR -m1=LZMA2 music.7z music/
-      7z a -m0=BLR:x=12 -m1=LZMA2 ...      effort 12
-
-    The method ID is 0x037F62, in 7-Zip's experimental 03 7F range and
-    outside 0x037F00-0x037F5F.  */
-
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -92,7 +81,6 @@ typedef struct {
 #define B7_NAME "BLR"
 #define B7_PROPS_VERSION BLRF_VERSION
 
-/*  7-Zip's IIDs: {23170F69-40C1-278A-0000-00yy00xx0000}.  */
 static int iid7(const GUID * g, int yy, int xx) {
   static const uint8_t Z[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
   return g->Data1 == 0x23170F69u && g->Data2 == 0x40C1 &&
@@ -115,7 +103,6 @@ static int iid_unknown(const GUID * g) {
 #define I_WRITEPROPS 4, 0x23
 #define I_SETMT 4, 0x25
 
-/*  The interfaces 7-Zip hands over.  */
 typedef struct seqin seqin;
 typedef struct {
   HRESULT (B7_CALL * QueryInterface)(seqin *, const GUID *, void **);
@@ -144,7 +131,6 @@ typedef struct {
 } progress_vt;
 struct progress { const progress_vt * vt; };
 
-/*  The coder object: one interface pointer per interface, and the state.  */
 typedef struct coder coder;
 typedef struct { const void * vt; } iface;
 
@@ -152,7 +138,7 @@ struct coder {
   iface i_coder, i_mt, i_props, i_wprops, i_dprops;
   volatile long refs;
   int enc, level, threads;
-  size_t mem;  /* the budget in MiB, 0 for the default */
+  size_t mem;
   int bad_props;
 };
 
@@ -206,8 +192,6 @@ UNKNOWN(i_mt)
 UNKNOWN(i_props)
 UNKNOWN(i_wprops)
 UNKNOWN(i_dprops)
-
-/* ------------------------------------------------------------ coding */
 
 typedef struct { seqout * out;  HRESULT hr; } wctx;
 
@@ -284,9 +268,6 @@ static HRESULT B7_CALL set_threads(void * p, uint32_t n) {
   return S_OK;
 }
 
-/*  Coder property IDs: kLevel, kNumThreads, and kUsedMemorySize (mem=)
-    and kMemUse (memuse=) in bytes for the memory budget; the rest do not
-    apply.  */
 #ifdef B7_TRACE
 #include <stdio.h>
 #endif
@@ -339,7 +320,6 @@ static HRESULT B7_CALL set_dec_props(void * p, const unsigned char * d,
   return c->bad_props ? E_NOTIMPL : S_OK;
 }
 
-/*  Each vtable: QueryInterface, AddRef, Release and the one method.  */
 typedef void (* fnp)(void);
 typedef struct { fnp f[4]; } vt4;
 
@@ -367,15 +347,11 @@ static HRESULT make(int enc, const GUID * iid, void ** out) {
   return hr;
 }
 
-/* ------------------------------------------------------- the exports */
-
 static HRESULT put_bstr(PROPVARIANT * v, const void * bytes, uint32_t n) {
 #ifdef _WIN32
   BSTR s = SysAllocStringByteLen((const char *) bytes, n);
   if (!s) return E_OUTOFMEMORY;
 #else
-  /*  7-Zip's own BSTR: a 32-bit byte count before the characters and a
-      zero character after them, freed with free().  */
   size_t size = ((size_t) n + 2 * sizeof (wchar_t) - 1) &
                 ~(sizeof (wchar_t) - 1);
   uint32_t * m = malloc(sizeof (uint32_t) + size);
@@ -409,6 +385,16 @@ static void clsid(GUID * g, int enc) {
   for (i = 0; i < 8; i++) g->Data4[i] = (uint8_t) ((uint64_t) B7_ID >> (8 * i));
 }
 
+#define M_ID 0
+#define M_NAME 1
+#define M_DECODER 2
+#define M_ENCODER 3
+#define M_HAS_DECODER 7
+#define M_HAS_ENCODER 8
+
+#define MODULE_INTERFACE 0
+#define MODULE_VERSION 1
+
 B7_API GetNumberOfMethods(uint32_t * n);
 B7_API GetMethodProperty(uint32_t index, PROPID id, PROPVARIANT * v);
 B7_API CreateDecoder(uint32_t index, const GUID * iid, void ** out);
@@ -418,17 +404,17 @@ B7_API GetModuleProp(PROPID id, PROPVARIANT * v);
 
 B7_API GetNumberOfMethods(uint32_t * n) { *n = 1;  return S_OK; }
 
-/*  NMethodPropID: kID 0, kName 1, kDecoder 2, kEncoder 3,
-    kDecoderIsAssigned 7, kEncoderIsAssigned 8.  */
 B7_API GetMethodProperty(uint32_t index, PROPID id, PROPVARIANT * v) {
   GUID g;
   if (index) return E_INVALIDARG;
   memset(v, 0, sizeof *v);
   switch (id) {
-  case 0: v->vt = VT_UI8;  PV_UH(v) = B7_ID;  return S_OK;
-  case 1: return put_name(v, B7_NAME);
-  case 2: case 3: clsid(&g, id == 3);  return put_bstr(v, &g, sizeof g);
-  case 7: case 8: v->vt = VT_BOOL;  PV_BOOL(v) = VARIANT_TRUE;  return S_OK;
+  case M_ID: v->vt = VT_UI8;  PV_UH(v) = B7_ID;  return S_OK;
+  case M_NAME: return put_name(v, B7_NAME);
+  case M_DECODER: case M_ENCODER:
+    clsid(&g, id == M_ENCODER);  return put_bstr(v, &g, sizeof g);
+  case M_HAS_DECODER: case M_HAS_ENCODER:
+    v->vt = VT_BOOL;  PV_BOOL(v) = VARIANT_TRUE;  return S_OK;
   default: return S_OK;
   }
 }
@@ -452,11 +438,9 @@ B7_API CreateObject(const GUID * cls, const GUID * iid, void ** out) {
   return CLASS_E_CLASSNOTAVAILABLE;
 }
 
-/*  NModulePropID: kInterfaceType 0 (0: IUnknown without a virtual
-    destructor), kVersion 1.  */
 B7_API GetModuleProp(PROPID id, PROPVARIANT * v) {
   memset(v, 0, sizeof *v);
-  if (id == 0) { v->vt = VT_UI4;  PV_UL(v) = 0;  return S_OK; }
-  if (id == 1) { v->vt = VT_UI4;  PV_UL(v) = 1 << 16;  return S_OK; }
+  if (id == MODULE_INTERFACE) { v->vt = VT_UI4;  PV_UL(v) = 0;  return S_OK; }
+  if (id == MODULE_VERSION) { v->vt = VT_UI4;  PV_UL(v) = 1 << 16;  return S_OK; }
   return S_OK;
 }

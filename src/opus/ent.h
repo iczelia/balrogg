@@ -114,7 +114,6 @@ typedef struct {
   opus_int32 v;
 } oprec;
 
-/*  What the parser records for the recompressor, per operation.  */
 #if defined(BLR_THREADS) && defined(__GNUC__)
 #define OREC_TLS __thread
 #else

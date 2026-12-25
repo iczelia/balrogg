@@ -24,8 +24,6 @@
 #endif
 
 int blr_progress_enabled;
-/*  Per thread: progress is the command line's, but the library may code on
-    several threads at once.  */
 static BLR_TLS const char * progress_path, * progress_phase;
 static BLR_TLS sz progress_total;
 static BLR_TLS int progress_last = -1, progress_live;
@@ -143,9 +141,6 @@ void blr_memcap(void) {
   blr_op0.cap = cap;
 }
 
-/*  Heap blocks carry a header linking them into their operation's list, so
-    an operation that stops early frees all of them.  Four words keep the
-    payload aligned as malloc aligned the block.  */
 struct blr_xh { blr_xh * prev, * next;  sz n, pad; };
 #define XH ((sz) sizeof (blr_xh))
 

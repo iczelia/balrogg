@@ -226,8 +226,6 @@ static u32 * vd_boff, * vd_toff, * vd_soff, * vd_slen;
 static uint64_t * vd_key;
 static int vd_done;
 
-/*  The dictionary's index, built once for the process outside of any
-    operation's memory.  */
 int vd_prepare(void) {
   u32 i, j, at = 0, r = 0;
   if (vd_done) return 1;

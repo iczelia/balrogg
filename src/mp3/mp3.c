@@ -1793,7 +1793,6 @@ static sz put_var(u8 * p, u64 v) {
   return n;
 }
 
-/*  A read or write position in a file.  */
 typedef struct { blr_file * f;  sz at; } mcur;
 
 static sz mread(mcur * c, void * b, sz n) {
@@ -1896,7 +1895,6 @@ static sz put_head(u8 * h, int eng, int cfg, u64 n) {
   return MPA_MAX;
 }
 
-/*  The whole input, stored, in place of whatever the output holds.  */
 static void store(blr_file * fi, blr_file * fo) {
   u8 h[MPA_MAX];
   sz hl = put_head(h, MPE_STORE, 0, (u64) fi->len);
@@ -1931,8 +1929,6 @@ static char * temp_path(const char * out, int c) {
 static int pack_f(blr_file * fi, blr_file * fo, const char * in,
                   const char * out, int cfg);
 
-/*  The alternative goes to memory when it is small or the output is in
-    memory, else to a file beside the output.  */
 #define MP_ALT_HEAP ((sz) 1 << 26)
 
 static void pack_alt(blr_file * fi, blr_file * fo, const char * in,

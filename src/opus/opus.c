@@ -38,9 +38,6 @@
 
 const char * opus_mode_version(void) { return OPUS_PARSER_VERSION; }
 
-/*  Every mutable variable of this unit lives in one zeroed block per
-    operation: each declaration is a segment at a constant offset, and its
-    names are macros for the fields.  */
 static BLR_TLS u8 * opus_st;
 #define OST_NEXT(o, t) (((o) + sizeof (t) + 15) / 16 * 16)
 #define OS_(t, o) ((t *) (void *) (opus_st + (o)))

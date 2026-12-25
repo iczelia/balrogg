@@ -84,8 +84,6 @@ static int decided, use_sse2, use_avx2, forced_avx2, has_crc, use_crc,
 static const char * bad_simd;
 static char bad_value[64];
 
-/*  Runs once, from blr_init: a bad BLR_SIMD is kept to be reported, not
-    raised, so set up never stops half done.  */
 static void decide(void) {
   const char * e = getenv("BLR_SIMD");
   if (decided) return;

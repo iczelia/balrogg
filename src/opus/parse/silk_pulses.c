@@ -50,7 +50,6 @@ void silk_decode_pulses(
     opus_int bud = 0;
 
     if (!r) {
-        /* the bits left per sample for this frame and the ones after it in the packet */
         opus_int32 rem = (opus_int32)psRangeDec->storage * 8 - ec_tell(psRangeDec);
         opus_int32 per = rem * 16 / silk_max(1, silk_max(1, psDec->left) * frame_length);
         while (per > 0 && bud < 11) { bud++;  per >>= 1; }

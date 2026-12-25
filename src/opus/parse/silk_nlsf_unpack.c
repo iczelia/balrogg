@@ -50,7 +50,6 @@ void silk_NLSF_unpack(
 
 #define NLSF_QUANT_LEVEL_ADJ_Q10 102
 
-/* The NLSFs a set of indices decodes to, before stabilisation. */
 void silk_NLSF_approx(
     const silk_NLSF_CB_struct   *psNLSF_CB,
     const opus_int8             *NLSFIndices,
@@ -77,9 +76,6 @@ void silk_NLSF_approx(
     }
 }
 
-/* The residual indices that would bring a stage 1 vector closest to the
-   previous frame's NLSFs, quantised the way the encoder does without its
-   rate terms. */
 void silk_NLSF_predict(
     const silk_NLSF_CB_struct   *psNLSF_CB,
     opus_int                    CB1_index,
@@ -109,7 +105,6 @@ void silk_NLSF_predict(
     }
 }
 
-/* The stage 1 vector nearest to the previous frame's NLSFs. */
 opus_int silk_NLSF_nearest(
     const silk_NLSF_CB_struct   *psNLSF_CB,
     const opus_int16            *NLSF_Q15

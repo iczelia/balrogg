@@ -18,8 +18,6 @@
 
 typedef char ogg_ncls_fits[VC_N <= OGG_NCLS && OC_N <= OGG_NCLS ? 1 : -1];
 
-/*  The first section of a file holding Opus is Opus: its coder may start
-    over, and the sections after it then start over with it.  */
 int ogg_pack_all(const char * in, const char * out, const ogg_cfgs * c,
                  int probe) {
   blr_file * raw = bf_open(in, 0);

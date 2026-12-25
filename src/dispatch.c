@@ -71,8 +71,6 @@ static int arc_stored(const char * path) {
   return n >= (int) ARC_HDRLEN && arc_is_stored(b, (sz) n);
 }
 
-/*  An archive larger than its input plus a stored archive's header is
-    replaced by a stored archive.  */
 static int store_larger(const char * in, const char * out) {
   uint64_t n = 0, m = 0;
   u8 x;
@@ -127,8 +125,6 @@ static int blr_is_mkv_piece(const char * path) {
   return n > 0 && arc_is_mkv_piece(b, (sz) n);
 }
 
-/*  Matroska: the track goes through the Ogg coders as a stream in memory,
-    under names of its own beside the operation's other memory files.  */
 #define MKV_OGG "(matroska track)"
 #define MKV_ARC "(matroska archive)"
 #define MKV_HDR (ARC_MODHDR + ARC_SUMLEN)
@@ -162,17 +158,10 @@ static void mkv_header(u8 * h, int kind, int codec, uint64_t n, u32 crc) {
   wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + ARC_MODHDR, crc);
 }
 
-/*  A piece's archive: the header of a Matroska archive of kind ARC_KMKVP
-    with the piece's length and CRC-32C, a flag byte, the lengths of the
-    raw bytes and of the range coder's, those, then the archive of the
-    track's Ogg stream when the piece holds packets.  */
 #define MKVP_HDR (MKV_HDR + 17)
-#define MKVP_INNER 1   /* packets, and their Ogg stream's archive */
-#define MKVP_EXT 2     /* the track's headers lie before the piece */
+#define MKVP_INNER 1
+#define MKVP_EXT 2
 
-/*  Append to out the archive of the piece [ps, pe) of f, f starting at
-    offset delta of the file the walk's offsets count in; pk holds its np
-    packets.  */
 static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
                      const mkv_track * t, const mkv_pkt * pk, sz np,
                      int level, blr_file * out) {
@@ -217,7 +206,6 @@ static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
   return BLR_EXIT_OK;
 }
 
-/*  Append to out the piece whose archive is the n bytes at at in f.  */
 static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
   u8 h[MKVP_HDR], * rc, * data = NULL, * ogg = NULL;
   const u8 ** pd = NULL;
@@ -280,7 +268,6 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
   return BLR_EXIT_OK;
 }
 
-/*  Walk f until stop, reading it into *buf a window at a time.  */
 typedef struct { u8 * b;  sz cap, n;  uint64_t base;  int eof; } mkv_win;
 
 static int walk_to(mkv_walk * w, blr_file * f, mkv_win * v, uint64_t stop) {
@@ -298,8 +285,6 @@ static int walk_to(mkv_walk * w, blr_file * f, mkv_win * v, uint64_t stop) {
   }
 }
 
-/*  The file in pieces: the header of a Matroska archive with the file's
-    length and CRC-32C, then each piece's archive led by its length.  */
 static int mkv_pack(const char * in, const char * out, int level) {
   blr_file * f = bf_open(in, 0), * o;
   mkv_walk w;
@@ -443,9 +428,6 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   return BLR_EXIT_INTERNAL;
 }
 
-/*  Decode the archive just written into memory, in an operation of its
-    own so that a decoder's error is caught here, and compare the result
-    with the input's length and CRC-32C.  */
 #define BLR_VERIFY_NAME "(verify)"
 
 typedef struct { const char * out;  int level, rc;  u32 crc;  sz n; } vjob;

@@ -12,11 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  A FLAC frame through the coder: its header against the last frame's,
-    each subframe's predictor against the same channel's last one, then the
-    samples, then the partitions of the residual against what an encoder
-    would choose for the residual the samples now give.  */
-
 #include "flac/side.h"
 
 typedef int64_t i64;
@@ -85,8 +80,6 @@ static i32 gnum(fl_rc * c, gctx * g, int cx, i32 v) {
   return neg ? (i32) (0 - a) : (i32) a;
 }
 
-/*  What FLAC's predictor for subframe s says of sample n, in the
-    subframe's units: 0 nothing, 1 a guess, 2 exactly.  */
 static INLINE int sub_hint(const fl_sub * s, const i32 * sig, u32 n, i64 * p) {
   int w = s->wasted, j, o = s->order;
   i64 a = 0;
@@ -157,8 +150,6 @@ static int tz_floor(const fl_frame * f, int c) {
   return w1 ? MIN(w0, w1 - 1) : 0;
 }
 
-/*  An encoder's choice of Rice parameter for n residuals summing to sum,
-    and its estimate of their bits (libFLAC's rule).  */
 static int k_est(u32 n, uint64_t sum, int lim) {
   int k = 0;
   uint64_t t = n;

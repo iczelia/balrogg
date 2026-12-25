@@ -65,8 +65,6 @@ blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
 
 int ogg_probe(blr_file * f, sz * head);
 
-/*  A section holds the logical streams of one codec, coded together; the
-    first is the archive's own kind, the others follow its streams.  */
 typedef struct {
   int codec, cfg, first, n;
   sz narc;
@@ -88,11 +86,6 @@ int ogg_demux_ext(const ogg_demux * d);
 void ogg_demux_enc(const ogg_demux * d, blr_file * stream);
 void ogg_demux_close(ogg_demux * d);
 
-/*  The extension on the decoding side: load it before the coders run, place
-    their output, then restore strips, page order and gaps. The coders write
-    to the output itself unless pages must be reordered or the output takes
-    its bytes only in order; then they write to a scratch file, and the
-    pages and gaps go to the output in one pass.  */
 typedef struct ogg_strip ogg_strip;
 typedef struct {
   rc_dec d;
@@ -111,7 +104,6 @@ typedef struct {
 
 void ogg_ext_none(ogg_ext * x);
 void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size);
-/*  The file the coders write to; gaps names the gap stream, or is NULL.  */
 blr_file * ogg_ext_place(ogg_ext * x, blr_file * out, const char * path,
                          sz size, blr_file * gaps, sz goff, sz glen);
 void ogg_ext_finish(ogg_ext * x, blr_file * out);

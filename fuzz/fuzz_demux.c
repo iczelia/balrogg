@@ -1,8 +1,6 @@
 #define FZ_TAG "demux"
 #include "harness.h"
 
-/*  Round-trip demuxed pages, strips, order and gaps without a codec.  */
-
 static void fixcrc(u8 * b, sz n) {
   sz at;
   ogg_page p;

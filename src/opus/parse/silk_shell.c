@@ -37,7 +37,6 @@ static OPUS_INLINE void decode_split(
     const opus_int16            *ref
 )
 {
-    /* the two halves of each node, in decoding order */
     static const unsigned char half[ 15 ][ 3 ] = {
         { 0, 8, 16 }, { 0, 4, 8 }, { 0, 2, 4 }, { 0, 1, 2 }, { 2, 3, 4 }, { 4, 6, 8 }, { 4, 5, 6 }, { 6, 7, 8 },
         { 8, 12, 16 }, { 8, 10, 12 }, { 8, 9, 10 }, { 10, 11, 12 }, { 12, 14, 16 }, { 12, 13, 14 }, { 14, 15, 16 }

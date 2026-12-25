@@ -12,10 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  Part of ogg.c. Group the logical streams of each codec into a section
-    for its coder; store other bytes as gaps. Save incomplete packet segments
-    and the page order for decoding.  */
-
 #define DX_SPAN   65536
 #define DX_LIVE   64
 #define DX_PAGE   (OGG_HDRMIN + OGG_MAXSEG + OGG_MAXSEG * OGG_MAXSEG)
@@ -172,8 +168,6 @@ static blr_file * dx_view(ogg_demux * d, int k0, int k1) {
   return v;
 }
 
-/*  The most streams open at once when pages are taken in file order: the
-    decoder keeps a read buffer for each.  */
 static int dx_active(const ogg_demux * d) {
   int * left = xcalloc((sz) d->nstream, sizeof *left), * seen,
       i, open = 0, most = 0;
@@ -394,7 +388,6 @@ void ogg_ext_none(ogg_ext * x) {
   Fi(OGG_NSEC, x->sorder[i] = i);
 }
 
-/*  The page order of an interleaved file, a stream for each page.  */
 static void dx_order(ogg_ext * x) {
   sz * used = xcalloc(x->ns, sizeof *used), cap = 0, prev = 0, run = 0,
      open = 0, k, s;
@@ -425,9 +418,6 @@ static int dx_secof(const ogg_ext * x, sz s) {
   return i;
 }
 
-/*  When each stream is one run of pages and each section one run of
-    streams, the sections can be decoded in the order they come in the file,
-    straight to the output: the strips are renumbered to match.  */
 static void dx_direct(ogg_ext * x) {
   sz * nat, * out, * base, k, run = 0, at = 0, j, n = 0, p;
   int seen = 0, i, m = 0, so[OGG_NSEC];
@@ -578,8 +568,6 @@ static sz dx_pagelen(blr_file * f, sz at, sz end, u8 * hdr) {
   return OGG_HDRMIN + nseg + body;
 }
 
-/*  Cut files without interleaving: grow the stripped pages in place, from
-    the last, keeping only their offsets.  */
 static void dx_patch_all(const ogg_ext * x, blr_file * out) {
   u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE),
      hdr[OGG_HDRMIN + OGG_MAXSEG];
@@ -607,14 +595,6 @@ static void dx_patch_all(const ogg_ext * x, blr_file * out) {
   xfree(c);  xfree(o);  xfree(po);
 }
 
-/*  Pages for an output written in order. The coders wrote to a scratch
-    file: for interleaved files each stream's pages in a run, taken in file
-    order through one read buffer for each open stream. The codec states are
-    freed before this runs. The encoder held an ogg_dxpage for every page
-    while it coded; the buffers here stay below that, DX_BUDGET and a
-    quarter of what the operation's memory cap leaves. Strips are restored
-    as pages pass and the gaps, spooled to a scratch file of their own, are
-    put between them.  */
 #define DX_BUDGET ((sz) 4 << 20)
 #define DX_RMIN   ((sz) 4096)
 #define DX_OUT    ((sz) 256 << 10)
@@ -697,7 +677,6 @@ static sz dx_lanesize(const ogg_ext * x, sz active) {
   return CLAMP(lane / active, DX_RMIN, BLR_IO_CHUNK);
 }
 
-/*  Interleaved: decode the order and take each page from its stream.  */
 static void dx_reorder(ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
                        u8 * o) {
   dx_lane * ln = xcalloc(x->ns, sizeof *ln);
@@ -732,7 +711,6 @@ static void dx_reorder(ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
   xfree(ln);
 }
 
-/*  In file order already: pages pass through, stripped ones restored.  */
 static void dx_inorder(const ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
                        u8 * o) {
   dx_lane l;

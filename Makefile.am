@@ -53,9 +53,6 @@ BLR_MOD = src/mod/mod.c src/mod/lay.c src/mod/code.c src/mod/patfast.c \
 BLR_IT_PARTS = src/it/st.c src/it/pt.c src/it/xm.c
 BLR_IT = src/it/it.c src/it/lay.c src/it/code.c src/it/s16.c src/it/itz.c
 BLR_FLAC = src/flac/flac.c src/flac/frame.c src/flac/side.c src/flac/model.c src/flac/cfg.c
-##  The codec, compiled into each program that uses it; the entry points of
-##  the API in src/api.c are added where they are used.  No library of it is
-##  built, other than the shared one.
 BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) \
   $(BLR_FLAC) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
@@ -80,9 +77,7 @@ noinst_HEADERS = \
   src/opus/parse/ecintrin.h src/opus/parse/entcode.h src/opus/parse/entdec.h \
   src/opus/parse/entenc.h src/opus/parse/mfrngcod.h
 
-##  The kernels built for instruction sets beyond the baseline, which run when
-##  the CPU has them.  Automake gives a file its own flags only in a library of
-##  its own, so each set's few files are kept in a small internal archive.
+##  Kernels for instruction sets beyond the baseline, in libraries so that each has its own flags.
 noinst_LIBRARIES =
 BLR_ISA =
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
@@ -120,14 +115,12 @@ libisa_armcrc_a_CFLAGS  = $(AM_CFLAGS) $(BLR_ARMCRC_CFLAGS)
 BLR_ISA += libisa_armcrc.a
 endif
 
-##  The binary and the tests share one set of objects, so they have no flags
-##  of their own.
+##  The tests use the same objects, so do not add per-program flags here.
 balrogg_SOURCES = src/main.c $(BLR_SOURCES)
 balrogg_LDFLAGS = $(AM_LDFLAGS)
 balrogg_LDADD = $(BLR_ISA)
 
 ##  Native Windows: a freestanding C runtime on KERNEL32 replaces MSVCRT/UCRT.
-##  Only the runtime itself is built without the compiler's builtins.
 BLR_WINCRT_CFLAGS = $(AM_CFLAGS) -fno-builtin -fno-tree-loop-distribute-patterns
 if BLR_IS_WINDOWS
 noinst_LIBRARIES += libwincrt.a
@@ -258,10 +251,7 @@ EXTRA_DIST = \
 .PHONY: check-full check-torture check-regress check-simd win95-check windows-check \
         print-distfiles test-programs plugin shared check-plugin
 
-##  The 7-Zip codec and the shared library, from position-independent objects
-##  built with the normal C runtime and threads.  Each is linked as a program
-##  with -shared and copied to its real name, so the rules are automake's own
-##  and need no particular make.
+##  The 7-Zip codec and the shared library, linked as programs with -shared and then renamed.
 BLR_PIC_CPPFLAGS_ALL = -I$(top_builddir) -I$(top_srcdir)/src \
                        -I$(top_srcdir)/plugin $(BLR_PIC_CPPFLAGS)
 BLR_PIC_CFLAGS_ALL = -std=c99 $(BLR_WARN_CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_PIC_CFLAGS)
@@ -302,9 +292,7 @@ libisa_pic_armcrc_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_ARMCRC_CFLAGS)
 BLR_PIC_ISA += libisa_pic_armcrc.a
 endif
 
-##  The two have the same flags and the same short name, so they share one set
-##  of objects (the rules use blr7z's flags): keep their flags the same.  The
-##  library's src/apishared.c is src/api.c with its entry points exported.
+##  Both use the objects built for blr7z, so their flags must match.
 EXTRA_PROGRAMS += blr7z blrlib
 blr7z_SOURCES = plugin/7zip.c plugin/frame.c src/api.c $(BLR_SOURCES)
 blr7z_SHORTNAME = pic
@@ -341,7 +329,7 @@ all-local: $(BLR_ALL_LOCAL)
 CLEANFILES += $(EXTRA_LIBRARIES) blr7z$(EXEEXT) blrlib$(EXEEXT) \
               $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE)
 
-##  Round trips through 7-Zip with the codec; skipped without 7z.
+##  Test the codec with 7-Zip.  Skipped if there is no 7z.
 check-plugin: plugin balrogg$(EXEEXT)
 	SEVENZIP='$(SEVENZIP)' BLR_TEST_DATA='$(abs_top_srcdir)/tests/data' \
 	  $(SHELL) $(top_srcdir)/plugin/check-7z.sh '$(abs_top_builddir)'

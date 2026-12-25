@@ -12,9 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  The few thread calls the frame coder needs: POSIX threads, Windows
-    threads, or none, in which case it runs on the caller's thread.  */
-
 #ifndef BLR_THR_H
 #define BLR_THR_H
 

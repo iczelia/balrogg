@@ -181,9 +181,6 @@ static void release(blr_op * o, int failed) {
   o->used = 0;
 }
 
-/*  Every table the codecs share is built here, once, before any operation
-    runs; nothing in it may raise an error, so a problem is kept for the
-    caller instead.  */
 static const char * init_error;
 
 static void init_all(void) {

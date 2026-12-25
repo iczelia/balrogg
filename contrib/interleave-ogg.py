@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Interleave the pages of Ogg files by time, as a muxer would.
+"""Interleave the pages of Ogg files by time.
 
     contrib/interleave-ogg.py OUT IN[:RATE[:XOR]]...
 
-RATE is the granule rate of IN (48000 for Opus, the sample rate for Vorbis);
-XOR, if given, is xored into every serial number so that copies of one file
-can share an output. Header pages come first, then pages in time order."""
+RATE is the granule rate: 48000 for Opus, the sample rate for Vorbis.
+XOR changes the serial numbers, so that one file can be used twice."""
 
 import struct
 import sys

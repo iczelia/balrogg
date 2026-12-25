@@ -270,8 +270,6 @@ void ogg_gaps_enc(const ogg_gaps * gs, blr_file * input, blr_file * stream) {
   rc_enc_finish(&e);  rc_enc_free(&e);  xfree(b);
 }
 
-/*  The gap table: positions in the pages restored without gaps (clean bytes
-    of them) and lengths; returns the bytes the gaps add.  */
 static sz gaps_table(rc_dec * d, ogg_gaps * gs, sz len, sz clean) {
   sz n, at = 0, total = 0, i;
   gs->g = NULL;  gs->n = gs->cap = 0;
@@ -289,7 +287,6 @@ static sz gaps_table(rc_dec * d, ogg_gaps * gs, sz len, sz clean) {
   return total;
 }
 
-/*  The bytes of the gaps come from the last; gap i goes to f at its src.  */
 static void gaps_bytes(rc_dec * d, gap_model * m, const ogg_gaps * gs,
                        blr_file * f) {
   u8 * b = xmalloc(GAP_BLK);
@@ -323,8 +320,6 @@ void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len) {
   xfree(gs.g);  rc_dec_free(&d);
 }
 
-/*  The gaps for an output written in order: their table, and their bytes
-    in file order in a scratch file, gap i from gs->g[i].src.  */
 blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
                           sz clean, const char * out) {
   rc_dec d;

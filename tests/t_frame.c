@@ -12,12 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-/*  The BLR frame format the 7-Zip codec writes: a mixed stream of the
-    test files and other bytes, coded with one and with several threads,
-    must give the same bytes and decode back, and damaged frames must be
-    refused.  With arguments it is a filter: t_frame e|d IN OUT [THREADS]
-    [LEVEL].  */
-
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -61,10 +55,9 @@ static buf load(const char * path) {
   return r;
 }
 
-/*  Code a buffer, feeding it in pieces of step bytes.  */
 static unsigned long n_coded, n_raw, n_again;
-static size_t mem_mib;  /* the budget, 0 for the default */
-static size_t res_kib;  /* what every job reserves, 0 for the measured figure */
+static size_t mem_mib;
+static size_t res_kib;
 
 static int code(int enc, const buf * in, buf * out, int threads, int level,
                 size_t step, char * msg) {
@@ -113,7 +106,6 @@ static void t_mixed(const char * data) {
     snprintf(path, sizeof path, "%s/%s", data, NAMES[i]);
     f = load(path);
     CHECK(f.b != NULL, "%s loads", NAMES[i]);
-    /* junk between files, and a file cut short once */
     for (k = rnd() % 3000; k; k--) { unsigned char x = (unsigned char) rnd();  put(&in, &x, 1); }
     put(&in, f.b, i == 3 ? f.n / 2 : f.n);
     free(f.b);
@@ -132,7 +124,6 @@ static void t_mixed(const char * data) {
   e = code(0, &a, &c, 4, 2, 1 << 20, msg);
   CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
         "the frame decodes on four threads: %s", msg);
-  /* damage */
   for (k = 1; k < a.n; k += a.n / 7 + 1) {
     buf t = { NULL, 0, 0 };
     put(&t, a.b, k);
@@ -191,7 +182,6 @@ static void put_var(buf * o, size_t v) {
   x = (unsigned char) v;  put(o, &x, 1);
 }
 
-/*  A coded record may hold any balrogg archive, a stored one too.  */
 static void t_stored(const char * data) {
   char path[4096];
   buf in, fr = { NULL, 0, 0 }, out = { NULL, 0, 0 };
@@ -231,9 +221,6 @@ static size_t find4(const buf * b, size_t from, const char * id) {
   return b->n;
 }
 
-/*  A long Matroska file: the clusters of a small one three times over, in
-    a segment of unknown size, between two Void elements of 10 MiB of
-    noise, which leaves the pieces' bytes fresh.  */
 static void long_mkv(const buf * m, buf * o) {
   static const unsigned char UNK[8] = { 1, 255, 255, 255, 255, 255, 255, 255 };
   size_t seg = find4(m, 0, "\x18\x53\x80\x67"), body, c0, j, vn = (size_t) 10 << 20;
@@ -254,8 +241,6 @@ static void long_mkv(const buf * m, buf * o) {
   }
 }
 
-/*  Matroska and WebM files among other bytes: found, coded in pieces,
-    the same for any feeding and thread count, and back byte for byte.  */
 static void t_matroska(const char * data) {
   static const char * const MK[] = {
     "mkv_vorbis.mka", "opus_speech.webm", "av_ffv1.mkv", "opus_live51.webm"
@@ -291,8 +276,6 @@ static void t_matroska(const char * data) {
   free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
-/*  A budget given rules what is coded, the same on any thread count; a
-    frame decodes under any budget.  */
 static void t_budget(const char * data) {
   buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
   buf c = { NULL, 0, 0 };
@@ -327,10 +310,6 @@ static void t_budget(const char * data) {
   free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
-/*  A job that takes more than it reserved runs again alone, with the
-    most one file may take: with every reservation far too small, the
-    frame is the one a single thread makes, under the default budget and
-    under 256 MiB, and it decodes with every record reserving too little.  */
 static void t_reserve(const char * data) {
   static const char * const F[] = {
     "mkv_vorbis.mka", "chain3.ogg", "opus_speech.webm", "vbr_v4.mp3",

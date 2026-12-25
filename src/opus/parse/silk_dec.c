@@ -44,7 +44,6 @@ static const silk_frame_ref *silk_lbrr_ref(const silk_decoder_state *psDec, opus
 static void silk_keep_frame(silk_decoder_state *psDec, opus_int i, opus_int condCoding) {
     silk_frame_ref *r = &psDec->src[psDec->src_cur][i];
     opus_int k, g = psDec->last && psDec->last->valid ? psDec->last->gain : 10, t;
-    /* The last gain index, as silk_gains_dequant() leaves it. */
     for (k = 0; k < psDec->nb_subfr; k++) {
         t = psDec->indices.GainsIndices[k];
         if (k == 0 && condCoding != CODE_CONDITIONALLY) g = t > g - 16 ? t : g - 16;
