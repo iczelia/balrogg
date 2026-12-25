@@ -1,7 +1,18 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
-v1.8 (??-??-????)
+v1.8 (25-12-2026)
+- An output that exists is no longer overwritten: balrogg keeps it and exits
+  with status 3. Pass -f or --force to replace it.
+- Write each output to a temporary file beside it, which takes the real name
+  once it is complete and checked.
+- Add --verify, which decodes each new archive and checks it against its input.
+- Recompress the first Vorbis or Opus track of Matroska and WebM files; the
+  rest of the file is kept.
+- Add a shared library with an in-memory API (make shared, src/balrogg.h).
+- Add a 7-Zip codec, BLR (make plugin, doc/plugin.md). 7-Zip archives made
+  with it by development builds do not decode.
+- Smaller archives of Opus files with SILK or hybrid frames, such as speech.
 - Find the Ogg stream after an ID3v2 tag or other leading bytes, instead of
   taking the file for MP3 or refusing it.
 - Accept Ogg Vorbis and Opus files cut off inside a page or a packet, such as
@@ -20,8 +31,10 @@ v1.8 (??-??-????)
 - FLAC levels -6 to -8 use a lighter model than -9 and -10. FLAC archives
   made at -6 and above by development builds before this change do not
   decode.
-- Archives of ordinary files are unchanged; archives that use these features
-  cannot be read by v1.7.
+- Archives of Opus files with SILK or hybrid frames are incompatible with v1.7
+  in both directions: decode them with the version that made them. Archives of
+  other files that v1.7 takes are unchanged, except those now stored; archives
+  that use the new features cannot be read by v1.7.
 
 v1.7 (24-11-2026)
 - MOD, IT, S3M and XM module recompression.

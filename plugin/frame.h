@@ -18,7 +18,7 @@
     over this.
 
       stream  = "BLRF" version records
-      version = 1
+      version = 0
       record  = 0x00 total:varint crc32c:u32le          end, last
               | 0x01 n:varint byte[n]                  raw bytes, n > 0
               | 0x02 n:varint m:varint k:varint archive[m]
@@ -68,7 +68,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BLRF_VERSION 1
+#define BLRF_VERSION 0
 
 enum {
   BLRF_OK = 0,

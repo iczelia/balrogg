@@ -241,6 +241,7 @@ EXTRA_DIST = \
   tests/t_harness.h tests/data tests/regress \
   fuzz/harness.h fuzz/fzcfg.h fuzz/fuzz_dec.c fuzz/fuzz_enc.c \
   fuzz/fuzz_ogg.c fuzz/fuzz_demux.c fuzz/fuzz_opus.c fuzz/fuzz_odec.c fuzz/fuzz_mp3.c fuzz/fuzz_mdec.c \
+  fuzz/fuzz_flac.c fuzz/fuzz_fdec.c \
   fuzz/fuzz_cli.c fuzz/fuzz_dmg.c fuzz/fzmain.c fuzz/balrogg.dict fuzz/build.sh fuzz/run.sh \
   fuzz/triage.sh fuzz/mkseeds.py fuzz/mutate.py \
   contrib/normalize-ogg.py contrib/interleave-ogg.py contrib/corpus-rt.sh \

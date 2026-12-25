@@ -68,7 +68,7 @@ blr_release(arc);  blr_free(h);
 7z x music.7z                                       # needs the codec too
 ```
 
-BLR is a filter that it finds the Ogg Vorbis, Ogg Opus, MP3, module, Matroska and
+BLR is a filter that finds the Ogg Vorbis, Ogg Opus, MP3, module, Matroska and
 WebM files in the solid stream wherever they start, inside other files too,
 and recompresses them. Its threads share one memory budget, by default 192 MiB
 a thread within half the machine's memory; `-m0=BLR:mem=512m` can be used to
@@ -101,7 +101,7 @@ and automake.
 
 ## Effort
 
-The flags `-1` through `-20` select effort.  The default effort level `-8`.
+The flags `-1` through `-20` select effort. The default effort level is `-8`.
 
 ## Exit status
 
@@ -117,7 +117,8 @@ Batch mode returns the highest nonzero status reported by any file.
 
 ## Performance and portability
 
-Each file uses one thread and requires seekable input and output files.
+Each file uses one thread. Inputs, and the archives that encoding writes, must
+be seekable files; decoding can also write to a pipe or a device.
 The allocations of each file's encode or decode are capped at 2 GiB to reject
 unreasonable inputs. Set `BLR_MEMCAP` to another size in MiB, or to `0` to
 disable the cap.

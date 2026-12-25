@@ -362,8 +362,12 @@ static void t_reserve(const char * data) {
     e = code(1, &in, &b, 4, 2, 1 << 20, msg);
     CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
           "jobs over their reservations give the same frame: %s", msg);
+#ifdef BLR_THREADS
     CHECK(n_again >= coded, "every coded job ran again alone (%lu of %lu)",
           n_again, coded);
+#else
+    CHECK(!n_again, "without threads no job runs again (%lu)", n_again);
+#endif
     e = code(0, &a, &c, 4, 2, 1 << 16, msg);
     CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
           "and it decodes reserving too little: %s", msg);
