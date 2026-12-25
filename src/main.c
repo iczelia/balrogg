@@ -245,6 +245,9 @@ static void tmp_hooks(void) {
 #ifdef SIGHUP
   signal(SIGHUP, on_signal);
 #endif
+#ifdef SIGPIPE
+  if (signal(SIGPIPE, on_signal) == SIG_IGN) signal(SIGPIPE, SIG_IGN);
+#endif
 #endif
 }
 

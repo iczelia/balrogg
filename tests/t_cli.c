@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <time.h>
 #include <sys/wait.h>
@@ -708,6 +709,39 @@ static void special_ok(const char * in, const char * what, int scratch) {
           "%s: decodes through a pipe with no temporary directory", what);
   }
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+}
+
+static void reader_quits(const char * in) {
+  struct timespec ms = { 0, 1000000L };
+  char args[8192], c;
+  const char * arc = xt_tmp("rq.blr"), * log = xt_tmp("rq.log"), * td = xt_tmp("rq.dir");
+  int fd[2], st = 0, i, done = 0;
+  pid_t p;
+  sprintf(args, "-2 e \"%s\" \"%s\"", in, arc);
+  if (xt_run(args, log) || pipe(fd)) { CHECK(0, "a pipe and an archive");  return; }
+  xt_mkdir(td);
+  fflush(stdout);  fflush(stderr);
+  if (!(p = fork())) {
+    int e = open(log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    dup2(fd[1], 1);  close(fd[0]);  close(fd[1]);
+    if (e >= 0) dup2(e, 2);
+    setenv("TMPDIR", td, 1);
+    execl(xt_binary, xt_binary, "d", arc, "/dev/stdout", (char *) NULL);
+    _exit(127);
+  }
+  close(fd[1]);
+  CHECK(p > 0 && read(fd[0], &c, 1) == 1, "a decode writes to a pipe");
+  close(fd[0]);
+  for (i = 0; p > 0 && i < 20000 && !done; i++) {
+    done = waitpid(p, &st, WNOHANG) == p;
+    if (!done) nanosleep(&ms, NULL);
+  }
+  if (p > 0 && !done) { kill(p, SIGKILL);  waitpid(p, &st, 0); }
+  CHECK(done && (WIFSIGNALED(st) ? WTERMSIG(st) == SIGPIPE
+                                 : WEXITSTATUS(st) == BLR_EXIT_IO),
+        "a decode stops when the reader quits");
+  CHECK(!scratch_left(td), "a decode that stops leaves no scratch file");
+  xt_rmdir(td);  xt_unlink(arc);  xt_unlink(log);
 }
 #endif
 
@@ -1832,6 +1866,13 @@ static void t_special(void) {
   reserial(o.b + nb + na, na, 0x00330001UL);
   spew(in, o.b, o.n);
   special_ok(in, "Vorbis, Opus and Vorbis again", 1);
+  xfree(a);
+  a = slurp(xt_fixture(xt_data, "celt_st_128k.opus"), &na);
+  o.n = 0;
+  ob_put(&o, (const u8 *) "junk before the first page", 26);
+  ob_put(&o, a, na);
+  spew(in, o.b, o.n);
+  reader_quits(in);
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
 #endif
 }

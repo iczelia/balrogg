@@ -277,7 +277,7 @@ blr_file * bf_open(const char * path, int write) {
   FATAL_UNLESS(len <= SIZE_MAX, "%s is too large for this build", path);
   f = new_file(h, write, (sz) len);
 #else
-  FILE * h = fopen(path, write ? "w+b" : "rb");
+  FILE * h = fopen(path, !write ? "rb" : disk_special(path) ? "wb" : "w+b");
   off_t len;
   if (!h)
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
