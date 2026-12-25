@@ -157,7 +157,7 @@ static int w_bad(mkv_walk * w, const char * why) {
 static int w_done(mkv_walk * w, uint64_t end) {
   if (!w->ready)
     return w_bad(w, !w->found ? "no Vorbis or Opus track"
-                              : "the file ends before its first cluster");
+                              : "no clusters");
   w->end = end;  w->phase = W_DONE;
   return MKV_W_END;
 }
@@ -179,28 +179,28 @@ static int heads(mkv_walk * w, const u8 * b, sz n, uint64_t cp) {
   mkv_track * t = &w->t;
   if (t->codec == MKV_OPUS) {
     if (n < 19 || memcmp(b, "OpusHead", 8))
-      return w_bad(w, "the Opus track's header is not an OpusHead"), 0;
+      return w_bad(w, "invalid Opus header"), 0;
     t->nh = 1;  t->hlen[0] = n;  t->hoff = cp;  t->hend = cp + n;
     if (!(t->hdr = w_re(w, NULL, n))) return w_bad(w, "out of memory"), 0;
     memcpy(t->hdr, b, n);
     return 1;
   }
   if (n < 3 || b[0] != 2)
-    return w_bad(w, "the Vorbis headers are not laced"), 0;
+    return w_bad(w, "invalid Vorbis headers"), 0;
   for (i = 0; i < 2; i++) {
     len[i] = 0;
     do {
-      if (at >= n) return w_bad(w, "the Vorbis headers are cut short"), 0;
+      if (at >= n) return w_bad(w, "truncated Vorbis headers"), 0;
       len[i] += b[at];
     } while (b[at++] == 255);
   }
   if (len[0] + len[1] > n - at)
-    return w_bad(w, "the Vorbis headers are cut short"), 0;
+    return w_bad(w, "truncated Vorbis headers"), 0;
   len[2] = n - at - len[0] - len[1];
   if (len[0] < 30 || memcmp(b + at, "\001vorbis", 7) || len[1] < 7 ||
       memcmp(b + at + len[0], "\003vorbis", 7) || len[2] < 7 ||
       memcmp(b + at + len[0] + len[1], "\005vorbis", 7))
-    return w_bad(w, "the Vorbis headers are not valid"), 0;
+    return w_bad(w, "invalid Vorbis headers"), 0;
   t->nh = 3;
   Fi(3, t->hlen[i] = len[i]);
   t->hoff = cp + at;  t->hend = cp + n;
@@ -331,7 +331,7 @@ int mkv_walk_step(mkv_walk * w, const u8 * b, uint64_t base, sz avail,
       return w_need(w, w->pos, 12);
     }
     if (!r) {
-      if (w->phase == W_EBML) return w_bad(w, "the EBML header is not valid");
+      if (w->phase == W_EBML) return w_bad(w, "invalid EBML header");
       return w_done(w, w->pos);
     }
     body = w->pos + hl;
@@ -339,18 +339,18 @@ int mkv_walk_step(mkv_walk * w, const u8 * b, uint64_t base, sz avail,
     switch (w->phase) {
     case W_EBML:
       if (id != ID_EBML || unk || size > 4096)
-        return w_bad(w, "the EBML header is not valid");
+        return w_bad(w, "invalid EBML header");
       if (end > lim) {
-        if (eof) return w_bad(w, "the EBML header is cut short");
+        if (eof) return w_bad(w, "truncated EBML header");
         return w_need(w, w->pos, (sz) (end - w->pos));
       }
       if (!mkv_sniff(b + at, (sz) (end - w->pos)))
-        return w_bad(w, "the file is not Matroska or WebM");
+        return w_bad(w, "not Matroska or WebM");
       w->pos = end;  w->phase = W_SEG;
       break;
     case W_SEG:
       if (id != ID_SEGMENT)
-        return w_bad(w, "no segment follows the EBML header");
+        return w_bad(w, "no segment");
       w->seg_unk = unk;  w->seg_end = end;  w->pos = body;  w->phase = W_TOP;
       break;
     case W_TOP:
@@ -360,21 +360,21 @@ int mkv_walk_step(mkv_walk * w, const u8 * b, uint64_t base, sz avail,
         return w_done(w, w->pos);
       if (id == ID_CLUSTER) {
         if (!w->found)
-          return w_bad(w, "no Vorbis or Opus track precedes the clusters");
+          return w_bad(w, "no Vorbis or Opus track before the first cluster");
         w->ready = 1;  w->phase = W_CLU;
         w->clu_unk = unk;  w->clu_end = end;  w->pos = body;
         break;
       }
       if (unk) return w_done(w, w->pos);
       if (id == ID_TRACKS && !w->found) {
-        if (size > MKV_HEADMAX) return w_bad(w, "the track list is too large");
+        if (size > MKV_HEADMAX) return w_bad(w, "track list too large");
         if (end > lim) {
-          if (eof) return w_bad(w, "the track list is cut short");
+          if (eof) return w_bad(w, "truncated track list");
           return w_need(w, w->pos, (sz) (end - w->pos));
         }
         r = tracks(w, b, base, (sz) (body - base), (sz) (end - base));
         if (r < 0) return MKV_W_BAD;
-        if (!r) return w_bad(w, "the track list is not valid");
+        if (!r) return w_bad(w, "invalid track list");
       }
       w->pos = end;
       break;
@@ -836,27 +836,27 @@ void mkv_skel_dec(blr_file * f, sz raw, sz rawn, const u8 * rc, sz rcn,
     uint64_t len = num_dec(&m, &d);
     sz k, mod;
     FATAL_UNLESS(len <= n - at && !rc_dec_spent(&d),
-                 "the Matroska skeleton is corrupt");
+                 "corrupt Matroska archive");
     k = (sz) MIN(len, (uint64_t) SK_RAW);
     mod = len > SK_RAW ? (sz) SK_TAIL : (sz) len;
     if (len > SK_RAW) {
       sz t = (sz) len - SK_TAIL;
-      FATAL_UNLESS(rawn - rawat >= t, "the Matroska skeleton is corrupt");
+      FATAL_UNLESS(rawn - rawat >= t, "corrupt Matroska archive");
       pass(f, raw + rawat, t, out, 0, buf);
       bf_read(f, raw + rawat + t - (k - mod), g, k - mod);
       rawat += t;
     }
     gap_dec(&m, &d, g, k, (sz) len, i < np ? (int64_t) pl[i] : -1);
-    FATAL_UNLESS(!rc_dec_spent(&d), "the Matroska skeleton is corrupt");
+    FATAL_UNLESS(!rc_dec_spent(&d), "corrupt Matroska archive");
     if (mod) bf_write(out, out->len, g + k - mod, mod);
     at += len;
     sk_keep(&m, g, k, i < np ? pl[i] : 0);
     if (i < np) {
-      FATAL_UNLESS(pl[i] <= n - at, "the Matroska skeleton is corrupt");
+      FATAL_UNLESS(pl[i] <= n - at, "corrupt Matroska archive");
       if (pl[i]) bf_write(out, out->len, pd[i], pl[i]);
       at += pl[i];
     }
   }
-  FATAL_UNLESS(at == n && rawat == rawn, "the Matroska archive does not add up");
+  FATAL_UNLESS(at == n && rawat == rawn, "corrupt Matroska archive");
   rc_dec_free(&d);  sk_free(&m);  xfree(g);  xfree(buf);
 }

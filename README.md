@@ -1,8 +1,7 @@
 # balrogg
 
-balrogg losslessly recompresses Ogg Vorbis and Opus files, MP3 files, FLAC
-files (native and Ogg FLAC), and MOD, IT, S3M and XM modules, and Vorbis and
-Opus audio in Matroska and WebM files.
+balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, MP3 and FLAC files, MOD,
+IT, S3M and XM modules, and Vorbis or Opus audio in Matroska and WebM files.
 
 Archives are typically 10-25% smaller than `.ogg` files, 5-10% smaller than
 `.opus` files, 15-24% smaller than `.mp3` files and 3-8% smaller than `.flac`
@@ -38,11 +37,9 @@ the input filename.
 
 ## Library
 
-`make shared` builds the shared library `libbalrogg.so` (`libbalrogg.dll` on
-Windows; `./configure --enable-shared-lib` makes `make` build it too). No
-static library is built. Its API is in `src/balrogg.h`, which works on memory or
-callbacks, is thread-safe with one handle for each thread, has a memory cap
-for each call, and returns error codes instead of exiting:
+`make shared` builds `libbalrogg.so` (`libbalrogg.dll` on Windows). Configure
+with `--enable-shared-lib` to build it with `make`. The API is in
+`src/balrogg.h`. Use a separate handle for each thread.
 
 ```c
 blr_options o;
@@ -58,10 +55,10 @@ blr_release(arc);  blr_free(h);
 
 ## 7-Zip codec
 
-`make plugin` builds `balrogg.so` (`balrogg.dll` on Windows;
-`./configure --enable-plugin` makes `make` build it too), a codec for
-7-Zip 23 or later and 7-Zip-zstd. Put it in a `Codecs` folder next to 7-Zip
-(`7z.so`/`7z.dll`), and put BLR first in the chain:
+`make plugin` builds `balrogg.so` (`balrogg.dll` on Windows), a codec for
+7-Zip 23 or later and 7-Zip-zstd. Configure with `--enable-plugin` to build it
+with `make`. Put it in a `Codecs` folder next to `7z.so` or `7z.dll`, and put
+BLR first in the chain:
 
 ```sh
 7z a -m0=BLR -m1=LZMA2 music.7z music/
@@ -69,12 +66,10 @@ blr_release(arc);  blr_free(h);
 7z x music.7z                                       # needs the codec too
 ```
 
-BLR is a filter that finds the Ogg Vorbis, Ogg Opus, MP3, module, Matroska and
-WebM files in the solid stream wherever they start, inside other files too,
-and recompresses them. Its threads share one memory budget, by default 192 MiB
-a thread within half the machine's memory; `-m0=BLR:mem=512m` can be used to
-override this setting. The codec is under GPL version 3 like the rest of balrogg.
-Its method ID is 0x037F62, in 7-Zip's range for experimental methods.
+BLR recompresses Ogg Vorbis, Ogg Opus, MP3, module, Matroska and WebM files,
+including those embedded in other files. The default memory budget is 192 MiB
+per thread, up to half of the machine's memory. `-m0=BLR:mem=512m` can be used
+to override this setting. See [doc/plugin.md](doc/plugin.md).
 
 ## Installation
 
@@ -118,11 +113,10 @@ Batch mode returns the highest nonzero status reported by any file.
 
 ## Performance and portability
 
-Each file uses one thread. Inputs, and the archives that encoding writes, must
-be seekable files; decoding can also write to a pipe or a device.
-The allocations of each file's encode or decode are capped at 2 GiB to reject
-unreasonable inputs. Set `BLR_MEMCAP` to another size in MiB, or to `0` to
-disable the cap.
+Each file uses one thread. Inputs and archives must be seekable files. Decoded
+output can also go to a pipe or a device. Memory is capped at 2 GiB per file to
+reject unreasonable inputs. Set `BLR_MEMCAP` to another size in MiB, or to `0`
+to disable the cap.
 
 Archives are portable across hosts. `contrib/cross.sh` builds cross targets,
 runs their test suites under qemu or wine and compares their archives with the

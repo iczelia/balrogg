@@ -43,7 +43,7 @@ void ogg_sec_enc(ogg_demux * d, int i, archive * a, const ogg_cfgs * c,
 void ogg_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * out,
                  const char * in) {
   FATAL_UNLESS(first <= a->n && q->narc <= a->n - first,
-               "%s: an Ogg section names missing streams", in);
+               "%s: invalid Ogg section", in);
   switch (q->codec) {
   case OGG_VORBIS:  vb_sec_dec(q, a, first, out, in);  return;
   }
@@ -55,7 +55,7 @@ sz ogg_sec_arcs(const ogg_ext * x, sz most) {
   int i;
   for (i = 1; i < x->nsec; i++) {
     FATAL_UNLESS(x->sec[i].narc <= most - n,
-                 "the Ogg sections name more streams than the archive has");
+                 "invalid Ogg section");
     n += x->sec[i].narc;
   }
   return n;

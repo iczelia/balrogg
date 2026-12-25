@@ -374,7 +374,7 @@ static int do_one(int enc, const char * in, const char * out,
     return BLR_EXIT_IO;
   }
   if (!(t = tmp_open(out))) {
-    fprintf(stderr, "balrogg: cannot create a temporary file beside %s\n",
+    fprintf(stderr, "balrogg: cannot create a temporary file for %s\n",
             out);
     return BLR_EXIT_IO;
   }

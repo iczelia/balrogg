@@ -212,7 +212,7 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
   sz * lens = NULL, * pl = NULL, np = 0, npos = 0, i, k;
   uint64_t len, raw, rcn;
   int codec, flags, r;
-  FATAL_UNLESS(n >= MKVP_HDR, "the Matroska archive is corrupt");
+  FATAL_UNLESS(n >= MKVP_HDR, "corrupt Matroska archive");
   bf_read(f, at, h, MKVP_HDR);
   codec = h[ARC_MAGLEN + 2];  flags = h[MKV_HDR];
   len = rd64le(h + ARC_MAGLEN + 4);
@@ -223,7 +223,7 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
                (flags & MKVP_INNER || !(flags & MKVP_EXT)) &&
                raw <= n - MKVP_HDR && rcn <= n - MKVP_HDR - raw &&
                (flags & MKVP_INNER || rcn == n - MKVP_HDR - raw),
-               "the Matroska archive is corrupt");
+               "corrupt Matroska archive");
   rc = xmalloc((sz) rcn + 1);
   bf_read(f, at + MKVP_HDR + (sz) raw, rc, (sz) rcn);
   if (flags & MKVP_INNER) {
@@ -235,7 +235,7 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
     bf_read(f, at + MKVP_HDR + (sz) raw + (sz) rcn, inner, innern);
     if (!arc_sum_peek(inner, innern, &want)) {
       xfree(inner);  xfree(rc);
-      FATAL("the Matroska archive is corrupt");
+      FATAL("corrupt Matroska archive");
     }
     v = vpush(&s, MKV_ARC, inner, innern, MKV_OGG);
     r = code_one(0, MKV_ARC, MKV_OGG, level);
@@ -249,12 +249,12 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
     }
     if (!mkv_ogg_read(ogg, oggn, &data, &lens, &np)) {
       xfree(ogg);  xfree(rc);
-      FATAL("the Matroska track's Ogg stream is corrupt");
+      FATAL("corrupt Matroska track");
     }
     xfree(ogg);
     nh = codec == MKV_OPUS ? 1 : 3;
     skip = codec == MKV_OPUS ? 2 : 3;
-    FATAL_UNLESS(np > skip, "the Matroska archive is corrupt");
+    FATAL_UNLESS(np > skip, "corrupt Matroska archive");
     pd = xmalloc(np * sizeof *pd);  pl = xmalloc(np * sizeof *pl);
     for (i = 0, o = 0; i < np; o += lens[i++])
       if (i >= skip || (i < nh && !(flags & MKVP_EXT))) {
@@ -346,7 +346,7 @@ static int mkv_unpack(const char * in, const char * out, int level) {
     rc = piece_dec(f, at, (sz) n, o, level);
     at += (sz) n;
   }
-  FATAL_UNLESS(rc || o->len == total, "%s: the Matroska archive does not add up", in);
+  FATAL_UNLESS(rc || o->len == total, "%s: corrupt Matroska archive", in);
   bf_close(o);  bf_close(f);
   return rc;
 }

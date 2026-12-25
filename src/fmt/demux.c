@@ -364,7 +364,7 @@ static sz dx_unstrip(const dx_patch * t, const u8 * pb, const u8 * c, u8 * o) {
   sz head = t->pre ? (sz) (t->pre - 1) * OGG_MAXSEG + t->x : 0;
   sz tail = (sz) t->suf * OGG_MAXSEG, n;
   u8 * b;
-  FATAL_UNLESS(nn <= OGG_MAXSEG, "a stripped Ogg page has %lu segments",
+  FATAL_UNLESS(nn <= OGG_MAXSEG, "invalid Ogg strip: %lu segments",
                (unsigned long) nn);
   Fi(nseg, body += c[OGG_HDRMIN + i]);
   memcpy(o, c, OGG_HDRMIN);
@@ -404,7 +404,7 @@ static void dx_order(ogg_ext * x) {
                  "invalid Ogg page order");
     run = s == prev ? run + 1 : 0;  prev = s;
     FATAL_UNLESS(used[s] || open++ < x->active,
-                 "the Ogg page order opens more streams than it records");
+                 "invalid Ogg page order");
     if (++used[s] == x->cnt[s]) open--;
     x->ord = xgrow(x->ord, &cap, k + 1, sizeof *x->ord, 1024);
     x->ord[k] = (u32) s;
@@ -470,7 +470,7 @@ void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
   ogg_ext_none(x);
   rc_dec_file(&x->d, f, off, len);  x->live = 1;  gm_init(&m);
   x->flags = (int) rc_dec_bits(&x->d, 2);
-  FATAL_UNLESS(x->flags, "an empty Ogg extension");
+  FATAL_UNLESS(x->flags, "empty Ogg extension");
   if (x->flags & DX_PATCH) {
     x->npt = gap_num_dec(&x->d);
     FATAL_UNLESS(x->npt && x->npt <= most, "invalid Ogg strip table");
@@ -483,7 +483,7 @@ void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
       t->idx = i ? x->pt[i - 1].idx + 1 + dl : dl;
       t->pre = (u8) rc_dec_bits(&x->d, 8);  t->suf = (u8) rc_dec_bits(&x->d, 8);
       t->x = t->pre ? (u8) rc_dec_bits(&x->d, 8) : 0;
-      FATAL_UNLESS(!rc_dec_spent(&x->d), "the Ogg strip table ran out");
+      FATAL_UNLESS(!rc_dec_spent(&x->d), "truncated Ogg strip table");
       FATAL_UNLESS((t->pre || t->suf) && t->x < OGG_MAXSEG &&
                    t->pre + t->suf <= OGG_MAXSEG, "invalid Ogg strip");
       b = dx_grow(t) - t->pre - t->suf;
@@ -493,7 +493,7 @@ void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
       nb += b;  x->grow += dx_grow(t);
       FATAL_UNLESS(!rc_dec_spent(&x->d) &&
                    nb / GAP_RATIO <= len + RC_SPENT_SLACK,
-                   "the Ogg strips claim more bytes than their stream codes"));
+                   "invalid Ogg strips"));
   }
   if (x->flags & DX_MUX) {
     sz rest, v;
@@ -527,7 +527,7 @@ void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
                  x->active <= MIN(x->ns, (sz) DX_LIVE),
                  "invalid Ogg stream overlap");
     FATAL_UNLESS(!x->npt || x->pt[x->npt - 1].idx < x->npg,
-                 "Ogg strips name pages past the last");
+                 "invalid Ogg strips");
     dx_order(x);
     dx_direct(x);
   }
@@ -556,15 +556,15 @@ blr_file * ogg_ext_place(ogg_ext * x, blr_file * out, const char * path,
 static sz dx_pagelen(blr_file * f, sz at, sz end, u8 * hdr) {
   sz nseg, body = 0, i;
   FATAL_UNLESS(at <= end && end - at >= OGG_HDRMIN,
-               "a coded Ogg page is cut short");
+               "truncated Ogg page");
   bf_read(f, at, hdr, OGG_HDRMIN);
   nseg = hdr[26];
   FATAL_UNLESS(!memcmp(hdr, "OggS", 4) && end - at - OGG_HDRMIN >= nseg,
-               "a coded Ogg page is cut short");
+               "truncated Ogg page");
   bf_read(f, at + OGG_HDRMIN, hdr + OGG_HDRMIN, nseg);
   Fi(nseg, body += hdr[OGG_HDRMIN + i]);
   FATAL_UNLESS(end - at - OGG_HDRMIN - nseg >= body,
-               "a coded Ogg page is cut short");
+               "truncated Ogg page");
   return OGG_HDRMIN + nseg + body;
 }
 
@@ -580,7 +580,7 @@ static void dx_patch_all(const ogg_ext * x, blr_file * out) {
     }
     at += n;  npg++;
   }
-  FATAL_UNLESS(k == x->npt, "Ogg strips name pages past the last");
+  FATAL_UNLESS(k == x->npt, "invalid Ogg strips");
   end = out->len;
   bf_resize(out, out->len + x->grow);
   while (k-- > 0) {
@@ -608,7 +608,7 @@ typedef struct {
 
 static void em_raw(dx_emit * e, const u8 * p, sz n) {
   FATAL_UNLESS(n <= e->size - e->wat - e->wn,
-               "the Ogg pages outgrow the length the archive records");
+               "Ogg pages exceed the recorded length");
   while (n) {
     sz k = MIN(n, DX_OUT - e->wn);
     memcpy(e->w + e->wn, p, k);  e->wn += k;  p += k;  n -= k;
@@ -623,7 +623,7 @@ static void em_gaps(dx_emit * e) {
     const ogg_gap * g = e->g + e->gi++;
     sz j, k;
     FATAL_UNLESS(g->len <= e->size - e->wat - e->wn,
-                 "the Ogg gaps outgrow the length the archive records");
+                 "Ogg gaps exceed the recorded length");
     for (j = 0; j < g->len; j += k) {
       if (e->wn == DX_OUT) {
         bf_write(e->out, e->wat, e->w, e->wn);  e->wat += e->wn;  e->wn = 0;
@@ -650,7 +650,7 @@ static void dx_take(blr_file * f, dx_lane * l, u8 * dst, sz n) {
     sz take;
     if (l->cur < l->at || l->cur - l->at >= l->len) {
       l->at = l->cur;  l->len = MIN(l->cap, l->end - l->cur);
-      FATAL_UNLESS(l->len, "a coded Ogg page is cut short");
+      FATAL_UNLESS(l->len, "truncated Ogg page");
       bf_read(f, l->at, l->b, l->len);
     }
     take = MIN(n, l->len - (l->cur - l->at));
@@ -690,7 +690,7 @@ static void dx_reorder(ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
     Fk(x->cnt[i], at += dx_pagelen(v, at, v->len, hdr));
     l->end = at;  idx += x->cnt[i]);
   FATAL_UNLESS(at == v->len,
-               "the Ogg coders wrote %lu bytes past the pages they count",
+               "%lu extra bytes after the Ogg pages",
                (unsigned long) (v->len - at));
   lane = dx_lanesize(x, x->active);
   Fk(x->npg,
@@ -731,7 +731,7 @@ static void dx_inorder(const ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
         n = dx_unstrip(x->pt + p++, x->pb, c, o), src = o;
       em_page(e, src, n);
     }
-  FATAL_UNLESS(p == x->npt, "Ogg strips name pages past the last");
+  FATAL_UNLESS(p == x->npt, "invalid Ogg strips");
   xfree(l.b);
 }
 

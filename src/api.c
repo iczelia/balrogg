@@ -84,7 +84,7 @@ static int body(void * p) {
       if (got < 0) FATAL_CODE(BLR_EXIT_IO, "the read callback failed");
       if (!got) break;
       FATAL_UNLESS((sz) got <= MIN(cap - n, (sz) 1 << 24),
-                   "the read callback returned too much");
+                   "the read callback returned too many bytes");
       n += (sz) got;
     }
     in->data = b;  in->len = n;

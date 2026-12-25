@@ -646,7 +646,7 @@ static void ogg_enc(fx * x) {
       while (j < nl && lace[j] == 255) len += 255, j++;
       open = j == nl;
       if (!open) len += lace[j++];
-      FATAL_UNLESS(j > li, "Ogg FLAC lacing ran out");
+      FATAL_UNLESS(j > li, "truncated Ogg FLAC lacing");
       pk = xgrow(pk, &pcap, len + 1, 1, 65536);
       body_read(x, &bc, lace, &blat, data, pk, len);
       ogg_packet(x, pk, len, open, &prev);

@@ -6,8 +6,7 @@ v1.8 (25-12-2026)
 - Improved data integrity via file node exchange.
 - Add --verify.
 - Add a shared library with an in-memory API (make shared, src/balrogg.h).
-- Add a 7-Zip codec, BLR (make plugin, doc/plugin.md). 7-Zip archives made
-  with it by development builds do not decode.
+- Add a 7-Zip codec, BLR (make plugin, doc/plugin.md).
 - Smaller archives of Opus files with SILK or hybrid frames.
 - The tool locates the Ogg stream after an ID3v2 tag or other leading bytes,
   instead of taking the file for MP3 or refusing it.

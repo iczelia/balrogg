@@ -180,7 +180,7 @@ static void emit(blrf * f, const void * p, size_t n) {
   if (f->err || !n) return;
   if (!f->enc) f->crc = crc32c(f->crc, p, n);
   f->tout += n;
-  if (f->wr(f->wctx, p, n)) fail(f, BLRF_EWRITE, "the output cannot be written");
+  if (f->wr(f->wctx, p, n)) fail(f, BLRF_EWRITE, "cannot write the output");
 }
 
 static void drain(blrf * f, int wait);
@@ -338,7 +338,7 @@ static void job_dec(blrf * f, item * it) {
   if (rc != BLR_OK || on != it->orig) {
     blr_release(o);
     it->err = rc == BLR_E_MEMORY ? BLRF_EMEM : BLRF_EDATA;
-    snprintf(it->msg, sizeof it->msg, "a coded file does not decode: %s",
+    snprintf(it->msg, sizeof it->msg, "cannot decode a record: %s",
              rc ? blr_message(h) : "wrong length");
   } else { it->out = o;  it->outn = on; }
   blr_free(h);
@@ -1087,12 +1087,12 @@ static void dec_ready(blrf * f, const unsigned char * p, size_t n) {
 
 static void dec_record(blrf * f) {
   if (f->tag == T_RAW) {
-    if (!f->v[0]) { fail(f, BLRF_EDATA, "an empty raw record");  return; }
+    if (!f->v[0]) { fail(f, BLRF_EDATA, "empty raw record");  return; }
     f->left = f->v[0];  f->st = S_RAW;
   } else if (f->tag == T_CODED) {
     if (!f->v[0] || f->v[0] > CANDMAX || !f->v[1] || f->v[1] > ARCMAX ||
         f->v[2] > (NEEDMAX >> 10)) {
-      fail(f, BLRF_EDATA, "a coded record of an impossible size");  return;
+      fail(f, BLRF_EDATA, "invalid record size");  return;
     }
     if (!(f->cur = new_item(f))) return;
     if (!(f->cur->in = malloc((size_t) f->v[1]))) {
@@ -1118,14 +1118,14 @@ static int dec_put(blrf * f, const unsigned char * p, size_t n) {
         if (memcmp(f->hdr, "BLRF", 4))
           fail(f, BLRF_EDATA, "not a BLR frame stream");
         else if (f->hdr[4] != BLRF_VERSION)
-          fail(f, BLRF_EDATA, "a BLR frame version this build cannot read");
+          fail(f, BLRF_EDATA, "unsupported BLR frame version");
         f->st = S_TAG;
       }
       break;
     case S_TAG:
       f->tag = *p++;  n--;
       if (f->tag > T_CODED && f->tag < 0x80) {
-        fail(f, BLRF_EDATA, "a reserved record tag");  break;
+        fail(f, BLRF_EDATA, "unsupported record type");  break;
       }
       f->nv = 0;  f->vcount = f->tag == T_CODED ? 3 : 1;
       f->v[0] = f->v[1] = f->v[2] = 0;  f->vshift = 0;  f->st = S_VAR;
@@ -1134,7 +1134,7 @@ static int dec_put(blrf * f, const unsigned char * p, size_t n) {
       { unsigned c = *p++;
         n--;
         if (f->vshift > 63 || (f->vshift == 63 && (c & 0x7E))) {
-          fail(f, BLRF_EDATA, "a malformed number");  break;
+          fail(f, BLRF_EDATA, "invalid number");  break;
         }
         f->v[f->nv] |= (uint64_t) (c & 127) << f->vshift;
         f->vshift += 7;
@@ -1165,7 +1165,7 @@ static int dec_put(blrf * f, const unsigned char * p, size_t n) {
       if (f->ncrc == 4) f->st = S_DONE;
       break;
     case S_DONE:
-      fail(f, BLRF_EDATA, "bytes after the end record");
+      fail(f, BLRF_EDATA, "data after the end record");
       break;
     }
   }
@@ -1174,12 +1174,12 @@ static int dec_put(blrf * f, const unsigned char * p, size_t n) {
 
 static int dec_end(blrf * f) {
   if (!f->err && f->st != S_DONE)
-    fail(f, BLRF_EDATA, "the stream is truncated");
+    fail(f, BLRF_EDATA, "truncated stream");
   thr_lock(&f->mu);
   drain_all(f);
   thr_unlock(&f->mu);
   if (!f->err && (f->tout != f->v[0] || f->crc != rd32l(f->crcb)))
-    fail(f, BLRF_EDATA, "the stream's length or CRC-32C is wrong");
+    fail(f, BLRF_EDATA, "length or CRC-32C mismatch");
   return f->err;
 }
 
