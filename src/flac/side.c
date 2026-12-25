@@ -37,22 +37,7 @@ fl_side * fl_side_new(int cfg, int nch, int si_bps) {
   fl_side * S = xcalloc(1, sizeof *S);
   int nsh = 0;
   if (si_bps > 16) nsh = (si_bps - 16) / 2;
-  { fl_cfg c = *fl_cfg_of(cfg);
-#ifdef FL_TUNE
-    const char * e = getenv("BLR_FLCFG");
-    if (e) {
-      int v[14], i;
-      if (sscanf(e, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", v, v + 1, v + 2,
-                 v + 3, v + 4, v + 5, v + 6, v + 7, v + 8, v + 9, v + 10,
-                 v + 11, v + 12, v + 13) == 14) {
-        c.o2 = (u8) v[13];
-        c.on = (u8) v[0];  c.om = (u8) v[1];  c.kk = (u8) v[2];  c.fs = (u8) v[3];
-        Fi(3, c.nn[i] = (u16) v[4 + i];  c.ns[i] = (u8) v[7 + i]);
-        c.gn = (u8) v[10];  c.gk = (u8) v[11];  c.sse = (u8) v[12];
-      }
-    }
-#endif
-    S->m = fl_mdl_new(&c, CLAMP(nch, 1, FL_MAXCH), nsh); }
+  S->m = fl_mdl_new(fl_cfg_of(cfg), CLAMP(nch, 1, FL_MAXCH), nsh);
   S->si_bps = si_bps;
   return S;
 }

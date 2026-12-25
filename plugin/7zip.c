@@ -268,9 +268,6 @@ static HRESULT B7_CALL set_threads(void * p, uint32_t n) {
   return S_OK;
 }
 
-#ifdef B7_TRACE
-#include <stdio.h>
-#endif
 #define K_MEM 2
 #define K_THREADS 13
 #define K_LEVEL 15
@@ -283,9 +280,6 @@ static HRESULT B7_CALL set_props(void * p, const PROPID * ids,
   for (i = 0; i < n; i++) {
     uint64_t y;
     uint32_t x;
-#ifdef B7_TRACE
-    fprintf(stderr, "blr prop %u vt %u\n", (unsigned) ids[i], (unsigned) v[i].vt);
-#endif
     if (v[i].vt == VT_UI4) y = PV_UL(&v[i]);
     else if (v[i].vt == VT_UI8) y = PV_UH(&v[i]);
     else continue;
@@ -293,9 +287,6 @@ static HRESULT B7_CALL set_props(void * p, const PROPID * ids,
     if (ids[i] == K_MEM || ids[i] == K_MEMUSE) {
       y >>= 20;
       c->mem = y < 16 ? 16 : y > ((uint64_t) 1 << 30) ? (size_t) 1 << 30 : (size_t) y;
-#ifdef B7_TRACE
-      fprintf(stderr, "blr mem %lu MiB\n", (unsigned long) c->mem);
-#endif
     } else if (ids[i] == K_LEVEL) {
       if (x > 20) return E_INVALIDARG;
       c->level = x ? (int) x : 1;
