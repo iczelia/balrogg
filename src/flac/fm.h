@@ -83,7 +83,10 @@ int fl_mdl_groups(const fl_mdl * m);
 int fl_mdl_span(const fl_mdl * m, int gi, int * c0);
 void fl_mdl_skip(fl_mdl * m, int gi, const i32 * a, const i32 * b, u32 n,
                  int inc);
-void fl_mdl_group(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
-                  const fl_hint * hint, i32 * v, const int * bps);
+typedef void fl_group_fn(fl_mdl * m, fl_rc * rc, int gi, int md,
+                         const int * t, const fl_hint * hint, i32 * v,
+                         const int * bps);
+fl_group_fn fl_mdl_group;
+fl_group_fn * fl_mdl_fn(const fl_mdl * m);
 
 #endif

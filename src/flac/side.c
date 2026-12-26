@@ -90,16 +90,25 @@ static INLINE int sub_hint(const fl_sub * s, const i32 * sig, u32 n, i64 * p) {
 }
 
 static INLINE void pair_hint(const fl_frame * f, const fl_blk * k, u32 n,
-                             fl_hint * h) {
+                             fl_hint * h, i64 * pr) {
   i64 a = 0, b = 0;
   int ha = sub_hint(f->sub, k->sig[0], n, &a),
       hb = sub_hint(f->sub + 1, k->sig[1], n, &b);
+  pr[0] = a;  pr[1] = b;
   h[0].on = MIN(ha, hb);
   switch (f->chc) {
   case FC_LS: h[0].on = ha;  h[0].v = a;  h[1].on = hb;  h[1].v = b;  break;
   case FC_RS: h[0].v = a + b;  h[1].on = ha;  h[1].v = a;  break;
   default: h[0].v = (a * 2 + (b & 1) + b) >> 1;  h[1].on = hb;  h[1].v = b;
   }
+}
+
+static INLINE void put_res(const fl_blk * k, int c, u32 n, i64 p) {
+  int w = k->f.sub[c].wasted;
+  i64 e = (k->sig[c][n] >> w) - (p >> w);
+  if (UNLIKELY(e < -(i64) INT32_MAX || e > INT32_MAX))
+    FATAL("corrupt FLAC residual");
+  k->res[c][n] = (i32) e;
 }
 
 static int left_floor(const fl_frame * f) {
@@ -312,8 +321,10 @@ static void code_head(fl_side * S, fl_rc * rc, fl_frame * f) {
 void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
   fl_frame * f = &k->f;
   int c, g, j, ng, nc, c0, st, sd, t[FL_MAXCH], bps[FL_MAXCH], tw[FL_MAXCH], kn[FL_MAXCH],
-      skip[FL_MAXCH], gn[FL_MAXCH], gc[FL_MAXCH], dec = rc->d != NULL;
+      skip[FL_MAXCH], gn[FL_MAXCH], gc[FL_MAXCH], rd[FL_MAXCH],
+      dec = rc->d != NULL;
   u32 n, i;
+  fl_group_fn * fn;
   FL_SITE(P_LHEAD);
   code_head(S, rc, f);
   if (f->nch != S->mn || f->bps != S->mb) {
@@ -352,10 +363,14 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
     S->pt[cc] = t[c];
   }
   ng = fl_mdl_groups(S->m);
+  fn = fl_mdl_fn(S->m);
   for (g = 0; g < ng; g++) {
     nc = gn[g] = fl_mdl_span(S->m, g, &c0);
     gc[g] = c0;
     skip[g] = kn[c0] && (nc == 1 || kn[c0 + 1]);
+    for (c = c0; c < c0 + nc; c++)
+      rd[c] = dec && !skip[g] && !tw[c] && f->sub[c].type >= FT_FIXED &&
+              f->sub[c].order;
     if (!skip[g] || !dec) continue;
     for (c = c0; c < c0 + nc; c++) {
       const fl_sub * s = f->sub + c;
@@ -366,13 +381,14 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
   for (n = 0; n < f->bs; n++)
     for (g = 0; g < ng; g++) {
       fl_hint h[2];
+      i64 pr[2];
       i32 v[2];
       if (skip[g]) continue;
       nc = gn[g];  c0 = gc[g];
       if (st) {
         v[0] = dec ? 0 : k->x[0][n];  v[1] = dec ? 0 : k->sig[sd][n];
-        pair_hint(f, k, n, h);
-        fl_mdl_group(S->m, rc, g, 1, t, h, v, bps);
+        pair_hint(f, k, n, h, pr);
+        fn(S->m, rc, g, 1, t, h, v, bps);
         if (UNLIKELY(!dec && (v[0] != k->x[0][n] || v[1] != k->sig[sd][n])))
           FATAL("internal: FLAC sample mismatch");
         if (dec) {
@@ -380,6 +396,8 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
           k->sig[sd][n] = v[1];
           k->sig[!sd][n] = f->chc == FC_LS ? l : f->chc == FC_RS ? r
                          : (i32) (((i64) l + r) >> 1);
+          for (j = 0; j < 2; j++)
+            if (rd[j] && n >= f->sub[j].order) put_res(k, j, n, pr[j]);
         }
         continue;
       }
@@ -390,11 +408,13 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
         else if (src >= 0) { h[j].on = 2;  h[j].v = k->sig[src][n]; }
         else h[j].on = sub_hint(f->sub + c0 + j, k->sig[c0 + j], n, &h[j].v);
         v[j] = dec ? 0 : k->sig[c0 + j][n]);
-      fl_mdl_group(S->m, rc, g, 0, t + c0, h, v, bps + c0);
+      fn(S->m, rc, g, 0, t + c0, h, v, bps + c0);
       Fj(nc,
         if (UNLIKELY(!dec && v[j] != k->sig[c0 + j][n]))
           FATAL("internal: FLAC sample mismatch");
-        k->sig[c0 + j][n] = v[j]);
+        k->sig[c0 + j][n] = v[j];
+        if (rd[c0 + j] && n >= f->sub[c0 + j].order)
+          put_res(k, c0 + j, n, h[j].v));
     }
   for (g = 0; g < ng; g++) {
     i32 l, r;
@@ -410,7 +430,7 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
   for (c = 0; c < f->nch; c++) {
     fl_sub * s = f->sub + c;
     if (s->type < FT_FIXED) continue;
-    if (dec)
+    if (dec && !rd[c])
       FATAL_UNLESS(fl_residual(s, k->sig[c], f->bs, k->res[c]),
                    "corrupt FLAC residual");
     FL_SITE(P_LRICE);

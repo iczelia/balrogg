@@ -140,6 +140,14 @@ const fl_cfg * fl_cfg_of(int cfg) {
 
 static INLINE i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
 
+static INLINE int ilogp(uint64_t v) {
+#if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
+  return 64 - __builtin_clzll(v);
+#else
+  return (int) blr_ilog64(v);
+#endif
+}
+
 static INLINE int sat16(i64 v) { return (int) cl64(v, 32767); }
 
 static INLINE int ilog64(uint64_t v) {
@@ -571,7 +579,7 @@ static INLINE int mbit(fl_rc * c, u32 ** cs, int n, i32 * w, int bit) {
 }
 
 static INLINE int flog8(i64 v) {
-  int n = ilog64((uint64_t) v);
+  int n = ilogp((uint64_t) v);
   return n < 4 ? (int) v : n * 8 + (int) ((v >> (n - 4)) & 7);
 }
 
@@ -779,5 +787,13 @@ void fl_mdl_group(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
   if (m->avx) { fl_mdl_group_avx2(m, rc, gi, md, t, hint, v, bps);  return; }
 #endif
   group(m, rc, gi, md, t, hint, v, bps);
+}
+
+fl_group_fn * fl_mdl_fn(const fl_mdl * m) {
+#if defined(HAVE_AVX2)
+  if (m->avx) return fl_mdl_group_avx2;
+#endif
+  (void) m;
+  return fl_mdl_group;
 }
 #endif
