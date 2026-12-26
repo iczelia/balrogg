@@ -1195,8 +1195,9 @@ void vbx_frame_end(vbx * m) {
     if (!m->used[i]) continue;
     memcpy(m->p2fy[bf][i], m->pfy[bf][i], sizeof m->fy[i]);
     memcpy(m->pfy[bf][i], m->fy[i], sizeof m->fy[i]);
-    memcpy(m->p2fcl[bf][i], m->pfcl[bf][i], sizeof m->fcl[i]);
-    memcpy(m->pfcl[bf][i], m->fcl[i], sizeof m->fcl[i]);
+    Fj(VB_MAXPART,
+      m->p2fcl[bf][i][j] = m->pfcl[bf][i][j];
+      m->pfcl[bf][i][j] = m->fcl[i][j]);
     memcpy(m->praw[bf][i], m->fraw[i], sizeof m->fraw[i]));
   m->p3[bf] = m->p2[bf];  m->p2[bf] = m->pi[bf];  m->pi[bf] = m->ci;
   m->ci = old;
