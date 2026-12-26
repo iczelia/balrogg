@@ -27,6 +27,7 @@
 #define VB_MAXCH    256
 #define VB_MAXMODE  64
 #define VB_MAXFLOOR 4
+#define VB_MAXNV   1024
 
 enum {
   M_CH, M_RATE, M_BRMAX, M_BRNOM, M_BRMIN, M_BLK, M_FRAME,

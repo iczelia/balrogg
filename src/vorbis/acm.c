@@ -835,9 +835,9 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
   acm_dec * d = acm_d(m->q);
   frame * F = CUR(m), * P = PRV(m), * P2 = PRV2(m);
   vbook * B = book(m, b);
-  uint64_t ms[3], wm[256];
+  uint64_t ms[3], wm[VB_MAXNV];
   u32 nv = b->nv, i;
-  int dd[256], pidx = pass < 2 ? (int) pass : 2, och = rch ^ 1,
+  int dd[VB_MAXNV], pidx = pass < 2 ? (int) pass : 2, och = rch ^ 1,
       ch = rch < NCH ? rch : NCH - 1;
   int d1, d2, d3, d4, dx, dp, pd, qa, qr, qrl, qrr, fl, en, mexp, mlq, qx, qs,
       q2, qp1, qn1, pe;
@@ -846,7 +846,7 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
   int64_t del = B->del, acc, gmu = 0, gsd = 1, xh;
   acm_h bs = B->sig, node;
   int nzc, sext = !(m->cxz & ~m->cxs), gnew = m->cxg != m->cxz, rs = 0, rfa = 1;
-  FATAL_IF_HOT(nv > 256)("vorbis: %lu multiplicands", (unsigned long) nv);
+  FATAL_IF_HOT(nv > VB_MAXNV)("vorbis: %lu multiplicands", (unsigned long) nv);
   if (och >= NCH) och = NCH - 1;
   if (c >= NBIN) c = NBIN - 1;
   Fi(nv,

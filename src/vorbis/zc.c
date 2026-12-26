@@ -382,10 +382,10 @@ static void mkrec(u16 * r, const uint64_t * w, const int * dd, u32 nv,
 static zbook * book(vbz * m, vb_book * b) {
   zbook * p = b->zc;
   u32 i;
-  int dd[256];
+  int dd[VB_MAXNV];
   int64_t del;
   if (p) return p;
-  FATAL_UNLESS(b->look && b->nv <= 256,
+  FATAL_UNLESS(b->look && b->nv <= VB_MAXNV,
                "vorbis: residue book of %lu multiplicands",
                (unsigned long) b->nv);
   p = xcalloc(1, sizeof *p);
@@ -403,8 +403,8 @@ static zbook * book(vbz * m, vb_book * b) {
 
 static void brec(vbz * m, vb_book * b, zbook * p) {
   u32 k, i, j, nrec = 0;
-  int dd[256];
-  uint64_t w[256], * ms[25], sum = vb_gsum(b->nv, b->dim);
+  int dd[VB_MAXNV];
+  uint64_t w[VB_MAXNV], * ms[25], sum = vb_gsum(b->nv, b->dim);
   Fi(b->nv, dd[i] = (int) b->mult[i] - (int) b->off);
   if (sum && m->tbl + sum * (sizeof (uint64_t) + p->rs * 2) <= TBUDGET) {
     m->tbl += sum * p->rs * 2;
