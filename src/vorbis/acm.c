@@ -514,6 +514,12 @@ static int point(int x0, int y0, int x1, int y1, int x) {
   return dy < 0 ? y0 - off : y0 + off;
 }
 
+static u32 book_tree(vba * m, const vbook * B, const vb_book * b, u32 v,
+                     acm_h h) {
+  FATAL_UNLESS(b->ent, "vorbis: floor uses an empty codebook");
+  return acm_qtree(m->q, v, B->pmf, b->ent, h, 5, 0);
+}
+
 int vba_floor(vba * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
               u32 * y, u32 * classes, int u) {
   acm_dec * d = acm_d(m->q);
@@ -590,8 +596,7 @@ int vba_floor(vba * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
       sel_all(d, PH2(1, B->sig), PH2(2, i), PH2(3, pcl), PH2(4, ocl),
               PH2(5, c1), 0, PH2(7, pya));
       d->apm[1] = PH3(0x25, B->sig, pcl);  d->apm[2] = PH3(0x26, B->sig, ocl);
-      cv = acm_qtree(m->q, classes[i], B->pmf, cb->ent,
-                     PH3(0x2210, B->sig, i), 5, 0);
+      cv = book_tree(m, B, cb, classes[i], PH3(0x2210, B->sig, i));
     }
     classes[i] = cv;
     F->fcl[kc][i] = (u8) (cv > 254 ? 255 : cv + 1);
@@ -650,8 +655,8 @@ int vba_floor(vba * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
                   PH2(4, vb_sq(vo, 16)), PH2(5, pr >> 4), 0,
                   PH2(7, vb_sq(v1, 16)));
           d->apm[1] = PH3(0x27, B->sig, vs);  d->apm[2] = PH3(0x28, B->sig, vo);
-          val = (int) acm_qtree(m->q, y[pi], B->pmf, vb->ent,
-                                PH3(0x2310, B->sig, dps == 99 ? 99 : 0), 5, 0);
+          val = (int) book_tree(m, B, vb, y[pi],
+                                PH3(0x2310, B->sig, dps == 99 ? 99 : 0));
         }
         y[pi] = (u32) val;
         F->fv[kc][pi] = (u8) MIN(val, 255);
