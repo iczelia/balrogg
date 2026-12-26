@@ -36,37 +36,6 @@ static INLINE int mix_code(rcoder * rc, u32 p0, const ctr * c2, mix2 * x,
   return bit;
 }
 
-#define ZC_MIXN 4
-
-typedef struct {
-  i32 w[ZC_MIXN + 2];
-} mixn;
-
-static INLINE void mixn_init(mixn * x, sz count) {
-  sz i;
-  Fi(count,
-    x[i].w[0] = 65536;
-    for (int j = 1; j < ZC_MIXN + 2; j++) x[i].w[j] = 0);
-}
-
-#define MIXN_INIT(arr) mixn_init((mixn *) (arr), sizeof(arr) / sizeof(mixn))
-
-static INLINE int mixn_code(rcoder * rc, u32 p0, ctr * const * c, int nc,
-                            mixn * x, int bit) {
-  i32 in[ZC_MIXN + 2];
-  i64 dot = 0;
-  int i;
-  in[0] = acm_str[(0x8000 - p0) >> 3];
-  Fi(nc, in[i + 1] = acm_str[(0x8000 - c[i]->p) >> 3]);
-  in[nc + 1] = 256;
-  Fi(nc + 2, dot += (i64) x->w[i] * in[i]);
-  i32 pm = acm_squash(MIN((i32) (dot >> 16), 2047)), pc0 = 0x8000 - pm * 8;
-  bit = rc_bit(rc, (u32) CLAMP(pc0, 1, 0x7fff), bit);
-  i32 err = ((bit ? 4095 : 0) - pm) * MIX_LR;
-  Fi(nc + 2, x->w[i] += (in[i] * err) >> 14);
-  return bit;
-}
-
 static INLINE u32 tree_mix(rcoder * rc, ctr * nodes, ctr * c2, mix2 * x,
                            int nbits, u32 val, i32 hi, rate_tab rates,
                            u32 bias, rate_tab rates2) {
@@ -85,16 +54,17 @@ static INLINE u32 tree_mix(rcoder * rc, ctr * nodes, ctr * c2, mix2 * x,
 }
 
 
+#define SCF_CTX  4
+#define SCF_ROWS 2048
+#define SCF_SETS 10
+#define SCF_BITS 4
+#define SCF_MAX  40
+
 typedef struct {
   u32 opt;
-  u8 sub_ready[COEF_CLASSES];
-  u8 sse_ready[COEF_CLASSES];
   u8 nz_ready[COEF_CLASSES];
   u8 anc_ready[128];
   u64 ext_ready[2][2];
-  u64 lsf_ready;
-  u32 scf_ready[2];
-  int kshift;
   int nzshift;
 
   ctr gg_tree[2][5][2][32];
@@ -111,11 +81,10 @@ typedef struct {
   ctr free_same;
   i32 free_last;
 
-  ctr scf2[2][21][16][16];
-  mix2 scfm[2][21];
-  ctr lsf2[40][16][128];
-  mix2 lsfm[40];
-  u8 scf_prev[2][40];
+  ctr scfc[SCF_CTX][SCF_ROWS][1 << SCF_BITS];
+  i16 scfw[SCF_SETS][1 << SCF_BITS][8];
+  u8 scf_prev[2][2][SCF_MAX];
+  i16 scf_step[2][2][SCF_MAX];
 
   ctr dup_flag[2];
   int dup[2];

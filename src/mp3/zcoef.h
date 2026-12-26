@@ -12,7 +12,7 @@ typedef struct {
 #define NZ_CTX       13
 #define NZ_NODES     800
 
-typedef struct coef_sub coef_sub;
+typedef struct line_eng line_eng;
 
 typedef struct {
   ctr region0[2][16];
@@ -33,8 +33,7 @@ typedef struct {
   i32 prev_nz[COEF_CLASSES];
   i32 prev_nz1[COEF_CLASSES];
 
-  coef_sub * sub[COEF_CLASSES];
-  u8 sfb_of_line[576];
+  line_eng * line;
 } coef_model;
 
 #endif

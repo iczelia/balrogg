@@ -59,8 +59,6 @@ typedef struct {
   ctr anc_len_same;
 
   side_model side;
-  scf_model scf;
-  lsf_model lsf;
   p23_model part23;
   coef_model coef;
   mdb_model mdb;
@@ -89,8 +87,9 @@ void model_code_frame(model * m);
 void side_model_init(model * m);
 void side_model_code(model * m);
 void scf_model_init(model * m);
+void scf_code(model * m, int gr, int ch, int base, int k, u32 slen);
+void scf_note(model * m, int gr, int ch, int base, int n);
 void scf_model_code(model * m);
-void lsf_model_init(model * m);
 void lsf_scf_model_code(model * m);
 void part23_model_init(model * m);
 void part23_model_code(model * m);

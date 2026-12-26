@@ -2,7 +2,7 @@
 
 static int model_create(zctx * z) {
   model * m = z->model = xcalloc(1, sizeof *m);
-  side_model_init(m);  scf_model_init(m);  lsf_model_init(m);
+  side_model_init(m);  scf_model_init(m);
   part23_model_init(m);  anc_model_init(m);
 
   counters_init(&z->frame_flag, 1);

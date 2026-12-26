@@ -21,13 +21,14 @@ typedef struct { u8 eng, nb, ns, nm;  u32 cls; } mp_cfg;
 static const mp_cfg CFGS[] = {
   [0] = { MP_DIRECT, 0, 0, 0, 0 },
   [5] = { MP_SYM, 0, 0, 0, 0 },
-  [40] = { MP_Z, 0, 0, 0, MP3Z_LEVEL0 },
-  [41] = { MP_Z, 0, 0, 0, MP3Z_LEVEL4 },
-  [42] = { MP_Z, 0, 0, 0, MP3Z_LEVEL5 },
-  [43] = { MP_Z, 0, 0, 0, MP3Z_LEVEL6 },
-  [44] = { MP_Z, 0, 0, 0, MP3Z_LEVEL7 },
+  [40] = { MP_Z, 0, 0, 0, MP3Z_LINE(1, 0) | MP3Z_EXT },
+  [41] = { MP_Z, 0, 0, 0, MP3Z_LINE(4, 1) | MP3Z_EXT },
+  [42] = { MP_Z, 0, 0, 0, MP3Z_LINE(4, 2) | MP3Z_EXT },
+  [43] = { MP_Z, 0, 0, 0, MP3Z_LINE(5, 2) | MP3Z_EXT },
+  [44] = { MP_Z, 0, 0, 0, MP3Z_LINE(0, 0) },
   [45] = { MP_SYM, 0, 0, 0, 1 },
   [46] = { MP_CHOOSE, 45, 5, 2, 0 },
+  [47] = { MP_Z, 0, 0, 0, MP3Z_LINE(7, 3) | MP3Z_EXT },
 };
 #define NCFG ((int) ARRAY_LEN(CFGS))
 
@@ -37,7 +38,7 @@ int mp3_config(int n) {
 }
 
 static const u8 LEVELS[BLR_NLEV] = {
-  5, 46, 44, 40, 40, 40, 40, 40, 40, 41, 41, 41, 41, 42, 42, 42, 43, 43, 43, 43
+  5, 46, 44, 40, 40, 40, 41, 41, 41, 42, 42, 42, 42, 43, 43, 43, 47, 47, 47, 47
 };
 int mp3_level_cfg(int level) {
   return MP_CFG0 + LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];

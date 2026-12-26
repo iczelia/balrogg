@@ -19,7 +19,6 @@
 #define counters_init mp3z_counters_init
 #define huff_bits mp3z_huff_bits
 #define huff_candidates mp3z_huff_candidates
-#define lsf_model_init mp3z_lsf_model_init
 #define lsf_scf_model_code mp3z_lsf_scf_model_code
 #define lsf_slen_is_tab mp3z_lsf_slen_is_tab
 #define lsf_slen_tab mp3z_lsf_slen_tab
