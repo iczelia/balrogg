@@ -18,6 +18,8 @@
 #include "fmt/ogg.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
+#include "mp3/l12.h"
+#include "mp3/l12m.h"
 #include "flac/flac.h"
 
 static const int VB_ENDS[2] = { 126, 142 };
@@ -457,6 +459,234 @@ static int flac_cfgs(int * cfg) {
   return n;
 }
 
+#define L12_ODD  1
+#define L12_LOUD 2
+#define L12_FAINT 4
+
+static sz l12_frames(u8 * t, u32 h, int freeb, int tab, int cnt, int odd, xt_rng * r) {
+  sz n = 0;
+  int i, j, k, ch, sb;
+  l12_frame * f = xcalloc(1, sizeof *f);
+  Fi(cnt,
+    l12_hdr d;
+    u32 x = h | (freeb ? 0 : xt_next(r, 2) << 9);
+    int cut = 1 + (int) xt_next(r, 32);
+    l12_header(x, freeb, &d);
+    l12_shape(f, &d, tab < 0 ? l12_table(&d) : tab);
+    do {
+      memset(t + n, 0, (sz) d.bytes + 8);
+      wr16be(t + n, x >> 16);  wr16be(t + n + 2, x & 0xFFFF);
+      for (sb = 0; sb < f->nsb; sb++) for (ch = 0; ch < f->nch; ch++) {
+        int a = sb < cut ? (int) xt_next(r, 1u << l12_albits(f, sb)) : 0, c;
+        if (ch >= l12_chans(f, sb)) a = f->al[0][sb];
+        if (l12_qclass(f, sb, a) == L12_NOQ) a = 0;
+        c = l12_qclass(f, sb, a);
+        f->al[ch][sb] = (u8) a;  f->qc[ch][sb] = (u8) c;
+        f->si[ch][sb] = (u8) xt_next(r, 4);
+        Fj(3, f->sf[ch][sb][j] = (u8) (odd & L12_LOUD ? 0 : odd & L12_FAINT ? 62
+                                                                             : xt_next(r, 64)));
+        f->odd[ch][sb] = 0;
+        if (!a) continue;
+        Fj(f->ns,
+          int mid = l12_qlev[c] >> 1;
+          f->q[ch][sb][j] = (i16) ((int) xt_next(r, 2u * (u32) mid + 1) - mid);
+          if (!l12_grouped(f, c) && !xt_next(r, 64)) f->q[ch][sb][j] = (i16) -(mid + 1);
+          if (odd & L12_LOUD) f->q[ch][sb][j] = (i16) (l12_grouped(f, c) ? -mid : -(mid + 1)));
+        if (odd & L12_ODD && l12_grouped(f, c))
+          Fj(12, if (!xt_next(r, 8)) {
+            i16 * q = f->q[ch][sb] + 3 * j;
+            f->odd[ch][sb] |= 1u << j;  q[1] = q[2] = 0;
+            q[0] = (i16) xt_next(r, (1u << l12_qbits[c]) -
+                                 (u32) (l12_qlev[c] * l12_qlev[c] * l12_qlev[c]));
+          });
+      }
+      cut = cut * 3 / 4;
+    } while (!l12_write(f, t + n, d.bytes));
+    if (d.crc) {
+      k = (int) l12_crc(t + n, f->crcbits) ^ (xt_next(r, 16) ? 0 : 0x1234);
+      wr16be(t + n + 4, (u32) k);
+    }
+    if (!xt_next(r, 3))
+      for (k = f->endbit; k < 8 * d.bytes; k++)
+        t[n + (sz) (k >> 3)] |= (u8) (xt_next(r, 2) << (7 - (k & 7)));
+    n += (sz) d.bytes);
+  xfree(f);
+  return n;
+}
+
+typedef struct { const char * in, * arc, * out;  int cfg; } l12_job;
+
+static int l12_body(void * p) {
+  l12_job * j = p;
+  return l12_pack(j->in, j->arc, j->cfg) || !l12_is_archive(j->arc) ||
+         l12_unpack(j->arc, j->out);
+}
+
+static void l12_rt(const char * in, const char * name) {
+  l12_job j;
+  int i;
+  j.in = in;  j.arc = xt_tmp("l.blr");  j.out = xt_tmp("l.out");
+  Fi(BLR_NLEV,
+    blr_op o;
+    int rc;
+    j.cfg = l12_level_cfg(i + 1);
+    if (i && j.cfg == l12_level_cfg(i)) continue;
+    blr_op_init(&o, 0);
+    rc = blr_op_run(&o, l12_body, &j);
+    blr_op_free(&o);
+    CHECK(!rc && xt_same_file(in, j.out), "%s: not lossless at level %d", name, i + 1));
+  xt_unlink(j.arc);  xt_unlink(j.out);
+}
+
+static void t_l12_cli(void) {
+  const char * in = xt_tmp("l12.mp2"), * arc = xt_tmp("l.blr"), * out = xt_tmp("l.out");
+  const char * log = xt_tmp("l.log");
+  u8 * t = xmalloc(1 << 16);
+  char cmd[1024];
+  int i;
+  sz n;
+  xt_rng r;
+  xt_section_begin("mpeg audio layer I and II command line");
+  xt_seed(&r, 19);
+  n = l12_frames(t, 0xFFFD8400u, 0, -1, 24, 0, &r);
+  spew(in, t, n);
+  sprintf(cmd, "-f e %.300s %.300s", in, arc);
+  CHECK(xt_run(cmd, log) == BLR_EXIT_OK, "Layer II file refused");
+  sprintf(cmd, "-f d %.300s %.300s", arc, out);
+  CHECK(xt_run(cmd, log) == BLR_EXIT_OK && xt_same_file(in, out), "Layer II file not restored");
+  Fi(4096, t[i] = (u8) xt_next(&r, 256));
+  spew(in, t, 4096);
+  sprintf(cmd, "-f e %.300s %.300s", in, arc);
+  CHECK(xt_run(cmd, log) == BLR_EXIT_REFUSED, "random bytes taken for Layer II");
+  xfree(t);  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+}
+
+static void t_l12(void) {
+  static const u16 V[] = { 0xFFFC, 0xFFFD, 0xFFFE, 0xFFFF, 0xFFF4, 0xFFF5, 0xFFF6, 0xFFF7 };
+  const char * in = xt_tmp("l12.mp2");
+  u8 * t = xmalloc(1 << 17);
+  char name[64];
+  int i, j;
+  sz n;
+  xt_rng r;
+  xt_section_begin("mpeg audio layer I and II round trip");
+  xt_seed(&r, 12);
+  Fi(8, Fj(12,
+    u32 h = (u32) V[i] << 16 | (u32) (2 + xt_next(&r, 13)) << 12 | (u32) (j % 3) << 10 |
+            (u32) (j >> 2 & 3) << 6 | xt_next(&r, 4) << 4 | xt_next(&r, 2) << 2;
+    int fb = 0;
+    if (j == 11) { h &= ~0xF000u;  fb = V[i] >> 1 & 1 ? 400 : 517; }
+    n = l12_frames(t, h, fb, -1, 24, j & 1, &r);
+    sprintf(name, "header %08lx", (unsigned long) h);
+    CHECK(l12_sniff(t, n, 1, 0), "%s: not taken for MPEG audio", name);
+    CHECK(!l12_sniff(t, n / 24 * 3, 0, 0), "%s: taken with too few frames", name);
+    if (j == 10) n -= 100;
+    spew(in, t, n);
+    l12_rt(in, name)));
+  xfree(t);  xt_unlink(in);
+}
+
+static sz l12_coded(const u8 * t, sz n, int cfg, int fill, u8 ** out) {
+  l12_frame * f = xmalloc(sizeof *f);
+  l12_hdr d;
+  rc_enc e;
+  l12_mdl * m;
+  sz at, len;
+  rc_enc_init(&e);
+  m = l12_mdl_new(cfg, &e, NULL);
+  for (at = 0; at < n; at += (sz) d.bytes) {
+    l12_header(rd32be(t + at), 0, &d);
+    memset(f, fill, sizeof *f);
+    l12_shape(f, &d, l12_table(&d));
+    if (l12_parse(f, t + at, d.bytes)) l12_mdl_frame(m, f);
+  }
+  len = rc_enc_finish(&e);
+  *out = xmalloc(len + 1);
+  memcpy(*out, rc_enc_data(&e), len);
+  rc_enc_free(&e);  l12_mdl_free(m);  xfree(f);
+  return len;
+}
+
+static void t_l12_state(void) {
+  static const u32 H[] = { 0xFFFD8400u, 0xFFFD8464u, 0xFFF744C0u, 0xFFFF8400u };
+  u8 * t = xmalloc(1 << 17), * a, * b;
+  int i, j;
+  xt_rng r;
+  xt_section_begin("mpeg audio layer I and II leftover state");
+  xt_seed(&r, 17);
+  Fi((int) ARRAY_LEN(H), Fj(BLR_NLEV,
+    int cfg = l12_level_cfg(j + 1);
+    sz n, na, nb;
+    if (j && cfg == l12_level_cfg(j)) continue;
+    n = l12_frames(t, H[i], 0, -1, 24, 1, &r);
+    na = l12_coded(t, n, cfg, 0, &a);  nb = l12_coded(t, n, cfg, 0xA5, &b);
+    CHECK(na == nb && !memcmp(a, b, na), "header %08lx, level %d: old frame data was used",
+          (unsigned long) H[i], j + 1);
+    xfree(a);  xfree(b)));
+  xfree(t);
+}
+
+static void t_l12_damage(void) {
+  static const char * const NAME[] = {
+    "a cut stream", "junk before frames", "joined streams", "flipped bytes",
+    "random bytes", "an empty file", "a long gap between frames", "frames without samples",
+    "junk after every third frame", "broken allocations",
+    "free format in both layers", "full scale next to silence"
+  };
+  const char * in = xt_tmp("l12.mp2");
+  u8 * t = xcalloc(1, 1 << 19), * a = xmalloc(1 << 16), * b = xmalloc(1 << 16);
+  int i, j, k;
+  sz n, na, nb;
+  xt_rng r;
+  xt_section_begin("mpeg audio layer I and II damaged input");
+  xt_seed(&r, 13);
+  na = l12_frames(a, 0xFFFD8400u, 0, -1, 40, 1, &r);
+  nb = l12_frames(b, 0xFFF744C0u, 0, -1, 40, 0, &r);
+  Fi(12,
+    n = 0;
+    switch (i) {
+    case 0: n = na * 2 / 3;  memcpy(t, a, n);  break;
+    case 1:
+      Fj(1000, t[j] = (u8) xt_next(&r, 256));
+      memcpy(t + 1000, a, na);  n = na + 1000;  break;
+    case 2: memcpy(t, a, na);  memcpy(t + na, b, nb);  n = na + nb;  break;
+    case 3:
+      memcpy(t, b, nb);  n = nb;
+      for (j = 100; j < (int) n; j += 211) t[j] ^= (u8) (1 + xt_next(&r, 255));
+      break;
+    case 4: n = 4096;  Fj((int) n, t[j] = (u8) xt_next(&r, 256));  break;
+    case 5: break;
+    case 6:
+      memcpy(t, a, na);  n = na + 400000;
+      Fj(400000, t[na + (sz) j] = (u8) (j % 977 ? j * 7 : 0xFF));
+      memcpy(t + n, b, nb);  n += nb;  break;
+    case 7:
+      memset(t, 0, 20 * 64);  n = 20 * 64;
+      Fj(64, wr16be(t + 20 * j, 0xFFFF);  wr16be(t + 20 * j + 2, 0x00C0));  break;
+    case 8:
+      Fj(12, na = l12_frames(t + n, 0xFFFD8400u, 0, -1, 3, 0, &r);  n += na;
+             memset(t + n, 0x20, 14);  n += 14);
+      CHECK(l12_sniff(t, n, 0, 0), "%s: not taken for MPEG audio", NAME[i]);
+      break;
+    case 9:
+      Fj(200, na = l12_frames(t + n, 0xFFFD8400u, 0, -1, 1, 0, &r);
+              if (j % 4 == 3) Fk(60, t[n + 4 + (sz) k] = (u8) xt_next(&r, 256));
+              n += na);
+      break;
+    case 10:
+      Fj(6, u32 h = j & 1 ? 0xFFFF0400u : 0xFFFD0400u;
+            n += l12_frames(t + n, h, 1000, j & 1 ? -1 : 3, 12, 0, &r));
+      break;
+    case 11:
+      Fj(120, u32 h = j / 3 & 1 ? 0xFFFDA400u : 0xFFFDA440u;
+              n += l12_frames(t + n, h, 0, -1, 1, j / 4 & 1 ? L12_LOUD : L12_FAINT, &r));
+      break;
+    }
+    spew(in, t, n);
+    l12_rt(in, NAME[i]));
+  xfree(t);  xfree(a);  xfree(b);  xt_unlink(in);
+}
+
 static void t_flac(void) {
   static const char * const EXT[2] = { ".flac", ".oga" };
   int cfg[100], n = flac_cfgs(cfg), e, j;
@@ -566,6 +796,10 @@ void xt_run_files(void) {
   t_mp3_short_frames();
   t_mp3_reservoir();
   t_mp3_windows();
+  t_l12();
+  t_l12_state();
+  t_l12_damage();
+  t_l12_cli();
   t_flac();
   t_flac_damage();
 }
