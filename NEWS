@@ -5,6 +5,8 @@ v1.9 (unreleased)
 - Smaller archives of Opus files with SILK or hybrid frames. Archives of these
   files are incompatible with v1.8.
 - MPEG audio Layer I and II (MP1 and MP2) recompression.
+- Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
+  unusual setups.
 
 v1.8 (25-12-2026)
 - Existing output files are no longer overwritten without -f.

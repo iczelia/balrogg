@@ -35,6 +35,8 @@ int vba_window(vba * m, int w, int which, u32 md, int w0);
 void vba_frame(vba * m, int bf, u32 n, u32 nch, u32 md);
 int vba_floor(vba * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
               u32 * y, u32 * classes, int u);
+void vba_used(vba * m, u32 k, int u);
+void vba_note(vba * m, const vb_book * b, u32 pass, u32 ch, u32 c, i32 d);
 void vba_couple(vba * m, u32 mag, u32 ang);
 void vba_ready(vba * m);
 u32 vba_class(vba * m, vb_res * r, vb_book * cb, u32 rno, u32 j, u32 pp,

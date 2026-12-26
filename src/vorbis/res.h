@@ -288,7 +288,6 @@ static INLINE void RS_NAME(sym)(const rs_ctx * s, vb_book * b, u32 g, u32 st,
   const u8 * fz;
   i32 d;
   if (RS_ENCODING(s)) { e = bk_get(z, b);  t = e; }
-  if (z->probe) return;
   fz = RS_CM ? b->fz : NULL;
   fm = RS_CM ? b->fzm : VB_FZALL;
   if (fz) { fw = 1;  if (b->nv > 1) Fk(b->dim - 1, fw *= b->nv); }
@@ -329,9 +328,6 @@ static HOT FLATTEN void RS_NAME(part)(io * z, vb_res * r, vb_book * b, u32 q,
   s.il = il;
   if (r->type == 0) {
     st = r->psz / b->dim;
-    FATAL_IF_HOT(st * b->dim != r->psz)
-      ("vorbis: residue 0 partition %lu not divisible by %lu",
-       (unsigned long) r->psz, (unsigned long) b->dim);
     Fi(st,
       RS_NAME(sym)(&s, b, g + i, st, il);
       if (z->rawpkt) return);

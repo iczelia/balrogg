@@ -100,7 +100,7 @@ static void bk_fast(blr_arena * ar, vb_book * b) {
                : t ? (u32) (-t - 1) * 2 * BK_NODE | (j + 1) : 0);
 }
 
-static u32 bk_get(io * z, vb_book * b) {
+static INLINE u32 bk_read(io * z, vb_book * b) {
   u32 idx = 0, e;
   i32 t;
   if (z->replay) {
@@ -138,6 +138,8 @@ found:
   }
   return e;
 }
+
+static u32 bk_get(io * z, vb_book * b) { return bk_read(z, b); }
 
 static void bk_put(io * z, vb_book * b, u32 e) {
   FATAL_IF_HOT(!(e < b->ent && b->len[e]))("vorbis: codebook has no entry %lu",
@@ -290,21 +292,6 @@ static u32 rs_cls(io * z, u32 q, u32 ch, u32 p, u32 v) {
   PROF(prof_cls((int) q, (int) ch, (int) p, (i32) (idx - 16)));
   PROF(prof_site = P_VOTHER);
   return idx - 16;
-}
-
-static INLINE void rs_pos(u32 g, u32 il, u32 * c, u32 * ch) {
-  if (il == 2) { *c = g >> 1;  *ch = g & 1; }
-  else if (il > 2) { *c = g / il;  *ch = g % il; }
-  else { *c = g;  *ch = 0; }
-}
-
-static u32 rs_step(const vb_res * r, const vb_book * b, u32 * n) {
-  if (r->type) { *n = (r->psz + b->dim - 1) / b->dim;  return 1; }
-  *n = r->psz / b->dim;
-  FATAL_IF_HOT(*n * b->dim != r->psz)
-    ("vorbis: residue 0 partition %lu not divisible by %lu",
-     (unsigned long) r->psz, (unsigned long) b->dim);
-  return *n;
 }
 
 static u32 cw_split(const vb_res * r, u32 cw, u32 * cl, u32 pv) {
@@ -538,12 +525,22 @@ static rs_fn * const RS_MIXED[10] = {
 static void zf_part(io * z, vb_res * r, vb_book * b, u32 pass, u32 g, u32 il,
                     int jch, const u8 * cmap);
 
+static NOINLINE void rs_probe(io * z, const vb_res * r, vb_book * b) {
+  u32 n;
+  rs_step(r, b, &n);
+  while (n-- && !z->rawpkt) bk_read(z, b);
+}
+
 static void rs_part(io * z, vb_res * r, vb_book * b, u32 q, u32 pass, u32 g,
                     u32 il) {
   vb_ctx * v = z->v;
+  if (UNLIKELY(b->odd) && tr_wants(z, b)) {
+    tr_part(z, r, b, pass, g, il, z->rch, z->cmap);  return;
+  }
+  if (z->probe) { rs_probe(z, r, b);  return; }
   switch (v->cm_mask) {
   case 0:
-    if (v->zc && !z->probe && vbz_fast(v->zc, b)) {
+    if (v->zc && vbz_fast(v->zc, b)) {
       zf_part(z, r, b, pass, g, il, z->rch, z->cmap);  break;
     }
     if (z->enc) rs_plain_enc_part(z, r, b, q, pass, g, il);
@@ -593,7 +590,9 @@ static void residue(io * z, u32 rno, const u8 * nz, u32 nch, u32 n) {
             if (cw_split(r, cw, cl + j * w + pc, pv)) { z->rawpkt = 1;  return; }
           }
           PROF(prof_ch = j);
-          if (!z->probe)
+          if (!z->probe && r->ncl > AR_MCLS)
+            tr_classes(z, q, j, pc, pv, r->ncl, cl + j * w + pc);
+          else if (!z->probe)
             Fk(pv,
               cl[j * w + pc + k] =
                 rs_cls(z, q, j, pc + k, z->enc ? cl[j * w + pc + k] : 0));
@@ -694,6 +693,9 @@ static void mx_floor_put(io * z, vb_floor * f, const u32 * y, int used,
 static void mx_part(io * z, vb_res * r, vb_book * b, u32 pass, u32 g, u32 il,
                     int jch, int cls, int nbc, const u8 * cmap) {
   u32 i, st, n, nnz = 0;
+  if (b->odd && tr_wants(z, b)) {
+    tr_part(z, r, b, pass, g, il, jch, cmap);  return;
+  }
   st = rs_step(r, b, &n);
   Fi(n,
     u32 gg = r->type == 0 ? g + i : g + i * b->dim, k, e = 0, c, ch, pre = 0,
@@ -729,6 +731,9 @@ static void zc_part(io * z, vb_res * r, vb_book * b, u32 q, u32 pass, u32 g,
   if (vbz_fl(z->v->zc)) {
     z->rch = jch;  z->cmap = cmap;  rs_part(z, r, b, q, pass, g, il);
     z->cmap = NULL;  return;
+  }
+  if (b->odd && tr_wants(z, b)) {
+    tr_part(z, r, b, pass, g, il, jch, cmap);  return;
   }
   st = rs_step(r, b, &n);
   Fi(n,
@@ -827,6 +832,12 @@ static void mx_payload(io * z, u32 mode) {
     vb_floor * f = s->fl + fno;
     u32 * yc = y + k * VB_MAXPOST, classes[VB_MAXPART];
     int u = 0;
+    if (f->lsp) {
+      nz[k] = (u8) (u = lsp_code(z, fno, k));
+      if (v->zc) vbz_used(v->zc, k, u);
+      else vba_used(v->acm, k, u);
+      continue;
+    }
     if (z->enc) u = fl_get(z, f, yc, classes);
     u = v->zc ? vbz_floor(v->zc, s, k, fno, f, yc, classes, u, z->choices)
               : vba_floor(v->acm, s, k, fno, f, yc, classes, u);
@@ -863,6 +874,11 @@ static void payload(io * z, u32 mode) {
     u8 h = 0;
     int u = 0;
     PROF(prof_ch = k);
+    if (f->lsp) {
+      nz[k] = (u8) lsp_code(z, fno, k);
+      if (z->rawpkt) return;
+      continue;
+    }
     if (z->enc) u = fl_get(z, f, yc, classes);
     if (z->rawpkt) return;
     if (z->probe) { nz[k] = (u8) u;  continue; }
@@ -873,7 +889,8 @@ static void payload(io * z, u32 mode) {
     nz[k] = (u8) u;
     if (u)
       Fi(f->posts, u32 p = f->srt[i];
-                     yc[p] = fl_val(z, fno, p, &h, z->enc ? yc[p] : 0));
+                     yc[p] = fl_val(z, fno % VB_MAXFLOOR, p, &h,
+                                    z->enc ? yc[p] : 0));
     if (!z->enc || z->choices) fl_put(z, f, yc, u, classes));
   Fi(mp->nstep, if (nz[mp->mag[i]] || nz[mp->ang[i]])
                   nz[mp->mag[i]] = nz[mp->ang[i]] = 1);
@@ -898,7 +915,7 @@ static int audio_type(io * z) {
   if (p.rawpkt) return 1;
   payload(&p, md);
   if (p.rawpkt) return 1;
-  return (p.choices ? 2 : 0) |
+  return (p.choices ? 2 : 0) | (p.wide ? 8 : 0) |
     (p.len * 8 - p.pos >= 8 || bget(&p, (int) (p.len * 8 - p.pos)) ? 4 : 0);
 }
 
@@ -937,7 +954,7 @@ static sz audio(io * z, int cont) {
   d = (int) blr_ilog(v->cur->nmd - 1);
   PROF(prof_pkt++);
   type = z->enc ? (u32) audio_type(z) : mdl_dec(&v->apt, z->d[S_TYPE]);
-  FATAL_UNLESS(type <= 6 && type != 3 && type != 5,
+  FATAL_UNLESS(type == 1 || !(type & ~14U),
                "vorbis: invalid audio packet type");
   if (z->enc) mdl_enc(&v->apt, z->e[S_TYPE], type);
   if (type == 1) {
@@ -948,7 +965,8 @@ static sz audio(io * z, int cont) {
                  "vorbis: invalid peeled audio packet");
     return bits;
   }
-  z->choices = (type & 2) != 0;
+  z->choices = (type & 2) != 0;  z->wide = (type & 8) != 0;
+  if (v->tr) v->tr->now++;
   if (z->enc) {
     z->replay = !v->symfull;
     FATAL_UNLESS(bget(z, 1) == 0, "vorbis: header on audio path");

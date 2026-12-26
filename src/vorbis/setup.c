@@ -12,6 +12,11 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
+#define VB_DIGLIM 512
+#define VB_MAXDIM 4096
+
+static sz packet_tail(io * z);
+
 static INLINE u32 rev32(u32 x) {
   x = (x >> 1 & 0x55555555UL) | (x & 0x55555555UL) << 1;
   x = (x >> 2 & 0x33333333UL) | (x & 0x33333333UL) << 2;
@@ -63,19 +68,23 @@ static void bk_tree(blr_arena * ar, vb_book * b) {
     b->nd[idx] = -(i32) (i + 1));
 }
 
-static void bk_look(blr_arena * ar, vb_book * b) {
-  u32 i, mx = 0, np;
+static int bk_look(blr_arena * ar, vb_book * b) {
+  u32 i, mx = 0, mn = (u32) -1, np = 1;
+  Fi(b->nv, mx = MAX(mx, b->mult[i]);  mn = MIN(mn, b->mult[i]));
+  b->base = mx + 1;  b->off = b->base >> 1;
+  if (b->look != 1 || !b->nv) return 0;
+  if (b->nv > 1) Fi(b->dim, np *= b->nv);
+  for (i = np; i < b->ent; i++) if (b->len[i]) return 0;
   b->divshift = 24 + blr_ilog(b->nv - 1);
   b->divmul = (u32) ((((uint64_t) 1 << b->divshift) + b->nv - 1) / b->nv);
-  Fi(b->nv, if (b->mult[i] > mx) mx = b->mult[i]);
-  b->base = mx + 1;  b->off = b->base >> 1;
   b->inv = ar_take(ar, b->base * sizeof *b->inv);
   Fi(b->base, b->inv[i] = (u32) -1);
   Fi(b->nv,
-    FATAL_IF_HOT(b->inv[b->mult[i]] != (u32) -1)
-      ("vorbis: duplicate codebook multiplicand %lu",
-       (unsigned long) b->mult[i]);
+    if (b->inv[b->mult[i]] != (u32) -1) return 0;
     b->inv[b->mult[i]] = i);
+  if (b->nv > VB_MAXNV) b->odd |= BK_MANY;
+  if (MAX(mx - b->off, b->off - MIN(mn, b->off)) >= VB_DIGLIM ||
+      b->dim > VB_MAXDIM) b->odd |= BK_WIDE;
   b->dig = NULL;
   if ((uint64_t) b->ent * b->dim <= VB_DIGTAB && b->base <= 32768) {
     u32 k, t;
@@ -88,12 +97,6 @@ static void bk_look(blr_arena * ar, vb_book * b) {
           (i16) ((i32) b->mult[t - next * b->nv] - (i32) b->off);
         t = next));
   }
-  np = 1;
-  if (b->nv > 1) Fi(b->dim, np *= b->nv);
-  Fi(b->ent, if (b->len[i] && i >= np)
-               FATAL("vorbis: codebook entry %lu exceeds lookup grid %lu",
-                     (unsigned long) i,
-                     (unsigned long) np));
   b->fz = NULL;  b->fzm = 0;
   if (b->dim && (uint64_t) b->dim * (np / MAX(b->nv, 1)) <= VB_FZMAX) {
     sz w = np / MAX(b->nv, 1), j;
@@ -119,6 +122,7 @@ static void bk_look(blr_arena * ar, vb_book * b) {
     if (!settles) b->fz = NULL;
   }
   if (!b->fzm) b->fzm = VB_FZALL;
+  return 1;
 }
 
 static u32 pool_dist(const vb_slot * s, const u8 * len, u32 n) {
@@ -198,6 +202,7 @@ static void lengths(io * z, vb_book * k) {
     Fi(ent, k->len[i] = (u8) (fld(z, M_LEN, 5, 0) + 1));
     return;
   }
+  if (!ent) return;
   used = (int) tfld(z, F_USE0, 1, 1);
   Fi(ent,
     if (i) { prev = used;  used = (int) tfld(z, prev ? F_USED : F_USEU, 1, 1); }
@@ -319,6 +324,11 @@ static int vd_is(u32 k, const u8 * b, sz len) {
   return 1;
 }
 
+static int hdr_clear(const io * z, sz at) {
+  if (at > z->len * 8 || z->len * 8 - at >= 8) return at > z->len * 8;
+  return !(at & 7) || !(z->b[at >> 3] >> (at & 7));
+}
+
 static int vd_fits(const io * z, int tail, u32 i) {
   return tail ? (z->pos + VD_TAILBITS[i] + 7) >> 3 == z->len
               : vd_slen[i] == z->len;
@@ -334,7 +344,8 @@ static int vd_pick(io * z, int tail) {
     Fi(nc,
       if (!vd_fits(z, tail, i)) continue;
       if (tail ? vd_same(z->b, z->len, z->pos, VD_DATA + vd_toff[i],
-                         VD_TAILBITS[i])
+                         VD_TAILBITS[i]) &&
+                 hdr_clear(z, z->pos + VD_TAILBITS[i])
                : vd_is(i, z->b, z->len)) { hit = 1;  break; }
       k++);
   if (!cbit(z, S_BULK, v->vq + q, v->vqc + q, (int) hit)) return 0;
@@ -376,14 +387,11 @@ static u32 vd_book(io * z, u32 * next) {
 
 static void book(io * z, vb_book * k, u32 j, sz * room) {
   u32 lk, vb, i;
+  uint64_t nv;
   int mk;
   cst(z, 24, 0x564342);
   k->dim = fld(z, M_DIM, 16, 0);
   k->ent = fld(z, M_ENT, 24, 0);
-  FATAL_UNLESS(k->dim > 0, "vorbis: codebook %lu has dimension 0",
-               (unsigned long) j);
-  FATAL_UNLESS(k->ent <= 1UL << 20, "vorbis: codebook %lu has %lu entries",
-               (unsigned long) j, (unsigned long) k->ent);
   FATAL_UNLESS(k->ent <= *room,
                "vorbis: the codebooks of a %lu-byte setup "
                "hold over %lu entries",
@@ -403,21 +411,23 @@ static void book(io * z, vb_book * k, u32 j, sz * room) {
   lk = tfld(z, F_LOOK, 2, 4);
   k->look = (u8) lk;
   if (!lk) return;
-  FATAL_UNLESS(lk == 1, "vorbis: unsupported codebook lookup type %lu",
-               (unsigned long) lk);
+  FATAL_UNLESS(lk <= 2 && k->dim > 0, "vorbis: invalid codebook %lu lookup",
+               (unsigned long) j);
   flt(z, M_FEXP0, F_MINSG);  f32(k, flt(z, M_FEXP1, F_DLTSG));
   vb = fld(z, M_VBITS, 4, 0) + 1;
   tfld(z, F_SEQ, 1, 1);
-  k->nv = lk1(k->ent, k->dim);
+  nv = lk == 1 ? lk1(k->ent, k->dim) : (uint64_t) k->ent * k->dim;
+  FATAL_UNLESS(nv <= (z->len * 8 - z->pos) / vb,
+               "vorbis: truncated codebook %lu", (unsigned long) j);
+  k->nv = (u32) nv;
   k->mult = ar_take(&z->v->tbl, (k->nv ? k->nv : 1) * sizeof *k->mult);
-  mk = vb > 8 || k->nv > 0x100 ? M_MULTW : M_MULT;
+  mk = vb > 8 || (lk == 1 && k->nv > 0x100) ? M_MULTW : M_MULT;
   Fi(k->nv, k->mult[i] = fld(z, mk, (int) vb,
-                             i & 1 ? (k->nv >> 1) - (i + 1) / 2
+                             lk == 2 ? i >= k->dim ? k->mult[i - k->dim] : 0
+                             : i & 1 ? (k->nv >> 1) - (i + 1) / 2
                                      : (k->nv >> 1) + i / 2));
-  FATAL_UNLESS(k->nv > 0, "vorbis: codebook %lu has an empty lookup table",
-               (unsigned long) j);
-  bk_look(&z->v->tbl, k);
-  k->slot = pool_slot(z->v, k);
+  if (bk_look(&z->v->tbl, k)) k->slot = pool_slot(z->v, k);
+  else k->odd = BK_TREE;
 }
 
 static void codebooks(io * z) {
@@ -457,6 +467,21 @@ static void fl_sort(vb_floor * f) {
 
 static const u32 QUANT[4] = { 256, 128, 86, 64 };
 
+static void lsp_floor(io * z, vb_floor * q) {
+  u32 i;
+  q->lsp = 1;
+  q->order = (u8) fld(z, M_LSP, 8, 30);
+  fld(z, M_LSP, 16, z->v->i.rate & 0xFFFF);
+  fld(z, M_LSP, 16, z->v->i.bs1 / 8);
+  q->abits = (u8) fld(z, M_LSP, 6, 12);
+  fld(z, M_LSP, 8, 150);
+  q->nbook = (u8) (fld(z, M_LSP, 4, 0) + 1);
+  FATAL_UNLESS(q->order > 0, "vorbis: invalid floor order");
+  Fi(q->nbook,
+    z->v->pb = fld(z, M_SBOOK, 8, z->v->pb);
+    q->book[i] = (u8) z->v->pb);
+}
+
 static void floors(io * z) {
   vb_setup * s = z->v->cur;
   u32 nt, nf, k, i, j, nc, sub;
@@ -468,8 +493,7 @@ static void floors(io * z) {
   memset(s->fl, 0, nf * sizeof *s->fl);
   Fk(nf,
     q = s->fl + k;
-    FATAL_UNLESS(tfld(z, F_FLTYPE, 1, 16) == 1,
-                 "vorbis: floor type 0 is unsupported");
+    if (!tfld(z, F_FLTYPE, 1, 16)) { lsp_floor(z, q);  continue; }
     q->parts = fld(z, M_PART, 5, 0);
     FATAL_UNLESS(q->parts <= VB_MAXPART, "vorbis: floor has %lu partitions",
                  (unsigned long) q->parts);
@@ -542,6 +566,8 @@ static void residues(io * z) {
     Fi(q->ncl, while (q->casc[i] >> q->npass) q->npass++));
 }
 
+#define VB_MODEBITS 41
+
 static void mappings(io * z, u32 ch) {
   vb_setup * s = z->v->cur;
   u32 nm, j, i, sub = 1, steps = 0, nmode, fl;
@@ -554,12 +580,14 @@ static void mappings(io * z, u32 ch) {
     cst(z, 16, 0);
     if (z->enc) {
       fl = bget(z, 1);  sub = fl ? bget(z, 4) + 1 : 1;
-      FATAL_UNLESS(!fl || sub > 1, "vorbis: invalid submap flag");
+      if (fl && sub == 1) sub = VB_MAXSUB + 1;
     }
     sub = mv(z, S_BULK, M_SUBM, z->enc ? sub - 1 : 0, 0) + 1;
-    FATAL_UNLESS(sub >= 1 && sub <= VB_MAXSUB,
+    FATAL_UNLESS(sub >= 1 && sub <= VB_MAXSUB + 1,
                  "vorbis: mapping has %lu submaps", (unsigned long) sub);
-    if (!z->enc) { bput(z, 1, sub > 1);  if (sub > 1) bput(z, 4, sub - 1); }
+    fl = sub > 1;
+    if (sub > VB_MAXSUB) sub = 1;
+    if (!z->enc) { bput(z, 1, fl);  if (fl) bput(z, 4, sub - 1); }
     if (z->enc) steps = bget(z, 1) ? bget(z, 8) + 1 : 0;
     steps = mv(z, S_BULK, M_CSTEP, steps, 0);
     if (!z->enc) { bput(z, 1, steps != 0);  if (steps) bput(z, 8, steps - 1); }
@@ -582,8 +610,15 @@ static void mappings(io * z, u32 ch) {
       fld(z, M_SMT, 8, 0);
       q->fl[i] = (u8) fld(z, M_SMF, 8, 0);
       q->rs[i] = (u8) fld(z, M_SMR, 8, 0)));
-  nmode = fld(z, M_NMODE, 6, 0) + 1;
-  FATAL_UNLESS(nmode <= VB_MAXMODE, "vorbis: %lu modes", (unsigned long) nmode);
+  nmode = z->enc ? bget(z, 6) : 0;
+  if (z->enc && !hdr_clear(z, z->pos + (nmode + 1) * VB_MODEBITS + 1))
+    nmode += VB_MAXMODE;
+  nmode = mv(z, S_BULK, M_NMODE, nmode, 0);
+  FATAL_UNLESS(nmode < 2 * VB_MAXMODE, "vorbis: %lu modes",
+               (unsigned long) nmode);
+  z->tail = nmode >= VB_MAXMODE;
+  nmode = nmode % VB_MAXMODE + 1;
+  if (!z->enc) bput(z, 6, nmode - 1);
   s->nmd = nmode;
   Fi(nmode,
     s->blockflag[i] = (u8) tfld(z, F_BLKF, 1, 1);
@@ -641,8 +676,9 @@ static void comment(io * z) {
 
 static void su_check(vb_setup * s) {
   u32 i, j;
-  FATAL_UNLESS(s->nfl <= VB_MAXFLOOR, "vorbis: %lu floors, limit %d",
-               (unsigned long) s->nfl, VB_MAXFLOOR);
+  Fi(s->nfl, Fj(s->fl[i].nbook,
+    FATAL_UNLESS(s->fl[i].book[j] < s->nbk && s->bk[s->fl[i].book[j]].dim,
+                 "vorbis: invalid floor book %d", s->fl[i].book[j])));
   Fi(s->nfl, Fj(VB_MAXCLASS,
     u32 k;
     FATAL_UNLESS(s->fl[i].cbook[j] < (i32) s->nbk,
@@ -652,16 +688,15 @@ static void su_check(vb_setup * s) {
                    "book %ld", (long) s->fl[i].csb[j][k]))));
   Fi(s->nrs,
     u32 k;
-    FATAL_UNLESS(s->rs[i].cbook < s->nbk, "vorbis: residue class book %lu",
+    FATAL_UNLESS(s->rs[i].cbook < s->nbk && s->bk[s->rs[i].cbook].dim,
+                 "vorbis: invalid residue class book %lu",
                  (unsigned long) s->rs[i].cbook);
-    FATAL_UNLESS(s->rs[i].ncl <= 16,
-                 "vorbis: %lu residue classifications, limit 16",
-                 (unsigned long) s->rs[i].ncl);
     Fj(s->rs[i].ncl, Fk(8,
       i32 b = s->rs[i].book[j][k];
       FATAL_UNLESS(b < (i32) s->nbk, "vorbis: residue book %ld", (long) b);
-      FATAL_UNLESS(b < 0 || s->bk[b].look == 1, "vorbis: residue book %ld has "
-                   "no lookup table", (long) b))));
+      if (b < 0) continue;
+      FATAL_UNLESS(s->bk[b].dim, "vorbis: invalid residue book %ld", (long) b);
+      if (!s->bk[b].look) s->bk[b].odd = BK_TREE)));
   Fi(s->nmd,
     FATAL_UNLESS(s->mdmap[i] < s->nmp, "vorbis: mode %lu has invalid mapping %d",
                  (unsigned long) i, s->mdmap[i]));
@@ -699,6 +734,7 @@ static void hdr(io * z, int which) {
     case 1: comment(z);  break;
     default: setup(z);  break;
   }
+  if (z->tail) { packet_tail(z);  return; }
   FATAL_UNLESS(z->len * 8 - z->pos < 8, "vorbis: %lu unparsed packet bits",
                (unsigned long) (z->len * 8 - z->pos));
   if (z->enc)
@@ -710,7 +746,7 @@ static void ioinit(io * z, vb_ctx * v, int enc, u8 * pkt, sz len) {
   sz i;
   z->enc = enc;  z->v = v;  z->b = pkt;  z->len = len;  z->pos = 0;
   z->probe = z->rawpkt = z->replay = z->choices = z->acmh = z->quiet =
-    z->open = z->zero = 0;
+    z->open = z->zero = z->wide = z->tail = 0;
   z->symbol = 0;
   z->cmap = NULL;  z->rch = 0;
   Fi(3, z->e[i] = NULL;  z->d[i] = NULL);

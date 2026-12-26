@@ -881,6 +881,19 @@ int vbz_floor(vbz * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
   return 1;
 }
 
+void vbz_used(vbz * m, u32 k, int u) {
+  CUR(m)->used[MIN(k, NCH - 1)] = (u8) u;
+}
+
+void vbz_note(vbz * m, const vb_book * b, u32 pass, u32 ch, u32 c, i32 d) {
+  frame * F = CUR(m);
+  int64_t r;
+  ch = MIN(ch, NCH - 1);  c = MIN(c, NBIN - 1);
+  r = F->rec[ch][c] + d * vb_bdel(b);
+  F->rec[ch][c] = (i32) CLAMP(r, -0x3FFFFFFF, 0x3FFFFFFF);
+  F->dg[MIN(pass, 2)][ch][c] = (signed char) vb_sq(d, 127);
+}
+
 u32 vbz_class(vbz * m, vb_res * r, vb_book * cb, u32 rno, u32 jv, u32 pp,
               u32 k, u32 pre, u32 val, u32 il, int rch, const u8 * cmap) {
   frame * F = CUR(m), * P = PRV(m);
@@ -1294,7 +1307,7 @@ int vbz_fl(const vbz * m) { return (m->opt & VBZ_O_FL) != 0; }
 
 int vbz_fast(vbz * m, vb_book * b) {
   zbook * B;
-  if (!(m->opt & VBZ_O_FAST)) return 0;
+  if (!(m->opt & VBZ_O_FAST) || b->odd & (BK_TREE | BK_MANY)) return 0;
   B = b->zc ? b->zc : book(m, b);
   if (!B->fok) { B->fz = zfast_new(b, B, m->small);  B->fok = 1; }
   return B->fz != NULL;

@@ -189,7 +189,7 @@ the first is recompressed.
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.
 Chained Opus and Vorbis files are supported. Their links share the adaptive
-models. Vorbis floor type 0 and codebook lookup type 2 are unsupported.
+models.
 .PP
 In Matroska and WebM files, only the first Vorbis or Opus track is
 recompressed. Tracks with content encodings (compression or encryption) are

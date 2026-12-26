@@ -21,6 +21,7 @@
 
 static void cm_alloc(vb_ctx * v);
 static void ar_clear(vb_ctx * v, sz at, sz n);
+static void tr_link(struct vb_tree * t);
 
 static const mdl_cfg CFG[M_N] = {
   {   3,     1,  1,    8,     0,   1 },
@@ -66,7 +67,8 @@ static const mdl_cfg CFG[M_N] = {
   {   4,     1,  1,    2,     0,   1 },
   {   4,     1,  1,    2,     0,   1 },
   {   5,     1,  1,    8,     0,   0 },
-  {   5,     1,  1,   32,     0,   1 }
+  {   5,     1,  1,   32,     0,   1 },
+  {   5,     1,  1,    8,     0,   1 }
 };
 
 static const mdl_cfg APLCFG = { 4, 0, 0, 32, 1, 0 };
@@ -105,7 +107,7 @@ void vb_init(vb_ctx * v) {
   memset(v->fpl, 0, sizeof v->fpl);
   v->hu = 0;  v->psl = 0;  v->acm = NULL;  v->zc = NULL;  v->olen = 0;
   v->zsh = v->ish = v->csh = v->hsh = 0;
-  v->rule = 0;  memset(&v->rp, 0, sizeof v->rp);
+  v->rule = 0;  memset(&v->rp, 0, sizeof v->rp);  v->tr = NULL;
   rc_probs_init(v->vq, VQ_N);  memset(v->vqc, 0, sizeof v->vqc);
   memset(v->fh, 0, 4);  memset(v->sh, 0, 4);  memset(v->mh, 0, 4);
   vb_tune_default(&v->t);
@@ -231,6 +233,7 @@ void vb_free(vb_ctx * v) {
   v->ysn = v->csn = 0;
   vba_free(v->acm);  v->acm = NULL;
   vbz_free(v->zc);  v->zc = NULL;
+  xfree(v->tr);  v->tr = NULL;
 }
 
 #define VB_SMALL0 ((uint64_t) 16384)
@@ -301,6 +304,7 @@ void vb_link(vb_ctx * v) {
   memset(v->st, 0, sizeof v->st);
   if (v->mem) memset(v->mem, 0, VB_MEMSZ);
   if (v->zc) vbz_link(v->zc);
+  tr_link(v->tr);
   if (v->mavg) memset(v->mavg, 0, VB_MEMSZ * sizeof *v->mavg);
 }
 
@@ -323,7 +327,7 @@ static const u8 RST[] = {
 typedef struct {
   int enc;
   int replay;  sz symbol;
-  int probe, rawpkt, choices;
+  int probe, rawpkt, choices, wide, tail;
   int acmh;
   int quiet;
   int open;
@@ -456,4 +460,5 @@ static u32 lk1(u32 entries, u32 dim) {
 }
 
 #include "vorbis/setup.c"
+#include "vorbis/tree.c"
 #include "vorbis/audio.c"

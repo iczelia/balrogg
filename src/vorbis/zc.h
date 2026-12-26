@@ -41,6 +41,8 @@ void vbz_res_free(void * p);
 void vbz_frame(vbz * m, int bf, u32 n, u32 nch);
 int vbz_floor(vbz * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
               u32 * y, u32 * classes, int u, int choices);
+void vbz_used(vbz * m, u32 k, int u);
+void vbz_note(vbz * m, const vb_book * b, u32 pass, u32 ch, u32 c, i32 d);
 void vbz_couple(vbz * m, u32 mag, u32 ang);
 void vbz_ready(vbz * m);
 u32 vbz_class(vbz * m, vb_res * r, vb_book * cb, u32 rno, u32 j, u32 pp,

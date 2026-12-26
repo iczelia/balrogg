@@ -30,7 +30,7 @@ BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c sr
 BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c src/fmt/oggsec.c src/fmt/mkv.c
 BLR_FMT_PARTS = src/fmt/demux.c
 BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c
-BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/audio.c src/vorbis/cfg.c
+BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/tree.c src/vorbis/audio.c src/vorbis/cfg.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
 BLR_OPUS_PARTS = src/opus/rc.c src/opus/cfg.c src/opus/ctx.c src/opus/pvq.c src/opus/side.c src/opus/energy.c \
   src/opus/site.c src/opus/fast.c src/opus/op.c src/opus/frame.c src/opus/stream.c src/opus/pack.c

@@ -27,6 +27,8 @@
 #define VB_MAXCH    256
 #define VB_MAXMODE  64
 #define VB_MAXFLOOR 4
+#define VB_MAXLSP  16
+#define VB_MAXORD  255
 #define VB_MAXNV   1024
 
 enum {
@@ -36,7 +38,7 @@ enum {
   M_NRES, M_RBEG, M_REND, M_RPSZ, M_RNCL, M_CASC, M_RBOOK,
   M_NMAP, M_SUBM, M_CSTEP, M_MAGANG, M_MUX, M_SMT, M_SMF, M_SMR,
   M_NMODE, M_MDMAP, M_FMANT, M_FEXP0, M_FEXP1,
-  M_MULTW, M_FCLASS, M_N
+  M_MULTW, M_FCLASS, M_LSP, M_N
 };
 
 #define F_ORD     0
@@ -70,9 +72,13 @@ typedef struct {
   u32 bs0, bs1;
 } vb_info;
 
+#define BK_TREE 0x01
+#define BK_WIDE 0x02
+#define BK_MANY 0x04
+
 typedef struct {
   u32 dim, ent;
-  u8 look;
+  u8 look, odd;
   u8 * len;
   u32 * code;
   u32 * rcode;
@@ -102,6 +108,7 @@ typedef struct {
   u8 srt[VB_MAXPOST];
   u8 lo[VB_MAXPOST], hi[VB_MAXPOST];
   uint64_t rdx[VB_MAXPOST];
+  u8 lsp, order, abits, nbook, book[VB_MAXLSP];
 } vb_floor;
 
 static INLINE uint64_t vb_rcp(u32 d) {
@@ -358,6 +365,7 @@ typedef struct {
   u8 rule;
   vb_rule rp;
   u8 zsh, ish, csh, hsh;
+  struct vb_tree * tr;
   blr_arena tbl;
 } vb_ctx;
 

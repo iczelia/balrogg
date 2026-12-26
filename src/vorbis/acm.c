@@ -680,6 +680,19 @@ int vba_floor(vba * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
   return 1;
 }
 
+void vba_used(vba * m, u32 k, int u) {
+  CUR(m)->used[MIN(k, NCH - 1)] = (u8) u;
+}
+
+void vba_note(vba * m, const vb_book * b, u32 pass, u32 ch, u32 c, i32 d) {
+  frame * F = CUR(m);
+  int64_t r;
+  ch = MIN(ch, NCH - 1);  c = MIN(c, NBIN - 1);
+  r = F->rec[ch][c] + d * vb_bdel(b);
+  F->rec[ch][c] = (i32) CLAMP(r, -0x3FFFFFFF, 0x3FFFFFFF);
+  F->dg[MIN(pass, 2)][ch][c] = (signed char) vb_sq(d, 127);
+}
+
 u32 vba_class(vba * m, vb_res * r, vb_book * cb, u32 rno, u32 jv, u32 pp,
               u32 k, u32 pre, u32 val, u32 il, int rch, const u8 * cmap) {
   acm_dec * d = acm_d(m->q);
