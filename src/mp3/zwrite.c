@@ -21,7 +21,7 @@ static void emit_frame(model * m) {
   emit_bytes(m, slot->bytes, slot->len, 0);
   emit_bytes(m, m->out.buf + m->out.readpos, slot->main_len, 1);
   m->out.readpos -= slot->main_len;
-  m->slot_tail++;
+  if (++m->slot_tail == m->slot_head) m->slot_head = m->slot_tail = 0;
 }
 
 static void put_ancillary(model * m, i32 end) {
@@ -67,23 +67,17 @@ static int put_header_side_info(model * m, i32 frame_start) {
 }
 
 static frame_slot * queue_header(model * m, int hdr_len) {
-  frame_slot * slot;
+  if (m->slot_head == m->slot_cap) {
+    sz head = m->slot_head, tail = m->slot_tail;
+    if (tail && tail >= head / 2) {
+      memmove(m->slots, m->slots + tail, (head - tail) * sizeof *m->slots);
+      m->slot_head -= tail;  m->slot_tail = 0;
+    } else
+      m->slots = xgrow(m->slots, &m->slot_cap, head + 1, sizeof *m->slots, 16);
+  }
+  frame_slot * slot = &m->slots[m->slot_head++];
   u8 * p = m->out.buf + m->out.bitpos / 8;
   int i;
-  /* The reservoir bounds pending bytes, but a free-format frame can
-     contribute no bytes at all. Keep its header in stream order. */
-  if (m->slot_tail == m->slot_head) m->slot_tail = m->slot_head = 0;
-  if (m->slot_head == m->slot_cap) {
-    if (m->slot_tail && m->slot_tail >= m->slot_cap / 2) {
-      m->slot_head -= m->slot_tail;
-      memmove(m->slots, m->slots + m->slot_tail, m->slot_head * sizeof *m->slots);
-      m->slot_tail = 0;
-    } else {
-      m->slots = xgrow(m->slots, &m->slot_cap, m->slot_head + 1,
-                       sizeof *m->slots, 16);
-    }
-  }
-  slot = &m->slots[m->slot_head++];
   Fi(hdr_len,
     slot->bytes[hdr_len - 1 - i] = p[i];
     p[i] = 0);
@@ -100,8 +94,6 @@ static void put_main_data(model * m, i32 frame_start) {
 
 static void emit_complete_frames(model * m) {
   bitwriter * out = &m->out;
-  /* The writer runs backwards. A later frame can still supply bits
-     below bitpos, including part of the last byte of a pending frame. */
   while (m->slot_tail != m->slot_head) {
     i32 end = out->readpos + 1 - m->slots[m->slot_tail].main_len;
     if (end * 8 < out->bitpos) break;

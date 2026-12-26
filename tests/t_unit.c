@@ -22,6 +22,7 @@
 #include "sys/map.h"
 #include "mod/mod.h"
 #include "it/it.h"
+#include "flac/fl.h"
 #include <errno.h>
 #if defined(HAVE_FORK) && defined(HAVE_WAITPID) && \
     defined(HAVE_SYS_WAIT_H) && defined(HAVE_UNISTD_H)
@@ -1189,6 +1190,36 @@ static void t_xm(void) {
   xfree(b);  xfree(o);  xfree(w);
 }
 
+static void t_flac_predictors(void) {
+  fl_blk k;
+  fl_sub * s = k.f.sub;
+  sz n;
+  xt_section_begin("flac predictor limits");
+  fl_blk_init(&k);
+  k.f.bs = 16;  k.f.bsc = 6;  k.f.src = 9;  k.f.nch = 1;
+  s->type = FT_LPC;  s->order = 1;  s->bps = 24;
+  s->prec = 11;  s->coef[0] = 512;  s->method = 1;
+  k.rice[0][0] = 30;  k.sig[0][0] = 1 << 22;
+  memset(k.res[0], 0, 16 * sizeof (i32));
+  k.res[0][1] = -INT32_MAX;  k.res[0][2] = -512;
+  n = fl_write(&k);
+  CHECK(fl_parse(&k, k.out, n, 24) == n, "-INT32_MAX rejected as a residual");
+  k.res[0][1] = INT32_MIN;
+  n = fl_write(&k);
+  CHECK(!fl_parse(&k, k.out, n, 24), "INT32_MIN is taken for a FLAC residual");
+
+  s->type = FT_FIXED;  s->order = 0;  s->wasted = 10;  s->bps = 14;
+  s->method = 0;  k.rice[0][0] = 15;  k.esc[0][0] = 24;
+  memset(k.res[0], 0, 16 * sizeof (i32));
+  k.res[0][0] = -(1 << 13);  k.res[0][1] = (1 << 13) - 1;
+  n = fl_write(&k);
+  CHECK(fl_parse(&k, k.out, n, 24) == n, "14-bit sample limits rejected");
+  k.res[0][0] = 1 << 22;
+  n = fl_write(&k);
+  CHECK(!fl_parse(&k, k.out, n, 24), "a sample outside 14 bits is taken");
+  fl_blk_free(&k);
+}
+
 void xt_run_unit(void) {
   int lr;
   xt_seed(&rng, 20260810UL);
@@ -1215,6 +1246,7 @@ void xt_run_unit(void) {
   t_it();
   t_s3m();
   t_xm();
+  t_flac_predictors();
   t_training_direction(cm_plain_scalar, "scalar training direction");
 #if defined(HAVE_SSE2)
   if (blr_cpu_sse2())
