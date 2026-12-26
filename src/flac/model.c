@@ -26,10 +26,8 @@
 #if defined(BLR_CM_AVX2)
 #include <immintrin.h>
 #define FM_AVX2 1
-#define FM_GROUP fl_mdl_group_avx2
 #else
 #define FM_AVX2 0
-#define FM_GROUP group
 #endif
 
 typedef int64_t i64;
@@ -73,6 +71,13 @@ typedef int64_t i64;
 #define ED1 3
 #define ED2 5
 #define ED3 7
+#define NX 3
+#define XSH 5
+#define XM 18
+#define XQ 16
+#define ZT 12
+#define ZS 9
+#define ZB 256
 #define KLOW 2
 #define KMAX 30
 #define VR 3
@@ -92,14 +97,14 @@ typedef struct {
   i64 c[GN][GN], b[GN];
   i32 w[GN];
   int n, cnt, lr, ls, v1, v2;
-  i64 a1, a2, a3;
+  i64 a1, a2, a3, e[NX];
 } knd;
 
 typedef struct {
   nlf f[NS];
   i32 hx[2 * HN], w[NK];
   int pos, lr, nlow;
-  i64 lev, sum, low;
+  i64 lev, sum, low, zl;
 } chs;
 
 typedef struct {
@@ -122,13 +127,13 @@ struct fl_mdl {
 
 #if !FM_AVX2
 static const fl_cfg CFGS[] = {
-  { 8, 16, 8, 3, { 0, 0, 0, 16 } },
-  { 16, 32, 8, 3, { 0, 0, 32, 16 } },
-  { 16, 32, 8, 3, { 0, 256, 32, 16 } },
-  { 16, 32, 8, 3, { 512, 256, 32, 16 } },
-  { 24, 32, 8, 3, { 768, 256, 32, 16 } },
-  { 24, 32, 7, 4, { 1024, 256, 32, 16 } },
-  { 24, 32, 7, 4, { 1536, 256, 32, 16 } },
+  { 8, 16, 8, 3, { 0, 0, 0, 16 }, 0 },
+  { 16, 32, 8, 3, { 0, 0, 32, 16 }, 0 },
+  { 16, 32, 8, 3, { 0, 256, 32, 16 }, 0 },
+  { 16, 32, 8, 3, { 512, 256, 32, 16 }, 0 },
+  { 24, 32, 8, 3, { 768, 256, 32, 16 }, 0 },
+  { 24, 32, 8, 3, { 1024, 256, 32, 16 }, 1 },
+  { 24, 32, 8, 3, { 1536, 256, 32, 16 }, 1 },
 };
 static const u8 NQW[NS] = { 17, 16, 15, 14 };
 static const u16 NMU[NS] = { 1638, 2621, 1966, 2621 };
@@ -547,12 +552,8 @@ void fl_mdl_free(fl_mdl * m) {
 
 #endif
 
-#if FM_AVX2
-void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
-              const fl_hint * hint, i32 * v, const int * bps);
-#elif defined(HAVE_AVX2)
-void fl_mdl_group_avx2(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
-                       const fl_hint * hint, i32 * v, const int * bps);
+#if FM_AVX2 || defined(HAVE_AVX2)
+fl_group_fn fl_mdl_group_avx2, fl_mdl_groupx_avx2;
 #endif
 
 #define SC(v) ((i32) cl64(((v) * 8) >> lm, XLIM))
@@ -678,11 +679,21 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
   return (i32) ((u32) v << t);
 }
 
-#if !FM_AVX2
-static INLINE
-#endif
-void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
-              const fl_hint * hin, i32 * v, const int * bps) {
+static INLINE i64 pick(const knd * g, i64 p, i64 ph, i64 pz, int hon) {
+  i64 lo = g->e[0] * XQ;
+  if (hon && g->e[1] * XM < lo) { p = ph;  lo = g->e[1] * XM; }
+  return g->e[2] * XM < lo ? pz : p;
+}
+
+static INLINE void track(knd * g, i64 x8, i64 p, i64 ph, i64 pz, int hon) {
+  g->e[0] += (ABS(x8 - p) - g->e[0]) >> XSH;
+  if (hon) g->e[1] += (ABS(x8 - ph) - g->e[1]) >> XSH;
+  g->e[2] += (ABS(x8 - pz) - g->e[2]) >> XSH;
+}
+
+static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
+                             const int * t, const fl_hint * hin, i32 * v,
+                             const int * bps, int x) {
   grp * gp = m->g + gi;
   fl_hint hint[2];
   chs * s0 = m->ch + gp->c0;
@@ -705,8 +716,9 @@ void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
   for (c = 0; c < nc; c++) {
     knd * g = gp->kd + (c ? 1 + md : 0);
     i32 xs[GN], es;
-    i64 base = c && md ? pb[0] - pb[1] : pb[c], p, cor = 0,
-        lim = (i64) 1 << (bps[c] + 7);
+    i64 base = c && md ? pb[0] - pb[1] : pb[c], p, cor = 0, q, ph = 0, pz = 0,
+        x8, lim = (i64) 1 << (bps[c] + 7);
+    int hon = 0;
     if (hint[c].on & FL_HREL) {
       hint[c].on &= ~FL_HREL;  hint[c].v = v[0] - hint[c].v;
     }
@@ -716,9 +728,18 @@ void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
     xs[1 + NS] = c ? SC(ef) : 0;
     Fj(g->n, cor += (i64) g->w[j] * xs[j]);
     p = cl64(base + (((cor >> 16) * ((i64) 1 << lm)) >> 11), lim);
-    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], p);
-    ef = (i64) v[c] * 256 - p;
-    es = SC((i64) v[c] * 256 - base);
+    q = p;
+    if (x) {
+      hon = hint[c].on == 1;
+      ph = hon ? cl64(hint[c].v * 256, lim) : p;
+      pz = cl64(base, lim);
+      q = pick(g, p, ph, pz, hon);
+    }
+    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], q);
+    x8 = (i64) v[c] * 256;
+    ef = x8 - p;
+    if (x) track(g, x8, p, ph, pz, hon);
+    es = SC(x8 - base);
     gacc(g, xs, es);
     if (!(++g->cnt & ((1 << GK) - 1))) {
       gsolve(m, g);
@@ -730,12 +751,16 @@ void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
   if (nc == 2) y[1] = md ? (i64) v[0] - v[1] : v[1];
   for (c = 0; c < nc; c++) {
     chs * s = s0 + c;
-    i64 e = y[c] * 256 - p1[c], ae = ABS(e);
+    i64 e = y[c] * 256 - p1[c], ae = ABS(e), zt = ZT * s->zl + ZB;
     int u;
     s->pos = (s->pos + HN - 1) & (HN - 1);
     s->hx[s->pos] = s->hx[s->pos + HN] = (i32) y[c];
     s->sum += ae;
     s->lev += (ae * 256 - s->lev) >> 10;
+    if (x) {
+      s->zl += (ae - s->zl) >> ZS;
+      e = CLAMP(e, -zt, zt);
+    }
     u = sat16(e >> s->lr);
     Fj(NS, if (s->f[j].n) u = nl_upd(s->f + j, u));
   }
@@ -745,6 +770,20 @@ void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
     ols_block(m, gp);
   }
 }
+
+#define GROUP_FN(name, x) \
+  void name(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t, \
+            const fl_hint * hint, i32 * v, const int * bps) { \
+    group_any(m, rc, gi, md, t, hint, v, bps, x); \
+  }
+
+#if FM_AVX2
+GROUP_FN(fl_mdl_groupx_avx2, 1)
+GROUP_FN(fl_mdl_group_avx2, 0)
+#else
+static GROUP_FN(groupx, 1)
+static GROUP_FN(group, 0)
+#endif
 
 #if !FM_AVX2
 int fl_mdl_groups(const fl_mdl * m) { return m->ng; }
@@ -782,19 +821,10 @@ int fl_mdl_span(const fl_mdl * m, int gi, int * c0) {
   return m->g[gi].nc;
 }
 
-void fl_mdl_group(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
-                  const fl_hint * hint, i32 * v, const int * bps) {
-#if defined(HAVE_AVX2)
-  if (m->avx) { fl_mdl_group_avx2(m, rc, gi, md, t, hint, v, bps);  return; }
-#endif
-  group(m, rc, gi, md, t, hint, v, bps);
-}
-
 fl_group_fn * fl_mdl_fn(const fl_mdl * m) {
 #if defined(HAVE_AVX2)
-  if (m->avx) return fl_mdl_group_avx2;
+  if (m->avx) return m->c.x ? fl_mdl_groupx_avx2 : fl_mdl_group_avx2;
 #endif
-  (void) m;
-  return fl_mdl_group;
+  return m->c.x ? groupx : group;
 }
 #endif

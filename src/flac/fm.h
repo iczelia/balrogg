@@ -97,6 +97,7 @@ static INLINE u32 fl_num(fl_rc * c, model * m, u32 v) {
 typedef struct {
   u8 on, o1, ob, ol;
   u16 nn[FL_NS];
+  u8 x;
 } fl_cfg;
 
 typedef struct fl_mdl fl_mdl;
@@ -116,7 +117,6 @@ void fl_mdl_skip(fl_mdl * m, int gi, const i32 * a, const i32 * b, u32 n,
 typedef void fl_group_fn(fl_mdl * m, fl_rc * rc, int gi, int md,
                          const int * t, const fl_hint * hint, i32 * v,
                          const int * bps);
-fl_group_fn fl_mdl_group;
 fl_group_fn * fl_mdl_fn(const fl_mdl * m);
 
 #endif
