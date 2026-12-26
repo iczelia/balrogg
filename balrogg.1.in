@@ -43,7 +43,7 @@ balrogg \- lossless audio recompressor
 .SH DESCRIPTION
 .B balrogg
 losslessly recompresses Ogg Vorbis and Opus files, MP3 files (MPEG-1, 2
-and 2.5 Layer III), native and Ogg FLAC files,
+and 2.5 Layer III), MP1 and MP2 files (MPEG-1 and 2 Layer I and II), native and Ogg FLAC files,
 MOD modules (ProTracker and compatible 31-sample
 modules, and 15-sample Soundtracker modules), Impulse Tracker IT modules,
 Scream Tracker 3 S3M modules and FastTracker 2 XM modules. It also

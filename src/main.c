@@ -20,6 +20,7 @@
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
 #include "opus/opus.h"
+#include "mp3/l12.h"
 #include "mp3/mp3.h"
 #include "mod/mod.h"
 #include "it/it.h"
@@ -466,6 +467,7 @@ static char * out_name(int enc, const char * in) {
   memcpy(s, in, stem);
   strcpy(s + stem, enc ? ".blr" : blr_is_opus_archive(in) ? ".opu"
                   : blr_is_mkv_archive(in) ? ".mkv"
+                  : l12_is_archive(in) ? ".mp2"
                   : mp3_is_archive(in) ? ".mp3"
                   : mod_is_archive(in) ? ".mod"
                   : it_is_archive(in) == IT_FS3M ? ".s3m"

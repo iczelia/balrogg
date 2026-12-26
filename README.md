@@ -1,6 +1,7 @@
 # balrogg
 
-balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, MP3 and FLAC files, MOD,
+balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, MP3 (and MPEG audio Layer I
+and II) and FLAC files, MOD,
 IT, S3M and XM modules, and Vorbis or Opus audio in Matroska and WebM files.
 
 Archives are typically 10-25% smaller than `.ogg` files, 5-10% smaller than

@@ -22,6 +22,7 @@
 #include "vorbis/vorbis.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
+#include "mp3/l12.h"
 #include "mod/mod.h"
 #include "it/it.h"
 #include "fmt/mkv.h"
@@ -35,10 +36,12 @@ static int peek(const char * path, u8 * b, int max) {
 
 static int sniff_mp3(const char * path) {
   u8 * b = xmalloc(BLR_MP3_PEEK);
-  int n = peek(path, b, BLR_MP3_PEEK),
-      r = n > 0 && mp3_sniff(b, (sz) n, n < BLR_MP3_PEEK);
+  int n = peek(path, b, BLR_MP3_PEEK), eof = n < BLR_MP3_PEEK, r = F_UNKNOWN;
+  if (n > 0 && l12_sniff(b, (sz) n, eof, 0)) r = F_MP2;
+  else if (n > 0 && mp3_sniff(b, (sz) n, eof)) r = F_MP3;
+  else if (n > 0 && l12_sniff(b, (sz) n, eof, 1)) r = F_MP2;
   xfree(b);
-  return r ? F_MP3 : F_UNKNOWN;
+  return r;
 }
 
 static int sniff_ogg(const char * path) {
@@ -376,6 +379,7 @@ static int code_one(int enc, const char * in, const char * out, int level) {
     if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);
     if (flac_is_archive(in)) return flac_unpack(in, out);
     if (blr_is_opus_archive(in)) return opus_unpack(in, out);
+    if (l12_is_archive(in)) return l12_unpack(in, out);
     if (mp3_is_archive(in)) return mp3_unpack(in, out);
     if (mod_is_archive(in)) return mod_unpack(in, out);
     if (it_is_archive(in)) return it_unpack(in, out);
@@ -401,6 +405,8 @@ static int code_one(int enc, const char * in, const char * out, int level) {
                           kind == F_VORBIS ? OGG_VORBIS : OGG_OPUS); }
   case F_MP3:
     return mp3_pack(in, out, mp3_level_cfg(level));
+  case F_MP2:
+    return l12_pack(in, out, l12_level_cfg(level));
   case F_MOD:
     return mod_pack(in, out, mod_level_cfg(level), mod_level_scfg(level));
   case F_IT:
@@ -415,8 +421,8 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   case F_FLAC:
     return flac_pack(in, out, flac_level_cfg(level));
   case F_UNKNOWN:
-    blr_say("%s is not Ogg Vorbis, Ogg Opus, FLAC, MP3, MOD, IT, S3M, XM or "
-            "Matroska", in);
+    blr_say("%s is not Ogg Vorbis, Ogg Opus, FLAC, MP3, MP2, MP1, MOD, IT, "
+            "S3M, XM or Matroska", in);
     return BLR_EXIT_REFUSED;
   case F_BAD:
     blr_say("cannot open %s", in);
