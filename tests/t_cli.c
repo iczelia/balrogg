@@ -1429,21 +1429,23 @@ static void t_opus_lengths(void) {
       CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
             "resized %s is lossless at -%d", NAMES[f], lev);
     }
-    sprintf(args, "e \"%s\" \"%s\"", in, arc);
-    CHECK(xt_run(args, log) == 0, "resized %s encodes", NAMES[f]);
-    b = slurp(arc, &n);
-    for (at = 64; at < n; at += n / 24 + 1) {
-      int rc;
-      b[at] ^= 0x55;
-      spew(arc, b, n);
-      sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
-      rc = xt_run(args, log);
-      CHECK(rc == BLR_EXIT_OK || rc == BLR_EXIT_REFUSED,
-            "%s archive, byte %lu flipped: exit %d", NAMES[f],
-            (unsigned long) at, rc);
-      b[at] ^= 0x55;
+    for (lev = 8; lev <= 14; lev += 6) {
+      sprintf(args, "-%d e \"%s\" \"%s\"", lev, in, arc);
+      CHECK(xt_run(args, log) == 0, "resized %s encodes at -%d", NAMES[f], lev);
+      b = slurp(arc, &n);
+      for (at = 64; at < n; at += n / 24 + 1) {
+        int rc;
+        b[at] ^= 0x55;
+        spew(arc, b, n);
+        sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+        rc = xt_run(args, log);
+        CHECK(rc == BLR_EXIT_OK || rc == BLR_EXIT_REFUSED,
+              "%s archive at -%d, byte %lu flipped: exit %d", NAMES[f], lev,
+              (unsigned long) at, rc);
+        b[at] ^= 0x55;
+      }
+      xfree(b);
     }
-    xfree(b);
   }
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
