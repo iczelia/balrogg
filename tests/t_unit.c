@@ -23,6 +23,7 @@
 #include "mod/mod.h"
 #include "it/it.h"
 #include "flac/fl.h"
+#include "mp3/zmodel.h"
 #include <errno.h>
 #if defined(HAVE_FORK) && defined(HAVE_WAITPID) && \
     defined(HAVE_SYS_WAIT_H) && defined(HAVE_UNISTD_H)
@@ -1220,6 +1221,22 @@ static void t_flac_predictors(void) {
   fl_blk_free(&k);
 }
 
+static void t_mp3_layout(void) {
+  model * m = xcalloc(1, sizeof *m);
+  mp3_frame * f = &m->frame;
+  xt_section_begin("mp3 main_data_begin limits");
+  f->raw = 1;
+  f->header = 0xFFFB9000;  f->main_data_begin = 0x1ff;
+  CHECK(mp3_check_layout(m), "a 9-bit main_data_begin rejected in MPEG-1");
+  f->main_data_begin = 0x200;
+  CHECK(!mp3_check_layout(m), "a 10-bit main_data_begin is taken in MPEG-1");
+  f->header = 0xFFF39000;  f->main_data_begin = 0xff;
+  CHECK(mp3_check_layout(m), "an 8-bit main_data_begin rejected in MPEG-2");
+  f->main_data_begin = 0x100;
+  CHECK(!mp3_check_layout(m), "a 9-bit main_data_begin is taken in MPEG-2");
+  xfree(m);
+}
+
 void xt_run_unit(void) {
   int lr;
   xt_seed(&rng, 20260810UL);
@@ -1247,6 +1264,7 @@ void xt_run_unit(void) {
   t_s3m();
   t_xm();
   t_flac_predictors();
+  t_mp3_layout();
   t_training_direction(cm_plain_scalar, "scalar training direction");
 #if defined(HAVE_SSE2)
   if (blr_cpu_sse2())

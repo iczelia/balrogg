@@ -164,7 +164,7 @@ int mp3_check_layout(const model * m) {
   u32 h = f->header;
   i32 total = 0;
   int i, j;
-  if (!hdr_mpeg1(h) && f->main_data_begin > 0xff) return 0;
+  if (f->main_data_begin > (hdr_mpeg1(h) ? 0x1ff : 0xff)) return 0;
   if (f->raw) return 1;
   Fi(hdr_granules(h),
     Fj(hdr_channels(h),
