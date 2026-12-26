@@ -331,6 +331,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data, opus_in
       do {
          int first_frame = decoded_samples == 0;
          int silk_frame_size;
+         om_sk_wake();
          silk_ret = silk_Decode( &st->silk, &st->DecControl, FLAG_DECODE_NORMAL, first_frame, dec );
          if( silk_ret )
             return OPUS_INTERNAL_ERROR;

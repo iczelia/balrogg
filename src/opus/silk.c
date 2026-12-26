@@ -106,10 +106,11 @@ static const struct { const sk_flt * f;  int n, bits; } SK_SET[] = {
   { SK_F3, 4, 18 }
 };
 
-typedef struct { sk_st sk;  int sk_lev; } ost_140;
+typedef struct { sk_st sk;  int sk_lev, sk_due; } ost_140;
 enum { OSTO_140 = OST_NEXT(OSTO_85, ost_85) };
 #define sk (&OS_(ost_140, OSTO_140)->sk)
 #define sk_lev (OS_(ost_140, OSTO_140)->sk_lev)
+#define sk_due (OS_(ost_140, OSTO_140)->sk_due)
 
 static int sk_build(const u16 * f, int lo, int hi) {
   int id, i, s = lo, best = 1 << 30, tot = 0, acc = 0, a = 0, p;
@@ -536,6 +537,13 @@ static INLINE int sk_node_code(const sk_sid * z, const sk_ln * l,
 #endif
 
 int om_sk_on(void) { return sk->sd != NULL; }
+
+static void sk_arm(void) { sk_due = 1; }
+
+void om_sk_wake(void) {
+  if (!sk_due) return;
+  sk_due = 0;  sk_init();
+}
 
 int om_sk(const unsigned char * icdf, int site, int ws, const opus_int32 * cx,
           int nc, const opus_int32 * nu, int nn, int v) {
