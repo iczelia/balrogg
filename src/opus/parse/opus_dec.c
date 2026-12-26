@@ -338,6 +338,13 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data, opus_in
                          / (st->silk.channel_state[0].fs_kHz * 1000);
          decoded_samples += silk_frame_size;
       } while( decoded_samples < frame_size );
+      if (orec_defer) {
+         const SideInfoIndices *ix = &st->silk.channel_state[0].indices;
+         len = om_paylen(mode == MODE_HYBRID, 2 * ix->signalType + ix->quantOffsetType,
+                         (ec_tell(dec) + 7) >> 3, orec_end(dec), len);
+         if (orec_mode == OREC_SYNTH) dec->storage = dec->ostorage = len;
+         orec_paylen = len;
+      }
    }
 
    start_band = 0;

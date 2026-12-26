@@ -393,7 +393,8 @@ int opus_unpack(const char * in, const char * out) {
         int last = k == s.nstreams - 1;
         u8 * sub = last ? packet + at : msb;
         oc_packet_hdr(k ? cx + k : &cs, &nhdr, sub, &L);
-        if (L < 1 || L > OPUS_MAXPKT - at - 2 * !last || nhdr < 1 || nhdr > L) {
+        if (L < 1 || (!orec_defer && L > OPUS_MAXPKT - at - 2 * !last) ||
+            nhdr < 1 || nhdr > L) {
           blr_say("%s: packet %d has header %d and length %d",
                   in, i, nhdr, L);
           goto done;
@@ -415,6 +416,9 @@ int opus_unpack(const char * in, const char * out) {
           blr_say("%s: cannot rebuild packet %d (%d)", in, i, err);
           goto done;
         }
+        if (orec_defer) L = 1 + orec_paylen;
+        FATAL_UNLESS(L <= OPUS_MAXPKT - at - 2 * !last,
+                     "opus: invalid packet length");
         at += last ? L : ms_join(sub, L, packet + at));
       page_packet(&w, packet, (sz) at);
       blr_progress_update(MIN(d.pos, d.len));

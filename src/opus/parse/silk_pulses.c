@@ -49,7 +49,7 @@ void silk_decode_pulses(
     const silk_frame_ref *r = psDec->ref, *l = psDec->last && psDec->last->valid ? psDec->last : NULL;
     opus_int bud = 0;
 
-    if (!r) {
+    if (!r && !orec_defer) {
         opus_int32 rem = (opus_int32)psRangeDec->storage * 8 - ec_tell(psRangeDec);
         opus_int32 per = rem * 16 / silk_max(1, silk_max(1, psDec->left) * frame_length);
         while (per > 0 && bud < 11) { bud++;  per >>= 1; }

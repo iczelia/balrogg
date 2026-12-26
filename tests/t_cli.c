@@ -1380,6 +1380,74 @@ static void t_codec_choices(void) {
   xt_unlink(input);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
+static void t_opus_lengths(void) {
+  static const char * const NAMES[] = {
+    "silk_mono_16k.opus", "hyb_mono_40k.opus"
+  };
+  static const int SIZE[] = { 1, 2, 3, 4, -1, -3, 600, 1276 };
+  const char * in = xt_tmp("len.opus"), * arc = xt_tmp("len.blr");
+  const char * out = xt_tmp("len.out"), * log = xt_tmp("len.log");
+  char args[8192];
+  int f, lev;
+  xt_section_begin("cli Opus packet lengths");
+  for (f = 0; f < 2; f++) {
+    sz n, at = 0, got;
+    u8 * b = slurp(xt_fixture(xt_data, NAMES[f]), &n);
+    u8 * body = xcalloc(1, 2 * 65025);
+    obuf o = { NULL, 0, 0 };
+    ogg_page p;
+    int k = 0;
+    while ((got = ogg_parse(&p, b + at, n - at)) != 0) {
+      const u8 * src = b + at + OGG_HDRMIN + p.nseg;
+      if (p.seq >= 2) {
+        sz to = 0;
+        int i;
+        Fi(p.np,
+          sz old = p.plen[i], len = old;
+          if (i % 5 == 2) {
+            int s = SIZE[k++ & 7];
+            len = s < 0 ? old - s : (sz) s;
+          }
+          if (to + len + (p.blen - (sz) (src - b - at - OGG_HDRMIN - p.nseg))
+              > 48000) len = old;
+          memset(body + to, k & 8 ? 0 : 0x5A, len);
+          memcpy(body + to, src, MIN(old, len));
+          src += old;  to += len;
+          p.plen[i] = (u32) len);
+        src = body;
+      }
+      ob_page(&o, &p, src);
+      at += got;
+      if (at == n) break;
+    }
+    CHECK(k > 16, "%s: %d packets resized", NAMES[f], k);
+    spew(in, o.b, o.n);  xfree(o.b);  xfree(body);  xfree(b);
+    for (lev = 2; lev <= 20; lev += 6) {
+      sprintf(args, "-%d e \"%s\" \"%s\"", lev, in, arc);
+      CHECK(xt_run(args, log) == 0, "resized %s encodes at -%d", NAMES[f], lev);
+      sprintf(args, "d \"%s\" \"%s\"", arc, out);
+      CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
+            "resized %s is lossless at -%d", NAMES[f], lev);
+    }
+    sprintf(args, "e \"%s\" \"%s\"", in, arc);
+    CHECK(xt_run(args, log) == 0, "resized %s encodes", NAMES[f]);
+    b = slurp(arc, &n);
+    for (at = 64; at < n; at += n / 24 + 1) {
+      int rc;
+      b[at] ^= 0x55;
+      spew(arc, b, n);
+      sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+      rc = xt_run(args, log);
+      CHECK(rc == BLR_EXIT_OK || rc == BLR_EXIT_REFUSED,
+            "%s archive, byte %lu flipped: exit %d", NAMES[f],
+            (unsigned long) at, rc);
+      b[at] ^= 0x55;
+    }
+    xfree(b);
+  }
+  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+}
+
 static void t_levels(void) {
   static const char * const NAMES[] = {
     "lowbr.ogg", "sweep.ogg", "chain3.ogg", "vibrato.ogg",
@@ -2145,6 +2213,7 @@ void xt_run_cli(void) {
   t_progress();
   t_archive_version();
   t_codec_choices();
+  t_opus_lengths();
   t_levels();
   t_verify();
   t_matroska();

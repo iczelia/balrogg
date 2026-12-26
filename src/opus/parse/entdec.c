@@ -335,6 +335,30 @@ static int oe_derive(oe_ctx * c) {
   return !m->error;
 }
 
+int orec_end(const ec_ctx * d) {
+  opus_uint32 val = d->val, end, msk, cw = 0, i, n;
+  int l = EC_CODE_BITS - EC_ILOG(d->rng), k, last = 0;
+  n = (opus_uint32) (d->nbits_total - EC_CODE_BITS - 1) >> 3;
+  if (orec_mode == OREC_ANALYZE) {
+    for (i = 0; i < 4; i++)
+      cw = cw << 8 | (n + i < d->offs ? d->buf[n + i] : 0);
+    val = (cw >> (EC_SYM_BITS - EC_CODE_EXTRA)) - (d->rng - 1 - d->val);
+  }
+  val &= EC_CODE_TOP - 1;
+  msk = (EC_CODE_TOP - 1) >> l;
+  end = (val + msk) & ~msk;
+  if ((end | msk) >= val + d->rng) {
+    l++;
+    msk >>= 1;
+    end = (val + msk) & ~msk;
+  }
+  for (k = 1; l > 0; l -= EC_SYM_BITS, k++) {
+    if (end >> EC_CODE_SHIFT & EC_SYM_MAX) last = k;
+    end = end << EC_SYM_BITS & (EC_CODE_TOP - 1);
+  }
+  return (int) n + last;
+}
+
 static void oe_replay(oe_ctx * c) {
   int i;
   ec_enc_init(&c->mir, c->mbuf, c->storage0);

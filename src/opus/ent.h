@@ -128,7 +128,7 @@ typedef struct {
   int orec_fstart, orec_flen, orec_C, orec_trim, orec_bstart, orec_bend;
   int orec_pdep, orec_pB, orec_pb, orec_tfc;
   int orec_fq[32], orec_fpri[32];
-  int orec_sfr, orec_spos, orec_sinfo, orec_sctx;
+  int orec_sfr, orec_spos, orec_sinfo, orec_sctx, orec_defer, orec_paylen;
   opus_uint32 orec_tell, orec_stor;
   void * oe;
 } orec_st;
@@ -181,6 +181,8 @@ void xfree(void * p);
 #define orec_spos (blr_orec->orec_spos)
 #define orec_sinfo (blr_orec->orec_sinfo)
 #define orec_sctx (blr_orec->orec_sctx)
+#define orec_defer (blr_orec->orec_defer)
+#define orec_paylen (blr_orec->orec_paylen)
 #define orec_tell (blr_orec->orec_tell)
 #define orec_stor (blr_orec->orec_stor)
 #define OREC_SC_PREV 128
@@ -207,6 +209,8 @@ struct ec_ctx;
 int orec_laplace_decode(struct ec_ctx * ec, unsigned fs, int decay);
 int orec_dec_theta(struct ec_ctx * ec, int qn, int stereo, int N, int B0);
 
+int om_paylen(int hybrid, int cls, int need, int end, int len);
+int orec_end(const struct ec_ctx * ec);
 void om_frame(unsigned char * buf, const unsigned char * mir, opus_uint32 n);
 
 void oe_begin(void);

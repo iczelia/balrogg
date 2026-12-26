@@ -1,6 +1,10 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
+v1.9 (unreleased)
+- Smaller archives of Opus files with SILK or hybrid frames. Archives of these
+  files are incompatible with v1.8.
+
 v1.8 (25-12-2026)
 - Existing output files are no longer overwritten without -f.
 - Improved data integrity via file node exchange.

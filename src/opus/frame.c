@@ -30,16 +30,20 @@
 #define K_FHIT    ((okey) 0x22000000UL << 32)
 #define K_COUNT   ((okey) 0x23000000UL << 32)
 #define K_CHOICE  ((okey) 0x25000000UL << 32)
+#define K_TINY    ((okey) 0x26000000UL << 32)
+#define K_PAYLEN  ((okey) 0x27000000UL << 32)
 
 #define OPUS_MAXPKT 61440
+#define OPUS_MAXFRAME 1275
 
 #define OC_BLOBESC 4095
 #define OC_HDRESC  15
+#define OC_LENESC  63
 #define OC_HEADMAX 64
 
 typedef struct {
   u8 prev_hdr[8];
-  int prev_nhdr, prev_len, prev_htype, prev_nsegs;
+  int prev_nhdr, prev_len, prev_htype, prev_nsegs, prev_tiny;
   u32 prev_seq;
   opus_uint64 prev_gran;
   opus_int64 prev_gdelta;
@@ -188,6 +192,25 @@ static int oc_len(okey key, int esc, int n) {
   return v;
 }
 
+int om_paylen(int hybrid, int cls, int need, int end, int len) {
+  opus_int64 d = om_mode == OM_DEC ? 0 : (opus_int64) end - len;
+  if (hybrid) {
+    int x = om_mode == OM_DEC || len < need ? OC_LENESC
+                                            : MIN(len - need, OC_LENESC);
+    om_int(K_PAYLEN | (okey) cls << 8, OC_LENESC + 1, 192, 28, 16384, &x);
+    if (x < OC_LENESC) {
+      FATAL_UNLESS(need + x <= OPUS_MAXFRAME, "opus: invalid frame length");
+      return need + x;
+    }
+    cls = 0;
+  } else cls = 8 + MIN(need - end, 7);
+  resid(K_PAYLEN | (okey) cls << 8 | 0x80, &d);
+  if (om_mode != OM_DEC) return len;
+  FATAL_UNLESS(d >= end - OPUS_MAXFRAME && d < end,
+               "opus: invalid frame length");
+  return end - (int) d;
+}
+
 static void oc_packet_hdr(oc_state * s, int * nhdr, u8 * hdr, int * len) {
   int i, v = oc_len(K_NHDR | (okey) (s->prev_nhdr & 15), OC_HDRESC, *nhdr);
   opus_int64 d;
@@ -197,6 +220,17 @@ static void oc_packet_hdr(oc_state * s, int * nhdr, u8 * hdr, int * len) {
     byte_ctx(i ? K_HDR : K_TOC, MIN(i, 8), i < 8 ? s->prev_hdr[i] : 0, &b);
     hdr[i] = (u8) b;
     if (i < 8) s->prev_hdr[i] = (u8) b);
+  orec_defer = 0;
+  if (*nhdr == 1 && hdr[0] < 0x80 && !(hdr[0] & 3)) {
+    int tiny = om_mode != OM_DEC && *len <= 2;
+    om_bit(K_TINY | (okey) s->prev_tiny, 0xF000, &tiny);
+    s->prev_tiny = tiny;
+    if (!tiny) {
+      orec_defer = 1;
+      if (om_mode == OM_DEC) *len = 1 + OPUS_MAXFRAME;
+      return;
+    }
+  }
   d = om_mode == OM_DEC ? 0 : (opus_int64) *len - (opus_int64) s->prev_len;
   resid(K_LEN, &d);
   if (om_mode == OM_DEC) {

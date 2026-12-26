@@ -168,7 +168,7 @@ def cmd_fuzz(argv):
         out = b"".join(emit(p) for p in mutate(pages, rnd))
         fn = base + ".in"
         open(fn, "wb").write(out)
-        r = subprocess.run([binp, "-3", "e", fn, fn + ".blr"], capture_output=True)
+        r = subprocess.run([binp, "-3", "-f", "e", fn, fn + ".blr"], capture_output=True)
         if r.returncode == 1:
             stats["refused"] += 1
             continue
@@ -178,7 +178,7 @@ def cmd_fuzz(argv):
             os.rename(fn, keep + ".crash")
             print("encode exit %d: %s" % (r.returncode, r.stderr.decode(errors="replace").strip()))
             continue
-        r = subprocess.run([binp, "d", fn + ".blr", fn + ".out"], capture_output=True)
+        r = subprocess.run([binp, "-f", "d", fn + ".blr", fn + ".out"], capture_output=True)
         if r.returncode != 0:
             stats["decode"] += 1
             os.rename(fn, keep + ".decfail")
