@@ -32,6 +32,7 @@ int main(int argc, char ** argv) {
       else if (!strcmp(argv[i], "unit")) xt_run_unit();
       else if (!strcmp(argv[i], "layers")) xt_run_layers();
       else if (!strcmp(argv[i], "files")) xt_run_files();
+      else if (!strcmp(argv[i], "setups")) xt_run_setups();
       else if (!strcmp(argv[i], "cli")) xt_run_cli();
       else if (!strcmp(argv[i], "regress")) xt_run_regress();
       else {
@@ -44,6 +45,7 @@ int main(int argc, char ** argv) {
   xt_run_unit();
   xt_run_layers();
   xt_run_files();
+  xt_run_setups();
   xt_run_cli();
   xt_run_regress();
   return xt_finish("t_suite");
