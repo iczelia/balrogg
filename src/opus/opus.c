@@ -49,6 +49,7 @@ static void opus_enter(void);
 #include "opus/pvq.c"
 #include "opus/side.c"
 #include "opus/silk.c"
+#include "opus/top.c"
 #include "opus/energy.c"
 #include "opus/site.c"
 #include "opus/fast.c"

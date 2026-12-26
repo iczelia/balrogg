@@ -24,6 +24,7 @@ typedef struct {
 } ocfg;
 
 enum { RA_OWN, RA_RULE, RA_COST };
+enum { OA_NONE, OA_ACM, OA_TOP };
 #define RA(lo, mid, high) ((lo) | (mid) << 2 | (high) << 4)
 
 #define F1 0
@@ -59,6 +60,7 @@ enum { RA_OWN, RA_RULE, RA_COST };
 #define ACM(f) { FA | (f), 6, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 #define ACMT(f) { FA | OF_ACMG | OF_RATE | OF_SPRI | OF_MIXR | (f), \
                   7, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
+#define TOP(v) { FA, 6, 0, 0, 0, 0, 0, 0, 0, 0, OA_TOP + (v), 0, 0, 0 }
 #define AP(n) ((u32) (n) * OF_ACMP1)
 #define TREEA(f, m, bl, a) \
   { (f) | OF_ACMS | (a), 7, m, bl, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
@@ -90,7 +92,8 @@ static const struct { short id;  ocfg c; } OCFGS[] = {
   { 382, TREEZ(FAS, 0, 1) }, { 383, TREEZ(FASM, 1, 1) },
   { 384, TREEZ(FASM, 2, 1) }, { 385, TREEZ(FASM, 4, 1) }, { 386, FZTL(FS) },
   { 390, TREEA(FASC, 4, 1, OF_ACML) }, { 392, TREES(FASC, 4, 1, 2) },
-  { 393, TREES(FASL, 4, 1, 2) }, { 394, TREES(FASL, 4, 1, 3) }
+  { 393, TREES(FASL, 4, 1, 2) }, { 394, TREES(FASL, 4, 1, 3) },
+  { 400, TOP(0) }, { 401, TOP(1) }, { 402, TOP(2) }, { 403, TOP(3) }, { 404, TOP(4) }
 };
 #define OM_NCFG ((int) ARRAY_LEN(OCFGS))
 
@@ -104,7 +107,7 @@ static const ocfg * om_cfg(int n) {
   return NULL;
 }
 
-int opus_config_acm(int n) { const ocfg * c = om_cfg(n);  return c && c->acm; }
+int opus_config_acm(int n) { const ocfg * c = om_cfg(n);  return c && c->acm == OA_ACM; }
 
 static const short OLEV[BLR_NLEV][OC_N] = {
   { 245, 372, 365, 372, 372, 372, 372 },
@@ -123,10 +126,10 @@ static const short OLEV[BLR_NLEV][OC_N] = {
   { 392, 332, 332, 332, 385, 297, 330 },
   { 393, 332, 335, 332, 332, 298, 332 },
   { 394, 335, 335, 322, 335, 333, 335 },
-  { 342, 342, 344, 342, 342, 332, 342 },
-  { 344, 348, 344, 344, 342, 335, 348 },
-  { 362, 362, 344, 364, 364, 364, 362 },
-  { 358, 358, 361, 358, 358, 357, 358 },
+  { 342, 401, 401, 401, 401, 401, 401 },
+  { 344, 402, 402, 402, 402, 402, 402 },
+  { 362, 403, 403, 403, 403, 403, 403 },
+  { 358, 404, 404, 404, 404, 404, 404 },
 };
 
 int opus_level_cfg(int level, int cls) { return OLEV[level - 1][cls]; }

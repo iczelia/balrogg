@@ -229,9 +229,10 @@ int opus_pack_mix(const char * in, const char * out, const int * cfg,
     arc_init(&a, 1, id - OM_CFG0);
     a.gaps = dx.gaps.n != 0;  a.ext = (u8) ogg_demux_ext(&dx);
     a.size = raw->len;
-    if (c.acm) {
+    if (c.acm == OA_ACM) {
       om_acm = opa_new(om_opaf(c.feat));  opa_bind(om_acm, om_acm_bit, NULL);
     }
+    if (c.acm >= OA_TOP) om_top = tx_new(c.acm - OA_TOP);
     if (act == RA_COST) {
       om_stat = 1;
       rc = pack_pass(input, in, out, &dx, &a, &output, mix);
@@ -242,11 +243,13 @@ int opus_pack_mix(const char * in, const char * out, const int * cfg,
     if (rc != OM_RETRY) break;
     arc_free(&a);  bf_close(output);  output = NULL;
     opa_free(om_acm);  om_acm = NULL;
+    tx_free(om_top);  om_top = NULL;
     orec_log = 1;  orec_lost = 0;  rc = BLR_EXIT_OK;
   }
   orec_log = 0;
   arc_free(&a);  bf_close(output);  om_close(raw, &dx);
   opa_free(om_acm);  om_acm = NULL;
+  tx_free(om_top);  om_top = NULL;
   return rc;
 }
 
@@ -312,9 +315,10 @@ int opus_unpack(const char * in, const char * out) {
   }
   pvq_choice();
   if (oz_on) zr_start(a.s[1].file, a.s[1].off, a.s[1].len);
-  if (cf.acm) {
+  if (cf.acm == OA_ACM) {
     om_acm = opa_new(om_opaf(cf.feat));  opa_bind(om_acm, om_acm_bit, NULL);
   }
+  if (cf.acm >= OA_TOP) om_top = tx_new(cf.acm - OA_TOP);
   blr_progress_begin(in, "decoding", a.s[0].len);
   output = bf_open(out, 1);
   w.output = ogg_ext_place(&x, output, out, (sz) a.size,
@@ -434,6 +438,7 @@ int opus_unpack(const char * in, const char * out) {
     goto done;
   }
   om_free();  opa_free(om_acm);  om_acm = NULL;
+  tx_free(om_top);  om_top = NULL;
   ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, w.output, in);
   ogg_ext_finish(&x, output);
   FATAL_UNLESS(output->len == a.size,
@@ -447,6 +452,7 @@ done:
   bf_close(input);  xfree(packet);  xfree(msb);  xfree(cx);  rc_dec_free(&d);
   arc_free(&a);  st_free(&s);  om_free();  ogg_ext_free(&x);
   opa_free(om_acm);  om_acm = NULL;
+  tx_free(om_top);  om_top = NULL;
   if (!rc) blr_progress_end();
   return rc;
 }

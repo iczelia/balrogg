@@ -33,7 +33,7 @@ BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c 
 BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/tree.c src/vorbis/audio.c src/vorbis/cfg.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
 BLR_OPUS_PARTS = src/opus/rc.c src/opus/cfg.c src/opus/ctx.c src/opus/pvq.c src/opus/side.c \
-  src/opus/silk.c src/opus/energy.c src/opus/site.c src/opus/fast.c src/opus/op.c \
+  src/opus/silk.c src/opus/top.c src/opus/energy.c src/opus/site.c src/opus/fast.c src/opus/op.c \
   src/opus/frame.c src/opus/stream.c src/opus/pack.c
 BLR_MP3 = src/mp3/mp3.c src/mp3/tab.c src/mp3/z.c src/mp3/l12.c src/mp3/l12f.c src/mp3/l12m.c
 BLR_MP3_PARTS = src/mp3/cfg.c src/mp3/zapi.c src/mp3/zcodec.c src/mp3/zcoef.c src/mp3/zframe.c \

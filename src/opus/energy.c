@@ -13,7 +13,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
 typedef struct { int th_cur[NB], th_curq[NB]; } ost_86;
-enum { OSTO_86 = OST_NEXT(OSTO_140, ost_140) };
+enum { OSTO_86 = OST_NEXT(OSTO_141, ost_141) };
 #define th_cur (OS_(ost_86, OSTO_86)->th_cur)
 #define th_curq (OS_(ost_86, OSTO_86)->th_curq)
 typedef struct { int th_band, th_k, th_frame; } ost_87;

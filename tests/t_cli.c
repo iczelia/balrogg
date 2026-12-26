@@ -1429,7 +1429,7 @@ static void t_opus_lengths(void) {
       CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
             "resized %s is lossless at -%d", NAMES[f], lev);
     }
-    for (lev = 8; lev <= 14; lev += 6) {
+    for (lev = 8; lev <= 20; lev += 6) {
       sprintf(args, "-%d e \"%s\" \"%s\"", lev, in, arc);
       CHECK(xt_run(args, log) == 0, "resized %s encodes at -%d", NAMES[f], lev);
       b = slurp(arc, &n);

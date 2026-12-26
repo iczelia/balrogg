@@ -24,6 +24,11 @@ static INLINE int om_acm_site(int site) {
 
 static INLINE int om_enter(oprec * op) {
   PROF(prof_osite = op->site);
+  if (om_top) {
+    tx_op(om_top, op, om_mode == OM_DEC);
+    PROF(prof_osite = -1);
+    return 0;
+  }
   if (om_acm && om_acm_site(op->site)) {
     if (om_feat & (OF_ACMX | OF_ACMQ)) ap_op(op);
     else opa_op(om_acm, op, om_mode == OM_DEC, NULL);

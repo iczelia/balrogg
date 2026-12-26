@@ -4,6 +4,8 @@ source-level changes.
 v1.9 (unreleased)
 - Smaller archives of Opus files with SILK or hybrid frames, and faster coding of
   them. Archives of these files are incompatible with v1.8.
+- Smaller and faster recompression of Opus music at -17 to -20. Archives made at
+  these levels are incompatible with v1.8.
 - Smaller and faster MP3 recompression at -3 to -20. Archives of MP3 files are
   incompatible with v1.8.
 - Smaller and faster FLAC recompression. FLAC archives are incompatible with v1.8.
