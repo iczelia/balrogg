@@ -183,7 +183,7 @@ static INLINE i64 ldot(const i32 * a, const i32 * b, int n) {
           _mm256_cvtepu32_epi64(_mm_loadu_si128((const void *) (b + k)))));
   u = _mm_add_epi64(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
   u = _mm_add_epi64(u, _mm_unpackhi_epi64(u, u));
-  s = (uint64_t) _mm_cvtsi128_si64(u);
+  _mm_storel_epi64((void *) &s, u);
 #endif
   for (; k < n; k++) s += (uint64_t) ((i64) a[k] * b[k]);
   return (i64) s;

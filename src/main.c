@@ -200,7 +200,7 @@ static int level_acm(int level) {
 
 static int blr_force;
 static char * volatile live_tmp;
-static volatile sig_atomic_t tmp_busy, tmp_sig;
+static volatile sig_atomic_t tmp_busy;
 
 static int exists(const char * path) {
 #if defined(BLR_WIN32)
@@ -231,6 +231,8 @@ static BOOL WINAPI on_ctrl(DWORD ev) {
   return TRUE;
 }
 #else
+static volatile sig_atomic_t tmp_sig;
+
 static void on_signal(int sig) {
   char * t = live_tmp;
   if (tmp_busy) { tmp_sig = sig;  signal(sig, on_signal);  return; }
@@ -383,7 +385,9 @@ static int do_one(int enc, const char * in, const char * out,
   tmp_busy = 1;
   live_tmp = t = tmp_open(out);
   tmp_busy = 0;
+#if !defined(BLR_WIN32)
   if (tmp_sig) raise(tmp_sig);
+#endif
   if (!t) {
     fprintf(stderr, "balrogg: cannot create a temporary file for %s\n",
             out);
