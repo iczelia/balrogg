@@ -10,6 +10,9 @@ v1.9 (unreleased)
 - MPEG audio Layer I and II (MP1 and MP2) recompression.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
   unusual setups.
+- Add blr_encode_packets and blr_decode_packets for Vorbis and Opus packets
+  without a container.
+- Interrupting a run no longer leaves an empty temporary file.
 
 v1.8 (25-12-2026)
 - Existing output files are no longer overwritten without -f.

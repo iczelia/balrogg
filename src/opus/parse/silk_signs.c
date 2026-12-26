@@ -46,7 +46,8 @@ void silk_decode_signs(
 {
     static const opus_int8 bias[ 2 ][ 2 ] = { { 6, 15 }, { 2, 6 } };
     static const opus_uint8 next[ 27 ] = {
-        0, 3, 6, 9, 12, 15, 18, 21, 24, 0, 3, 6, 9, 12, 15, 18, 21, 24, 0, 3, 6, 9, 12, 15, 18, 21, 24
+        0, 3, 6, 9, 12, 15, 18, 21, 24, 0, 3, 6, 9, 12, 15, 18, 21, 24,
+        0, 3, 6, 9, 12, 15, 18, 21, 24
     };
     opus_int         i, j, p, n, q, r, nblk, flip, off = bias[ signalType >> 1 ][ quantOffsetType ];
     opus_int         lbrr = orec_sfr & OREC_SF_LBRR, h = 0;
@@ -58,7 +59,8 @@ void silk_decode_signs(
     icdf[ 1 ] = 0;
     i = silk_SMULBB( 7, silk_ADD_LSHIFT( quantOffsetType, signalType, 1 ) );
     icdf_ptr = &silk_sign_iCDF[ i ];
-    if( !lbrr ) x = om_sk_open( ( orec_sfr & OREC_SF_CH ) != 0, lag, 2 * signalType + quantOffsetType );
+    if( !lbrr )
+        x = om_sk_open( ( orec_sfr & OREC_SF_CH ) != 0, lag, 2 * signalType + quantOffsetType );
     nblk = silk_RSHIFT( length + SHELL_CODEC_FRAME_LENGTH/2, LOG2_SHELL_CODEC_FRAME_LENGTH );
     for( i = 0; i < nblk; i++ ) {
         p = sum_pulses[ i ];
@@ -67,7 +69,10 @@ void silk_decode_signs(
             n = i * SHELL_CODEC_FRAME_LENGTH + j;
             q = pulses[ n ];
             if( n >= length ) {
-                if( q > 0 ) pulses[ n ] = q * silk_dec_map( ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN) );
+                if( q > 0 ) {
+                    p = ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN);
+                    pulses[ n ] = q * silk_dec_map( p );
+                }
                 exc[ n ] = pulses[ n ];
                 continue;
             }

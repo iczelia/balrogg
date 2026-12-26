@@ -85,10 +85,10 @@ Peak memory for one file of a few MB:
 
 | Effort | Vorbis | Opus | MP3 | Modules |
 | --- | --- | --- | --- | --- |
-| 1 | 110 MB | 18 MB | 7 MB | under 100 MB |
-| 8 (default) | 55 MB | 19 MB | 16 MB | under 100 MB |
-| 12 | 57 MB | 61 MB | 16 MB | under 100 MB |
-| 20 | 249 MB | 151 MB | 16 MB | under 160 MB |
+| 1 | 110 MB | 18 MB | 35 MB | under 100 MB |
+| 8 (default) | 55 MB | 19 MB | 10 MB | under 100 MB |
+| 12 | 57 MB | 61 MB | 10 MB | under 100 MB |
+| 20 | 249 MB | 151 MB | 10 MB | under 160 MB |
 
 A Matroska piece needs up to 32 MiB more than its codec.
 

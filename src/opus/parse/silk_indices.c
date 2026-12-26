@@ -83,7 +83,8 @@ void silk_decode_indices(
     for( i = 0; i < psDec->psNLSF_CB->order; i++ ) {
         orec_spos = i;
         if( q ) SCX( q->NLSFIndices[ i + 1 ] + NLSF_QUANT_MAX_AMPLITUDE_EXT );
-        else if( p ) orec_sctx = OREC_SC_PREV + 10 * ( silk_LIMIT( silk_NLSF_round( np[ i ] ), -4, 4 ) + 4 )
+        else if( p ) orec_sctx = OREC_SC_PREV
+                               + 10 * ( silk_LIMIT( silk_NLSF_round( np[ i ] ), -4, 4 ) + 4 )
                                + silk_LIMIT( p->indices.NLSFIndices[ i + 1 ], -4, 4 ) + 4;
         Ix = ec_dec_icdf( psRangeDec, &psDec->psNLSF_CB->ec_iCDF[ ec_ix[ i ] ], 8 , OREC_S_SILK_NLSF_RES);
         if( q ) SCX( silk_abs( q->NLSFIndices[ i + 1 ] ) );

@@ -57,7 +57,9 @@ void silk_decode_pulses(
     }
     if (r) orec_sctx = OREC_SC_PRED + r->rate;
     else orec_sctx = OREC_SC_PREV + 10 * bud + (l ? silk_min(l->rate, 9) : 9);
-    RateLevelIndex = rich ? silk_model_rate( psDec, psRangeDec ) : ec_dec_icdf( psRangeDec, silk_rate_levels_iCDF[ signalType >> 1 ], 8 , OREC_S_SILK_RATE_LEVEL);
+    if( rich ) RateLevelIndex = silk_model_rate( psDec, psRangeDec );
+    else RateLevelIndex = ec_dec_icdf( psRangeDec, silk_rate_levels_iCDF[ signalType >> 1 ],
+                                       8 , OREC_S_SILK_RATE_LEVEL);
     psDec->work.rate = (opus_int8) RateLevelIndex;
 
     silk_assert( 1 << LOG2_SHELL_CODEC_FRAME_LENGTH == SHELL_CODEC_FRAME_LENGTH );
@@ -111,6 +113,7 @@ void silk_decode_pulses(
     }
 
     silk_decode_signs( psRangeDec, pulses, frame_length, signalType, quantOffsetType, sum_pulses,
-                       psDec->indices.Seed, signalType == TYPE_VOICED ? psDec->indices.lagIndex + 2 * psDec->fs_kHz : 0,
+                       psDec->indices.Seed,
+                       signalType == TYPE_VOICED ? psDec->indices.lagIndex + 2 * psDec->fs_kHz : 0,
                        r ? r->exc : NULL, psDec->work.exc );
 }

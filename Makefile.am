@@ -32,23 +32,24 @@ BLR_FMT_PARTS = src/fmt/demux.c
 BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c
 BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/tree.c src/vorbis/audio.c src/vorbis/cfg.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
-BLR_OPUS_PARTS = src/opus/rc.c src/opus/cfg.c src/opus/ctx.c src/opus/pvq.c src/opus/side.c src/opus/silk.c \
-  src/opus/energy.c src/opus/site.c src/opus/fast.c src/opus/op.c src/opus/frame.c src/opus/stream.c src/opus/pack.c
+BLR_OPUS_PARTS = src/opus/rc.c src/opus/cfg.c src/opus/ctx.c src/opus/pvq.c src/opus/side.c \
+  src/opus/silk.c src/opus/energy.c src/opus/site.c src/opus/fast.c src/opus/op.c \
+  src/opus/frame.c src/opus/stream.c src/opus/pack.c
 BLR_MP3 = src/mp3/mp3.c src/mp3/tab.c src/mp3/z.c src/mp3/l12.c src/mp3/l12f.c src/mp3/l12m.c
-BLR_MP3_PARTS = src/mp3/cfg.c src/mp3/zapi.c src/mp3/zcodec.c src/mp3/zcoef.c src/mp3/zframe.c src/mp3/zhdr.c \
-  src/mp3/zhuff.c src/mp3/zhufftab.c src/mp3/zline.c src/mp3/zlsf.c src/mp3/zmframe.c \
-  src/mp3/zpart23.c src/mp3/zrc.c \
-  src/mp3/zread.c src/mp3/zscf.c src/mp3/zside.c src/mp3/zstdtab.c src/mp3/ztab.c src/mp3/zwrite.c
-BLR_OPUS_PARSE = \
-  src/opus/parse/opus_dec.c src/opus/parse/entdec.c src/opus/parse/entcode.c src/opus/parse/entenc.c \
-  src/opus/parse/celt_dec.c src/opus/parse/celt_bands.c src/opus/parse/celt_rate.c src/opus/parse/celt_energy.c \
-  src/opus/parse/celt_cwrs.c src/opus/parse/celt_laplace.c src/opus/parse/celt_modes.c \
-  src/opus/parse/silk_dec.c src/opus/parse/silk_indices.c src/opus/parse/silk_pulses.c src/opus/parse/silk_shell.c \
-  src/opus/parse/silk_signs.c src/opus/parse/silk_model.c \
-  src/opus/parse/silk_nlsf_unpack.c src/opus/parse/silk_stereo.c \
-  src/opus/parse/silk_tables_gain.c src/opus/parse/silk_tables_ltp.c src/opus/parse/silk_tables_nlsf_nbmb.c \
-  src/opus/parse/silk_tables_nlsf_wb.c src/opus/parse/silk_tables_other.c src/opus/parse/silk_tables_pitch.c \
-  src/opus/parse/silk_tables_pulses.c
+BLR_MP3_PARTS = src/mp3/cfg.c src/mp3/zapi.c src/mp3/zcodec.c src/mp3/zcoef.c src/mp3/zframe.c \
+  src/mp3/zhdr.c src/mp3/zhuff.c src/mp3/zhufftab.c src/mp3/zline.c src/mp3/zlsf.c \
+  src/mp3/zmframe.c src/mp3/zpart23.c src/mp3/zrc.c src/mp3/zread.c src/mp3/zscf.c \
+  src/mp3/zside.c src/mp3/zstdtab.c src/mp3/ztab.c src/mp3/zwrite.c
+BLR_OPUS_PARSE = src/opus/parse/opus_dec.c src/opus/parse/entdec.c src/opus/parse/entcode.c \
+  src/opus/parse/entenc.c src/opus/parse/celt_dec.c src/opus/parse/celt_bands.c \
+  src/opus/parse/celt_rate.c src/opus/parse/celt_energy.c src/opus/parse/celt_cwrs.c \
+  src/opus/parse/celt_laplace.c src/opus/parse/celt_modes.c src/opus/parse/silk_dec.c \
+  src/opus/parse/silk_indices.c src/opus/parse/silk_pulses.c src/opus/parse/silk_shell.c \
+  src/opus/parse/silk_signs.c src/opus/parse/silk_model.c src/opus/parse/silk_nlsf_unpack.c \
+  src/opus/parse/silk_stereo.c src/opus/parse/silk_tables_gain.c \
+  src/opus/parse/silk_tables_ltp.c src/opus/parse/silk_tables_nlsf_nbmb.c \
+  src/opus/parse/silk_tables_nlsf_wb.c src/opus/parse/silk_tables_other.c \
+  src/opus/parse/silk_tables_pitch.c src/opus/parse/silk_tables_pulses.c
 BLR_MOD = src/mod/mod.c src/mod/lay.c src/mod/code.c src/mod/patfast.c \
   src/mod/patcm.c src/mod/smpfast.c src/mod/smpls.c \
   src/mod/lstm.c src/mod/lstmw.c
@@ -71,7 +72,8 @@ noinst_HEADERS = \
   src/vorbis/vorbis.h src/vorbis/vb.h src/vorbis/res.h src/vorbis/acm.h src/vorbis/zc.h src/vorbis/dict.h \
   src/opus/opus.h src/opus/acm.h src/opus/cwrs.h src/opus/ent.h \
   src/mp3/mp3.h src/mp3/z.h src/mp3/zbase.h src/mp3/zc.h src/mp3/zcoef.h src/mp3/zframe.h src/mp3/zhdr.h \
-  src/mp3/l12.h src/mp3/l12f.h src/mp3/l12m.h src/mp3/zlayer.h src/mp3/zmframe.h src/mp3/zmodel.h src/mp3/znames.h src/mp3/zrc.h src/mp3/ztab.h src/mp3/zvec.h \
+  src/mp3/l12.h src/mp3/l12f.h src/mp3/l12m.h src/mp3/zlayer.h src/mp3/zmframe.h \
+  src/mp3/zmodel.h src/mp3/znames.h src/mp3/zrc.h src/mp3/ztab.h src/mp3/zvec.h \
   src/mod/mod.h src/mod/mi.h src/mod/lstm.h src/it/it.h src/it/ii.h src/it/itz.h \
   src/flac/flac.h src/flac/fl.h src/flac/fm.h src/flac/side.h \
   src/opus/parse/opusdec.h src/opus/parse/celt.h src/opus/parse/silk.h src/opus/parse/arch.h \
