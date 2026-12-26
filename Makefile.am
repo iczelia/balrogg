@@ -34,7 +34,7 @@ BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/audio.c src/vorbis/cfg.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
 BLR_OPUS_PARTS = src/opus/rc.c src/opus/cfg.c src/opus/ctx.c src/opus/pvq.c src/opus/side.c src/opus/energy.c \
   src/opus/site.c src/opus/fast.c src/opus/op.c src/opus/frame.c src/opus/stream.c src/opus/pack.c
-BLR_MP3 = src/mp3/mp3.c src/mp3/tab.c src/mp3/z.c src/mp3/l12f.c
+BLR_MP3 = src/mp3/mp3.c src/mp3/tab.c src/mp3/z.c src/mp3/l12f.c src/mp3/l12m.c
 BLR_MP3_PARTS = src/mp3/cfg.c src/mp3/zapi.c src/mp3/zcodec.c src/mp3/zcoef.c src/mp3/zframe.c src/mp3/zhdr.c \
   src/mp3/zhuff.c src/mp3/zhufftab.c src/mp3/zlsf.c src/mp3/zmframe.c src/mp3/zpart23.c src/mp3/zrc.c \
   src/mp3/zread.c src/mp3/zscf.c src/mp3/zside.c src/mp3/zstdtab.c src/mp3/ztab.c src/mp3/zwrite.c
@@ -69,7 +69,7 @@ noinst_HEADERS = \
   src/vorbis/vorbis.h src/vorbis/vb.h src/vorbis/res.h src/vorbis/acm.h src/vorbis/zc.h src/vorbis/dict.h \
   src/opus/opus.h src/opus/acm.h src/opus/cwrs.h src/opus/ent.h \
   src/mp3/mp3.h src/mp3/z.h src/mp3/zbase.h src/mp3/zc.h src/mp3/zcoef.h src/mp3/zframe.h src/mp3/zhdr.h \
-  src/mp3/l12f.h src/mp3/zlayer.h src/mp3/zmframe.h src/mp3/zmodel.h src/mp3/znames.h src/mp3/zrc.h src/mp3/ztab.h \
+  src/mp3/l12f.h src/mp3/l12m.h src/mp3/zlayer.h src/mp3/zmframe.h src/mp3/zmodel.h src/mp3/znames.h src/mp3/zrc.h src/mp3/ztab.h \
   src/mod/mod.h src/mod/mi.h src/mod/lstm.h src/it/it.h src/it/ii.h src/it/itz.h \
   src/flac/flac.h src/flac/fl.h src/flac/fm.h src/flac/side.h \
   src/opus/parse/opusdec.h src/opus/parse/celt.h src/opus/parse/silk.h src/opus/parse/arch.h \
@@ -81,7 +81,7 @@ noinst_HEADERS = \
 noinst_LIBRARIES =
 BLR_ISA =
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
-                   src/it/s16.c src/flac/model.c
+                   src/it/s16.c src/flac/model.c src/mp3/l12m.c
 if BLR_SSE2
 noinst_LIBRARIES += libisa_sse2.a
 libisa_sse2_a_SOURCES  = src/coder/cmmix.c
