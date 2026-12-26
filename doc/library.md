@@ -1,0 +1,32 @@
+# The balrogg library
+
+`make shared` builds `libbalrogg.so` (`libbalrogg.dll` on Windows). Configure
+with `--enable-shared-lib` to build it with `make`. The API is in
+[src/balrogg.h](../src/balrogg.h). Use a separate handle for each thread.
+
+```c
+blr_options o;
+blr * h;
+void * arc;
+size_t n;
+blr_options_default(&o);  o.level = 8;
+h = blr_new(&o);
+if (blr_encode(h, data, len, &arc, &n) != BLR_OK)
+  fprintf(stderr, "%s\n", blr_message(h));
+blr_release(arc);  blr_free(h);
+```
+
+## Packets without a container
+
+Vorbis or Opus packets without a container, such as the frames of a Matroska
+track, go through `blr_encode_packets` and `blr_decode_packets`. Pass the
+packets one after another with an array of their lengths, and the codec headers
+in the same way: three packets for Vorbis, only `OpusHead` for Opus. The result
+is a normal archive that `balrogg d` expands to an Ogg file.
+
+```c
+blr_encode_packets(h, BLR_KIND_OPUS, head, &head_len, 1,
+                   packets, lens, count, &arc, &n);
+blr_decode_packets(h, arc, n, &kind, &headers, &header_lens, &nheaders,
+                   &out, &out_lens, &out_count);
+```

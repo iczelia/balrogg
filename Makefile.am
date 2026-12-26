@@ -253,7 +253,7 @@ EXTRA_DIST = \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
   contrib/dos/run-suite.sh \
   plugin/check-7z.sh plugin/frame.h plugin/thr.h plugin/7zip.c \
-  doc/plugin.md
+  doc/library.md doc/plugin.md doc/portability.md
 
 
 .PHONY: check-full check-torture check-regress check-simd win95-check windows-check \

@@ -9,10 +9,13 @@ normally followed by a general-purpose method such as LZMA2.
 7z a -m0=BLR -m1=LZMA2 out.7z files/
 7z a -m0=BLR:x=12 -m1=LZMA2 -mx=9 -mmt8 out.7z files/
 7z a -m0=BLR:mem=512m -m1=LZMA2 -mmt8 out.7z files/
+7z x out.7z
 ```
 
-In the 7-Zip window, enter `0=BLR 1=LZMA2` under Parameters. The codec is also
-needed to extract the archives.
+The codec works with 7-Zip 23 or later and 7-Zip-zstd. Put it in a `Codecs` folder
+next to `7z.so` or `7z.dll`, and put BLR first in the chain. In the 7-Zip window, enter
+`0=BLR 1=LZMA2` under Parameters. The codec is also needed to extract the
+archives.
 
 | | |
 | --- | --- |
@@ -24,7 +27,8 @@ needed to extract the archives.
 
 ## Building
 
-`make plugin` builds the codec. On Windows, use MinGW as for the program.
+`make plugin` builds the codec. Configure with `--enable-plugin` to build it with
+`make`. On Windows, use [MinGW as for the program](portability.md#windows).
 
 `make check-plugin SEVENZIP=/path/to/7z` tests it with a real 7-Zip. The test is
 skipped if there is no 7z.
