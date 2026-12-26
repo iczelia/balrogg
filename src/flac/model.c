@@ -47,6 +47,7 @@ typedef int64_t i64;
 #define ODMIN ((i64) 1 << 22)
 #define GSD 8
 #define GK 4
+#define GV 4
 #define GREG 20
 #define GRD 32768
 #define NCL 512
@@ -234,7 +235,7 @@ static void chol(fl_mdl * m, int n, int nb, i64 (*b)[NK], i32 (*w)[NK],
   i32 (*L)[NK] = m->L, y[NK], z;
   int e[NK], i, j, k, t;
   Fj(n,
-    s = MAX(A[j][j] + rd[j], rd[j] >> 2);
+    s = MAX((i64) ((uint64_t) A[j][j] + (uint64_t) rd[j]), rd[j] >> 2);
     y[j] = (i32) rsq((uint64_t) s, e + j);
     lcol(L[j], A[j], j + 1, n, e[j], y[j]);
     for (k = j + 1; k < n; k++) lsub(A[k], L[j], k, n, L[j][k]);
@@ -245,7 +246,8 @@ static void chol(fl_mdl * m, int n, int nb, i64 (*b)[NK], i32 (*w)[NK],
     });
   for (t = 0; t < nb; t++)
     for (i = n - 1; i >= 0; i--) {
-      s = b[t][i] * (1 << 24) - ldot(L[i] + i + 1, w[t] + i + 1, n - 1 - i);
+      s = (i64) ((uint64_t) b[t][i] * ((u32) 1 << 24) -
+                 (uint64_t) ldot(L[i] + i + 1, w[t] + i + 1, n - 1 - i));
       w[t][i] = (i32) mulr(s, e[i], y[i]);
     }
 }
@@ -483,7 +485,8 @@ static void gscale(knd * g, int want) {
     Fi(g->n, mx = MAX(mx, g->c[i][i]));
     if (sh > 0 && ilog64((uint64_t) mx) + sh > 40)
       sh = 40 - ilog64((uint64_t) mx);
-    Fi(g->n, Fj(g->n, g->c[i][j] = shs(g->c[i][j], sh));  g->b[i] = shs(g->b[i], sh));
+    Fi(g->n, Fj(i + 1, g->c[i][j] = shs(g->c[i][j], sh));
+             g->b[i] = shs(g->b[i], sh));
   }
   g->lr = want;
 }
@@ -544,7 +547,7 @@ void fl_mdl_group_avx2(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
                        const fl_hint * hint, i32 * v, const int * bps);
 #endif
 
-#define SC(v) ((i32) cl64(shs((v) * 8, -lm), XLIM))
+#define SC(v) ((i32) cl64(((v) * 8) >> lm, XLIM))
 
 static INLINE int gbit(fl_rc * c, u32 * x, u32 * y, int bit) {
   u32 p = (rc_packed_prob(*x) + rc_packed_prob(*y) + 1) >> 1;
@@ -570,6 +573,25 @@ static INLINE int mbit(fl_rc * c, u32 ** cs, int n, i32 * w, int bit) {
 static INLINE int flog8(i64 v) {
   int n = ilog64((uint64_t) v);
   return n < 4 ? (int) v : n * 8 + (int) ((v >> (n - 4)) & 7);
+}
+
+static INLINE void gacc(knd * g, const i32 * xs, i32 es) {
+  int i, j;
+#if FM_AVX2
+  const __m256i x = _mm256_cvtepu32_epi64(_mm_loadu_si128((const void *) xs));
+  Fi(g->n,
+    _mm256_storeu_si256((void *) g->c[i], _mm256_add_epi64(
+      _mm256_loadu_si256((const void *) g->c[i]),
+      _mm256_mul_epi32(_mm256_set1_epi64x(xs[i]), x)));
+    for (j = GV; j <= i; j++) g->c[i][j] += (i64) xs[i] * xs[j]);
+  _mm256_storeu_si256((void *) g->b, _mm256_add_epi64(
+    _mm256_loadu_si256((const void *) g->b),
+    _mm256_mul_epi32(_mm256_set1_epi64x(es), x)));
+  for (i = GV; i < g->n; i++) g->b[i] += (i64) xs[i] * es;
+#else
+  Fi(g->n, Fj(i + 1, g->c[i][j] += (i64) xs[i] * xs[j]);
+           g->b[i] += (i64) xs[i] * es);
+#endif
 }
 
 static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
@@ -623,7 +645,7 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
     tt += (u32) 1 << kj;
     j++;
     if (j >= GGROW && !(j & 1) && kj < KMAX + 1) kj++;
-    FATAL_UNLESS(j <= GSTEPS, "corrupt FLAC sample");
+    if (UNLIKELY(j > GSTEPS)) FATAL("corrupt FLAC sample");
   }
   FL_SITE(P_LMANT);
   if (kj) {
@@ -688,8 +710,7 @@ void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
     v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], p);
     ef = (i64) v[c] * 256 - p;
     es = SC((i64) v[c] * 256 - base);
-    Fi(g->n, Fj(i + 1, g->c[i][j] += (i64) xs[i] * xs[j]);
-             g->b[i] += (i64) xs[i] * es);
+    gacc(g, xs, es);
     if (!(++g->cnt & ((1 << GK) - 1))) {
       gsolve(m, g);
       Fi(g->n, Fj(i + 1, g->c[i][j] -= g->c[i][j] >> (GSD - GK));

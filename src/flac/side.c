@@ -373,8 +373,8 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
         v[0] = dec ? 0 : k->x[0][n];  v[1] = dec ? 0 : k->sig[sd][n];
         pair_hint(f, k, n, h);
         fl_mdl_group(S->m, rc, g, 1, t, h, v, bps);
-        FATAL_UNLESS(dec || (v[0] == k->x[0][n] && v[1] == k->sig[sd][n]),
-                     "internal: FLAC sample mismatch");
+        if (UNLIKELY(!dec && (v[0] != k->x[0][n] || v[1] != k->sig[sd][n])))
+          FATAL("internal: FLAC sample mismatch");
         if (dec) {
           i32 l = v[0], r = l - v[1];
           k->sig[sd][n] = v[1];
@@ -392,8 +392,8 @@ void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
         v[j] = dec ? 0 : k->sig[c0 + j][n]);
       fl_mdl_group(S->m, rc, g, 0, t + c0, h, v, bps + c0);
       Fj(nc,
-        FATAL_UNLESS(dec || v[j] == k->sig[c0 + j][n],
-                     "internal: FLAC sample mismatch");
+        if (UNLIKELY(!dec && v[j] != k->sig[c0 + j][n]))
+          FATAL("internal: FLAC sample mismatch");
         k->sig[c0 + j][n] = v[j]);
     }
   for (g = 0; g < ng; g++) {
