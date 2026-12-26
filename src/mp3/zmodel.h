@@ -25,8 +25,6 @@ typedef struct {
   i32 readpos;
 } bitwriter;
 
-#define SLOT_COUNT 512
-
 typedef struct {
   u8 bytes[0x28];
   i32 len;
@@ -47,9 +45,8 @@ typedef struct {
   i32 free_bytes;
   bitreader in;
   bitwriter out;
-  frame_slot slots[SLOT_COUNT];
-  u32 slot_head;
-  u32 slot_tail;
+  frame_slot * slots;
+  sz slot_head, slot_tail, slot_cap;
 
   u8 anc[0x1000];
   i32 anc_bits;

@@ -245,6 +245,7 @@ static int sub_parse(br * r, fl_sub * s, int bps, u32 bs, i32 * sig,
   } else return 0;
   if (s->type >= FT_FIXED) {
     u32 o = s->order;
+    i64 limit = (i64) 1 << (sb - 1);
     if (o > bs) return 0;
     Fi(o, sig[i] = br_sget(r, sb));
     if (s->type == FT_LPC) {
@@ -281,7 +282,9 @@ static int sub_parse(br * r, fl_sub * s, int bps, u32 bs, i32 * sig,
       i64 v = res[i] + (s->type == FT_LPC
                           ? lpc_pred(sig + i, s->coef, (int) o, s->shift)
                           : fixed_pred(sig + i, (int) o));
-      if (v < INT32_MIN || v > INT32_MAX) return 0;
+      /* Fall back to raw bytes if fl_residual cannot reproduce this
+         residual or restoring wasted bits would lose sample bits. */
+      if (res[i] == INT32_MIN || v < -limit || v >= limit) return 0;
       sig[i] = (i32) v;
     }
   }

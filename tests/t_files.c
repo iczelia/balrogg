@@ -18,7 +18,7 @@
 #include "fmt/ogg.h"
 #include "opus/opus.h"
 #include "mp3/mp3.h"
-#include "flac/flac.h"
+#include "flac/fl.h"
 
 static const int VB_ENDS[2] = { 126, 142 };
 
@@ -379,6 +379,45 @@ static void t_mp3_short_frames(void) {
   xfree(t);
 }
 
+static void t_mp3_reservoir(void) {
+  const char * in = xt_tmp("reservoir.mp3");
+  int cfg[] = { MP_CFG0 + 40, MP_CFG0 + 44 }, i;
+  u8 * t = xcalloc(512, 37);
+  sz n = 0;
+  xt_section_begin("mp3 free-format reservoir");
+
+  /* MPEG-1 stereo. Each frame adds one byte, all ancillary at EOF. */
+  Fi(512,
+    u8 * p = t + 37 * i;
+    p[0] = 0xff;  p[1] = 0xfb;
+    wr16be(p + 4, (u16) (i << 7));
+    p[36] = (u8) (i & 127));
+  spew(in, t, 511 * 37);
+  mp3_rt(in, "511 pending frame bytes", cfg, 2, NULL);
+
+  /* The last frame borrows 511 bytes and consumes ten scalefactor bits.
+     The other six bits of the second byte must survive the final flush. */
+  t[36] = 0x55;  t[73] = 0x57;
+  t[511 * 37 + 7] = 10;  t[511 * 37 + 10] = 8;
+  spew(in, t, 512 * 37);
+  mp3_rt(in, "partial reservoir byte", cfg, 2, NULL);
+  xfree(t);
+
+  /* MPEG-2 mono. One padding byte stays pending across 4095 empty frames. */
+  t = xcalloc(8192, 14);
+  Fi(8192,
+    u8 * p = t + n;
+    int pad = (i + 1) % 4096 == 0;
+    p[0] = 0xff;  p[1] = 0xf3;  p[2] = (u8) (pad << 1);  p[3] = 0xc0;
+    p[4] = (u8) (i / 4096);
+    if (pad) p[13] = 0x5a;
+    n += 13 + pad);
+  spew(in, t, n);
+  mp3_rt(in, "sparse padding bytes", cfg, 2, NULL);
+  xt_unlink(in);
+  xfree(t);
+}
+
 static void t_mp3_windows(void) {
   static const char * const F[] = {
     "cbr128_tags.mp3", "vbr_v4.mp3", "free_32k.mp3", "crc_lr48k.mp3"
@@ -523,6 +562,38 @@ static void t_flac_damage(void) {
   xfree(t);  xfree(a);  xfree(b);
 }
 
+static void t_flac_predictors(void) {
+  fl_blk k;
+  fl_sub * s = k.f.sub;
+  sz n;
+  xt_section_begin("flac predictor limits");
+  fl_blk_init(&k);
+  k.f.bs = 16;  k.f.bsc = 6;  k.f.src = 9;  k.f.nch = 1;
+  s->type = FT_LPC;  s->order = 1;  s->bps = 24;
+  s->prec = 11;  s->coef[0] = 512;  s->method = 1;
+  k.rice[0][0] = 30;
+  k.sig[0][0] = 1 << 22;
+  memset(k.res[0], 0, 16 * sizeof (i32));
+  k.res[0][1] = -INT32_MAX;  k.res[0][2] = -512;
+  n = fl_write(&k);
+  CHECK(fl_parse(&k, k.out, n, 24) == n, "valid extreme LPC residual");
+  k.res[0][1] = INT32_MIN;
+  n = fl_write(&k);
+  CHECK(!fl_parse(&k, k.out, n, 24), "unrepresentable LPC residual");
+
+  s->type = FT_FIXED;  s->order = 0;  s->wasted = 10;  s->bps = 14;
+  s->method = 0;
+  k.rice[0][0] = 15;  k.esc[0][0] = 24;
+  memset(k.res[0], 0, 16 * sizeof (i32));
+  k.res[0][0] = -(1 << 13);  k.res[0][1] = (1 << 13) - 1;
+  n = fl_write(&k);
+  CHECK(fl_parse(&k, k.out, n, 24) == n, "valid 14-bit sample limits");
+  k.res[0][0] = 1 << 22;
+  n = fl_write(&k);
+  CHECK(!fl_parse(&k, k.out, n, 24), "sample lost restoring wasted bits");
+  fl_blk_free(&k);
+}
+
 void xt_run_files(void) {
   t_vorbis();
   t_opus();
@@ -534,7 +605,9 @@ void xt_run_files(void) {
   t_mp3();
   t_mp3_damage();
   t_mp3_short_frames();
+  t_mp3_reservoir();
   t_mp3_windows();
   t_flac();
   t_flac_damage();
+  t_flac_predictors();
 }

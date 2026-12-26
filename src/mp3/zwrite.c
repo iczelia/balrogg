@@ -1,10 +1,7 @@
 #include "mp3/zlayer.h"
 
-#define MAX_LAG    0x2000
 #define OUT_START  0x7c00
 #define CLEAR_SPAN 0x800
-
-#define RING_MASK (SLOT_COUNT - 1u)
 
 static void emit_bytes(model * m, const u8 * p, i32 n, int down) {
   bstream * s = &m->mp3_bs;
@@ -24,7 +21,7 @@ static void emit_frame(model * m) {
   emit_bytes(m, slot->bytes, slot->len, 0);
   emit_bytes(m, m->out.buf + m->out.readpos, slot->main_len, 1);
   m->out.readpos -= slot->main_len;
-  m->slot_tail = (m->slot_tail + 1) & RING_MASK;
+  m->slot_tail++;
 }
 
 static void put_ancillary(model * m, i32 end) {
@@ -70,15 +67,28 @@ static int put_header_side_info(model * m, i32 frame_start) {
 }
 
 static frame_slot * queue_header(model * m, int hdr_len) {
-  frame_slot * slot = &m->slots[m->slot_head];
+  frame_slot * slot;
   u8 * p = m->out.buf + m->out.bitpos / 8;
   int i;
+  /* The reservoir bounds pending bytes, but a free-format frame can
+     contribute no bytes at all. Keep its header in stream order. */
+  if (m->slot_tail == m->slot_head) m->slot_tail = m->slot_head = 0;
+  if (m->slot_head == m->slot_cap) {
+    if (m->slot_tail && m->slot_tail >= m->slot_cap / 2) {
+      m->slot_head -= m->slot_tail;
+      memmove(m->slots, m->slots + m->slot_tail, m->slot_head * sizeof *m->slots);
+      m->slot_tail = 0;
+    } else {
+      m->slots = xgrow(m->slots, &m->slot_cap, m->slot_head + 1,
+                       sizeof *m->slots, 16);
+    }
+  }
+  slot = &m->slots[m->slot_head++];
   Fi(hdr_len,
     slot->bytes[hdr_len - 1 - i] = p[i];
     p[i] = 0);
   slot->len = hdr_len;
   slot->main_len = model_frame_bytes(m, m->frame.header) - hdr_len;
-  m->slot_head = (m->slot_head + 1) & RING_MASK;
   return slot;
 }
 
@@ -90,11 +100,11 @@ static void put_main_data(model * m, i32 frame_start) {
 
 static void emit_complete_frames(model * m) {
   bitwriter * out = &m->out;
-  for (;;) {
-    u32 head = m->slot_head, tail = m->slot_tail;
-    int full = ((head + 1) & RING_MASK) == tail;
-    int lagging = tail != head && out->readpos + 1 > out->bitpos / 8 + MAX_LAG;
-    if (!full && !lagging) break;
+  /* The writer runs backwards. A later frame can still supply bits
+     below bitpos, including part of the last byte of a pending frame. */
+  while (m->slot_tail != m->slot_head) {
+    i32 end = out->readpos + 1 - m->slots[m->slot_tail].main_len;
+    if (end * 8 < out->bitpos) break;
     emit_frame(m);
   }
 }
@@ -114,8 +124,9 @@ void mp3_write_frame(model * m) {
   clear_ahead(out, frame_start);
   frame_slot * slot = queue_header(m, put_header_side_info(m, frame_start));
   put_main_data(m, frame_start);
-  out->bitpos = frame_start - slot->main_len * 8;
+  if (m->bad) return;
   emit_complete_frames(m);
+  out->bitpos = frame_start - slot->main_len * 8;
   recentre(out);
 }
 
