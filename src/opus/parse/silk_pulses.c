@@ -47,16 +47,17 @@ void silk_decode_pulses(
     const opus_int quantOffsetType = psDec->indices.quantOffsetType;
     const opus_int frame_length = psDec->frame_length;
     const silk_frame_ref *r = psDec->ref, *l = psDec->last && psDec->last->valid ? psDec->last : NULL;
+    const opus_int rich = !(orec_sfr & OREC_SF_LBRR) && om_sk_on();
     opus_int bud = 0;
 
-    if (!r && !orec_defer) {
+    if (!r && !orec_defer && !rich) {
         opus_int32 rem = (opus_int32)psRangeDec->storage * 8 - ec_tell(psRangeDec);
         opus_int32 per = rem * 16 / silk_max(1, silk_max(1, psDec->left) * frame_length);
         while (per > 0 && bud < 11) { bud++;  per >>= 1; }
     }
     if (r) orec_sctx = OREC_SC_PRED + r->rate;
     else orec_sctx = OREC_SC_PREV + 10 * bud + (l ? silk_min(l->rate, 9) : 9);
-    RateLevelIndex = ec_dec_icdf( psRangeDec, silk_rate_levels_iCDF[ signalType >> 1 ], 8 , OREC_S_SILK_RATE_LEVEL);
+    RateLevelIndex = rich ? silk_model_rate( psDec, psRangeDec ) : ec_dec_icdf( psRangeDec, silk_rate_levels_iCDF[ signalType >> 1 ], 8 , OREC_S_SILK_RATE_LEVEL);
     psDec->work.rate = (opus_int8) RateLevelIndex;
 
     silk_assert( 1 << LOG2_SHELL_CODEC_FRAME_LENGTH == SHELL_CODEC_FRAME_LENGTH );
@@ -67,7 +68,8 @@ void silk_decode_pulses(
     }
 
     cdf_ptr = silk_pulses_per_block_iCDF[ RateLevelIndex ];
-    for( i = 0; i < iter; i++ ) {
+    if( rich ) silk_model_pulses( psDec, psRangeDec, RateLevelIndex, iter, sum_pulses, nLshifts );
+    else for( i = 0; i < iter; i++ ) {
         orec_spos = i;
         nLshifts[ i ] = 0;
         if (r) orec_sctx = OREC_SC_PRED + silk_min(silk_ref_mass(r->exc + i * SHELL_CODEC_FRAME_LENGTH, SHELL_CODEC_FRAME_LENGTH), 17);

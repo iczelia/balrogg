@@ -44,7 +44,8 @@ BLR_OPUS_PARSE = \
   src/opus/parse/celt_dec.c src/opus/parse/celt_bands.c src/opus/parse/celt_rate.c src/opus/parse/celt_energy.c \
   src/opus/parse/celt_cwrs.c src/opus/parse/celt_laplace.c src/opus/parse/celt_modes.c \
   src/opus/parse/silk_dec.c src/opus/parse/silk_indices.c src/opus/parse/silk_pulses.c src/opus/parse/silk_shell.c \
-  src/opus/parse/silk_signs.c src/opus/parse/silk_nlsf_unpack.c src/opus/parse/silk_stereo.c \
+  src/opus/parse/silk_signs.c src/opus/parse/silk_model.c \
+  src/opus/parse/silk_nlsf_unpack.c src/opus/parse/silk_stereo.c \
   src/opus/parse/silk_tables_gain.c src/opus/parse/silk_tables_ltp.c src/opus/parse/silk_tables_nlsf_nbmb.c \
   src/opus/parse/silk_tables_nlsf_wb.c src/opus/parse/silk_tables_other.c src/opus/parse/silk_tables_pitch.c \
   src/opus/parse/silk_tables_pulses.c

@@ -494,6 +494,7 @@ static void ps_reset(void);
 static void th_reset(void);
 static void scm_init(void);
 static void scm_free(void);
+static void sk_free(void);
 static void oh_reset(void);
 
 static void om_reset(void) {
@@ -560,7 +561,7 @@ static void om_free(void) {
   { sz i;  Fi(nbin, bins[bin_live[i]].set = 0); }
   xfree(bin_live);  bin_live = NULL;  nbin = bincap = 0;
   xfree(st_lgt);  st_lgt = NULL;
-  split_reset(1);  scm_free();  oz_free();
+  split_reset(1);  scm_free();  sk_free();  oz_free();
   oe_reset();
 }
 

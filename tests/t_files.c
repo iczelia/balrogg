@@ -203,7 +203,7 @@ static void t_no_eos(void) {
 static void t_acm(void) {
   static const char * const VB[] = { "vibrato.ogg", "chain3.ogg" };
   static const struct { const char * name;  int cfg; } OP[] = {
-    { "celt_st_96k_60ms.opus", 342 }, { "silk_st_fec_40ms.opus", 391 },
+    { "celt_st_96k_60ms.opus", 342 }, { "silk_st_fec_40ms.opus", 392 },
     { "silk_st_fec_40ms.opus", 358 }
   };
   const char * arc = xt_tmp("max.blr"), * out = xt_tmp("max.out");

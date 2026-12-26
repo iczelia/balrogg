@@ -20,6 +20,7 @@ typedef struct {
   u8 acm;
   u8 nodyn;
   u8 oz;
+  u8 silk;
 } ocfg;
 
 enum { RA_OWN, RA_RULE, RA_COST };
@@ -43,23 +44,24 @@ enum { RA_OWN, RA_RULE, RA_COST };
 #define R8 RA(RA_OWN, RA_COST, RA_RULE)
 #define R9 RA(RA_COST, RA_COST, RA_RULE)
 
-#define FLAT(f, d) { f, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
-#define FLATN(f, d) { f, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }
-#define TREE(f, m, bl, sd) { f, 7, m, bl, sd, 0, 0, 0, 0, 0, 0, 0, 0 }
-#define SIDE(f, d) { f, d, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0 }
+#define FLAT(f, d) { f, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+#define FLATN(f, d) { f, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 }
+#define TREE(f, m, bl, sd) { f, 7, m, bl, sd, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+#define TREES(f, m, bl, s) { f, 7, m, bl, 1, 0, 0, 0, 0, 0, 0, 0, 0, s }
+#define SIDE(f, d) { f, d, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 #define RULE(f, m, sd, smax, ext, lam, hi, act) \
-  { f, 7, m, 1, sd, smax, ext, lam, hi, act, 0, 0, 0 }
+  { f, 7, m, 1, sd, smax, ext, lam, hi, act, 0, 0, 0, 0 }
 #define FZ(d) \
-  { OF_HEAD | OF_COUNT | OF_TAGS, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }
-#define FZT(f, m, bl) { f, 7, m, bl, 0, 0, 0, 0, 0, 0, 0, 0, 1 }
-#define TREEZ(f, m, bl) { f, 7, m, bl, 1, 0, 0, 0, 0, 0, 0, 0, 2 }
-#define FZTL(f) { f, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3 }
-#define ACM(f) { FA | (f), 6, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0 }
+  { OF_HEAD | OF_COUNT | OF_TAGS, d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }
+#define FZT(f, m, bl) { f, 7, m, bl, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0 }
+#define TREEZ(f, m, bl) { f, 7, m, bl, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0 }
+#define FZTL(f) { f, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0 }
+#define ACM(f) { FA | (f), 6, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 #define ACMT(f) { FA | OF_ACMG | OF_RATE | OF_SPRI | OF_MIXR | (f), \
-                  7, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0 }
+                  7, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 #define AP(n) ((u32) (n) * OF_ACMP1)
 #define TREEA(f, m, bl, a) \
-  { (f) | OF_ACMS | (a), 7, m, bl, 1, 0, 0, 0, 0, 0, 1, 0, 0 }
+  { (f) | OF_ACMS | (a), 7, m, bl, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 
 static const struct { short id;  ocfg c; } OCFGS[] = {
   { 200, FLAT(F1, 0) }, { 245, FLAT(FR, 0) }, { 248, FLAT(FR, 3) },
@@ -87,7 +89,8 @@ static const struct { short id;  ocfg c; } OCFGS[] = {
   { 380, FZT(FASM, 4, 1) }, { 381, TREEZ(FASM, 0, 0) },
   { 382, TREEZ(FAS, 0, 1) }, { 383, TREEZ(FASM, 1, 1) },
   { 384, TREEZ(FASM, 2, 1) }, { 385, TREEZ(FASM, 4, 1) }, { 386, FZTL(FS) },
-  { 390, TREEA(FASC, 4, 1, OF_ACML) }, { 391, TREEA(FASC, 4, 1, OF_ACMX) }
+  { 390, TREEA(FASC, 4, 1, OF_ACML) }, { 392, TREES(FASC, 4, 1, 2) },
+  { 393, TREES(FASL, 4, 1, 2) }, { 394, TREES(FASL, 4, 1, 3) }
 };
 #define OM_NCFG ((int) ARRAY_LEN(OCFGS))
 
@@ -117,12 +120,12 @@ static const short OLEV[BLR_NLEV][OC_N] = {
   { 299, 380, 314, 315, 382, 295, 330 },
   { 307, 380, 339, 297, 383, 328, 330 },
   { 307, 380, 333, 301, 384, 296, 330 },
-  { 391, 332, 332, 332, 385, 297, 330 },
-  { 391, 332, 335, 332, 332, 298, 332 },
-  { 391, 335, 335, 322, 335, 333, 335 },
-  { 357, 342, 344, 342, 342, 332, 342 },
-  { 357, 348, 344, 344, 342, 335, 348 },
-  { 358, 362, 344, 364, 364, 364, 362 },
+  { 392, 332, 332, 332, 385, 297, 330 },
+  { 393, 332, 335, 332, 332, 298, 332 },
+  { 394, 335, 335, 322, 335, 333, 335 },
+  { 342, 342, 344, 342, 342, 332, 342 },
+  { 344, 348, 344, 344, 342, 335, 348 },
+  { 362, 362, 344, 364, 364, 364, 362 },
   { 358, 358, 361, 358, 358, 357, 358 },
 };
 

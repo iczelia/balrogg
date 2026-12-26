@@ -41,15 +41,18 @@ static const silk_frame_ref *silk_lbrr_ref(const silk_decoder_state *psDec, opus
     return r->valid && r->frame_length == psDec->frame_length ? r : NULL;
 }
 
+int silk_gain_step(int g, int t, int absolute) {
+    if (absolute) g = t > g - 16 ? t : g - 16;
+    else g += t - 4 > 8 + g ? 2 * (t - 4) - (8 + g) : t - 4;
+    return silk_LIMIT(g, 0, N_LEVELS_QGAIN - 1);
+}
+
 static void silk_keep_frame(silk_decoder_state *psDec, opus_int i, opus_int condCoding) {
     silk_frame_ref *r = &psDec->src[psDec->src_cur][i];
-    opus_int k, g = psDec->last && psDec->last->valid ? psDec->last->gain : 10, t;
-    for (k = 0; k < psDec->nb_subfr; k++) {
-        t = psDec->indices.GainsIndices[k];
-        if (k == 0 && condCoding != CODE_CONDITIONALLY) g = t > g - 16 ? t : g - 16;
-        else g += t - 4 > 8 + g ? 2 * (t - 4) - (8 + g) : t - 4;
-        g = silk_LIMIT(g, 0, N_LEVELS_QGAIN - 1);
-    }
+    opus_int k, g = psDec->last && psDec->last->valid ? psDec->last->gain : 10;
+    for (k = 0; k < psDec->nb_subfr; k++)
+        g = silk_gain_step(g, psDec->indices.GainsIndices[k],
+                           k == 0 && condCoding != CODE_CONDITIONALLY);
     psDec->work.gain = (opus_int8) g;
     psDec->work.indices = psDec->indices;
     psDec->work.frame_length = (opus_int16) psDec->frame_length;
@@ -111,9 +114,12 @@ static void silk_decode_frame(silk_decoder_state *psDec, ec_dec *psRangeDec,
         (lostFlag == FLAG_DECODE_LBRR && psDec->LBRR_flags[psDec->nFramesDecoded] == 1)) {
         opus_int16 pulses[(MAX_FRAME_LENGTH + SHELL_CODEC_FRAME_LENGTH - 1) &
                           ~(SHELL_CODEC_FRAME_LENGTH - 1)];
+        int rich = lostFlag == FLAG_DECODE_NORMAL && om_sk_on();
         psDec->ref = NULL;
-        silk_decode_indices(psDec, psRangeDec, psDec->nFramesDecoded, lostFlag, condCoding);
+        if (rich) silk_model_indices(psDec, psRangeDec, psDec->nFramesDecoded, condCoding);
+        else silk_decode_indices(psDec, psRangeDec, psDec->nFramesDecoded, lostFlag, condCoding);
         silk_decode_pulses(psDec, psRangeDec, pulses);
+        if (rich) silk_model_keep(psDec, pulses);
         if (lostFlag == FLAG_DECODE_NORMAL && psDec->nFramesDecoded < MAX_FRAMES_PER_PACKET)
             silk_keep_frame(psDec, psDec->nFramesDecoded, condCoding);
     }

@@ -481,6 +481,22 @@ int ec_dec_icdf(ec_dec * d, const unsigned char * icdf, unsigned ftb, int site) 
   return op.v;
 }
 
+int ec_dec_sk(ec_dec * d, const unsigned char * icdf, int site, int ws, const opus_int32 * cx,
+              int nc, const opus_int32 * nu, int nn) {
+  oprec op;
+  if (orec_mode == OREC_OFF) return raw_dec_icdf(d, icdf, 8);
+  op.kind = OP_ICDF;  op.site = site;
+  op.pdf = icdf;  op.ftb = 8;  op.nsym = 0;  op.aux = 0;
+  if (orec_mode == OREC_ANALYZE) {
+    op.v = raw_dec_icdf(d, icdf, 8);  om_sk(icdf, site, ws, cx, nc, nu, nn, op.v);
+    oe_note(d, &op, op.v);
+  } else {
+    op.v = om_sk(icdf, site, ws, cx, nc, nu, nn, 0);
+    ec_enc_icdf(d, op.v, icdf, 8);  d->ostorage = d->storage;
+  }
+  return op.v;
+}
+
 int ec_dec_shell(ec_dec * d, const unsigned char * icdf, int t, int p) {
   oprec op;
   if (orec_mode == OREC_OFF) return raw_dec_icdf(d, icdf, 8);

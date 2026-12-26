@@ -170,6 +170,13 @@ typedef struct {
 } silk_frame_ref;
 
 typedef struct {
+    opus_int32                  acc[ MAX_FRAME_LENGTH + 1 ], blk[ 4 ];
+    opus_int16                  nlsf[ MAX_LPC_ORDER ];
+    opus_int                    g[ MAX_NB_SUBFR ];
+    opus_int                    run, two, mean, slow, count;
+} silk_hist;
+
+typedef struct {
     opus_int                    fs_kHz;
     opus_int                    nb_subfr;
     opus_int                    frame_length;
@@ -190,6 +197,7 @@ typedef struct {
     silk_frame_ref              src[ 2 ][ MAX_FRAMES_PER_PACKET ];
     opus_int                    src_cur, left;
     const silk_frame_ref        *ref, *last;
+    silk_hist                   hist;
 } silk_decoder_state;
 
 typedef struct {
@@ -223,10 +231,17 @@ void silk_decode_signs(ec_dec *psRangeDec, opus_int16 pulses[], opus_int length,
                        const opus_int sum_pulses[ MAX_NB_SHELL_BLOCKS ], opus_int seed,
                        const opus_int lag, const opus_int16 *ref, opus_int16 *exc);
 int silk_shape(int a, int b);
+int silk_gain_step(int g, int t, int absolute);
+void silk_model_indices(silk_decoder_state *s, ec_dec *d, opus_int frame, opus_int cond);
+int silk_model_rate(silk_decoder_state *s, ec_dec *d);
+void silk_model_pulses(silk_decoder_state *s, ec_dec *d, int rate, int n, opus_int sum[],
+                       opus_int shift[]);
+void silk_model_keep(silk_decoder_state *s, const opus_int16 *q);
 void silk_NLSF_approx(const silk_NLSF_CB_struct *psNLSF_CB, const opus_int8 *NLSFIndices, opus_int16 *NLSF_Q15);
 opus_int silk_NLSF_nearest(const silk_NLSF_CB_struct *psNLSF_CB, const opus_int16 *NLSF_Q15);
 void silk_NLSF_predict(const silk_NLSF_CB_struct *psNLSF_CB, opus_int CB1_index, const opus_int16 *NLSF_Q15,
-                       opus_int8 *pred);
+                       opus_int16 *pred);
+int silk_NLSF_round(int q);
 void silk_NLSF_unpack(opus_int16 ec_ix[], opus_uint8 pred_Q8[],
                       const silk_NLSF_CB_struct *psNLSF_CB, const opus_int CB1_index);
 void silk_stereo_decode_pred(ec_dec *psRangeDec, opus_int8 last[ 5 ]);
