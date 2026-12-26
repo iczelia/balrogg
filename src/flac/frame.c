@@ -245,6 +245,7 @@ static int sub_parse(br * r, fl_sub * s, int bps, u32 bs, i32 * sig,
   } else return 0;
   if (s->type >= FT_FIXED) {
     u32 o = s->order;
+    i32 lo = -(i32) (1u << (sb - 1)), hi = (i32) (1u << (sb - 1)) - 1;
     if (o > bs) return 0;
     Fi(o, sig[i] = br_sget(r, sb));
     if (s->type == FT_LPC) {
@@ -281,7 +282,7 @@ static int sub_parse(br * r, fl_sub * s, int bps, u32 bs, i32 * sig,
       i64 v = res[i] + (s->type == FT_LPC
                           ? lpc_pred(sig + i, s->coef, (int) o, s->shift)
                           : fixed_pred(sig + i, (int) o));
-      if (v < INT32_MIN || v > INT32_MAX) return 0;
+      if (res[i] == INT32_MIN || v < lo || v > hi) return 0;
       sig[i] = (i32) v;
     }
   }

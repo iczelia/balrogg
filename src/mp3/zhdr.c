@@ -13,6 +13,7 @@ static int model_create(zctx * z) {
 void z_free(zctx * z) {
   if (!z->model) return;
   coef_model_free(z->model);
+  xfree(z->model->slots);
   xfree(z->model);  z->model = NULL;
 }
 

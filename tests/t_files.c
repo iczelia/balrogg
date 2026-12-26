@@ -379,6 +379,36 @@ static void t_mp3_short_frames(void) {
   xfree(t);
 }
 
+static void t_mp3_reservoir(void) {
+  const char * in = xt_tmp("reservoir.mp3");
+  int cfg[2], i, j;
+  sz n = 0;
+  u8 * t = xcalloc(512, 37);
+  xt_section_begin("mp3 free-format reservoir");
+  cfg[0] = MP_CFG0 + 40;  cfg[1] = MP_CFG0 + 44;
+  Fi(512,
+    u8 * p = t + 37 * i;
+    p[0] = 0xFF;  p[1] = 0xFB;  wr16be(p + 4, (u32) i << 7);
+    p[36] = (u8) (i & 127));
+  spew(in, t, 511 * 37);
+  mp3_rt(in, "511 bytes of trailing ancillary data", cfg, 2, NULL);
+  t[36] = 0x55;  t[73] = 0x57;
+  t[511 * 37 + 7] = 10;  t[511 * 37 + 10] = 8;
+  spew(in, t, 512 * 37);
+  mp3_rt(in, "ten bits of scalefactors in the reservoir", cfg, 2, NULL);
+  xfree(t);
+  t = xcalloc(8192, 14);
+  Fi(2, Fj(4096,
+    u8 * p = t + n;
+    p[0] = 0xFF;  p[1] = 0xF3;  p[3] = 0xC0;  p[4] = (u8) i;
+    n += 13;
+    if (j == 4095) { p[2] = 2;  t[n++] = 0x5A; }));
+  spew(in, t, n);
+  mp3_rt(in, "one padding byte every 4096 frames", cfg, 2, NULL);
+  xt_unlink(in);
+  xfree(t);
+}
+
 static void t_mp3_windows(void) {
   static const char * const F[] = {
     "cbr128_tags.mp3", "vbr_v4.mp3", "free_32k.mp3", "crc_lr48k.mp3"
@@ -534,6 +564,7 @@ void xt_run_files(void) {
   t_mp3();
   t_mp3_damage();
   t_mp3_short_frames();
+  t_mp3_reservoir();
   t_mp3_windows();
   t_flac();
   t_flac_damage();
