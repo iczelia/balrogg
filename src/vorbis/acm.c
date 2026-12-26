@@ -77,9 +77,7 @@ typedef struct {
 
 #define LSL   VBA_LSL
 
-typedef struct {
-  int64_t a[NA][LSL], b[NR][LSL], te[LSL], tx[LSL];  i32 w[NR][LSL];
-} lsq;
+typedef vba_lsq lsq;
 
 struct vba {
   acm * q;
@@ -396,16 +394,16 @@ static void lsacc_c(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
   }
 }
 
-static void lspred(lsq * s, const i32 (*r)[LSL], i32 * out) {
+void vba_lspred(vba_lsq * s, const i32 (*r)[LSL], i32 * out) {
 #if defined(HAVE_AVX2)
   if (blr_cpu_avx2()) { vba_lspred_avx2(s->a[0], s->b[0], s->w[0], r[0], out);  return; }
 #endif
   lspred_c(s, r, out);
 }
 
-static void lsacc(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
-                  int64_t * tx, const i32 (*r)[LSL], const i32 * x0,
-                  const i32 * e) {
+void vba_lsacc(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
+               int64_t * tx, const i32 (*r)[LSL], const i32 * x0,
+               const i32 * e) {
 #if defined(HAVE_AVX2)
   if (blr_cpu_avx2()) { vba_lsacc_avx2(a[0], b[0], te, tx, r[0], x0, e);  return; }
 #endif
@@ -422,8 +420,8 @@ void vba_ready(vba * m) {
       regs(m, i, j, F->flo[i][j], &m->rg[i][j / LSL][0][j % LSL]);
       if (j % LSL == LSL - 1) {
         if (F->used[i])
-          lspred(s + j / LSL, (const i32 (*)[LSL]) m->rg[i][j / LSL],
-                 m->pc[i] + j + 1 - LSL);
+          vba_lspred(s + j / LSL, (const i32 (*)[LSL]) m->rg[i][j / LSL],
+                     m->pc[i] + j + 1 - LSL);
         else memset(m->pc[i] + j + 1 - LSL, 0, LSL * sizeof (i32));
       }));
   m->pcok = 1;
@@ -468,8 +466,8 @@ void vba_frame_end(vba * m) {
             regs(m, i, j + k, F->flo[i][j + k], &m->rg[i][j / LSL][0][k]);
           x0[k] = CLAMP(v, -(1 << 24), 1 << 24);
           e[k] = x0[k] - (m->pcok ? m->pc[i][j + k] : 0));
-        lsacc(s->a, s->b, s->te, s->tx,
-              (const i32 (*)[LSL]) m->rg[i][j / LSL], x0, e);
+        vba_lsacc(s->a, s->b, s->te, s->tx,
+                  (const i32 (*)[LSL]) m->rg[i][j / LSL], x0, e);
       });
   Fi(m->nch,
     Fj(F->n,

@@ -17,6 +17,7 @@
 #include "sys/prof.h"
 #include "vorbis/acm.h"
 #include "vorbis/zc.h"
+#include "vorbis/xc.h"
 #include "vorbis/dict.h"
 
 static void cm_alloc(vb_ctx * v);
@@ -106,6 +107,7 @@ void vb_init(vb_ctx * v) {
   v->ys = NULL;  v->ysn = 0;  v->cs = NULL;  v->csn = 0;
   memset(v->fpl, 0, sizeof v->fpl);
   v->hu = 0;  v->psl = 0;  v->acm = NULL;  v->zc = NULL;  v->olen = 0;
+  v->xc = NULL;
   v->zsh = v->ish = v->csh = v->hsh = 0;
   v->rule = 0;  memset(&v->rp, 0, sizeof v->rp);  v->tr = NULL;
   rc_probs_init(v->vq, VQ_N);  memset(v->vqc, 0, sizeof v->vqc);
@@ -114,7 +116,7 @@ void vb_init(vb_ctx * v) {
 }
 
 void vb_tune_default(vb_tune * t) {
-  t->lr = 7;  t->flags = 0;  t->x = 0;  t->x2 = 0;  t->x3 = 0;
+  t->lr = 7;  t->flags = 0;  t->x = 0;  t->x2 = 0;  t->x3 = 0;  t->x4 = 0;
 }
 
 void vb_tune_set(vb_ctx * v, const vb_tune * t) {
@@ -161,7 +163,7 @@ int vb_zcopt(const vb_tune * t) {
 }
 
 static void bk_free(vb_book * b) {
-  vba_book_free(b->acm);  vbz_book_free(b->zc);
+  vba_book_free(b->acm);  vbz_book_free(b->zc);  vbx_book_free(b->xc);
 }
 
 const i32 VB_RAT[129] = {
@@ -216,7 +218,8 @@ void vb_free(vb_ctx * v) {
   Fi(v->nsu,
     Fj(v->su[i]->nbk, bk_free(v->su[i]->bk + j));
     Fj(v->su[i]->nrs,
-      vba_res_free(v->su[i]->rs[j].acm);  vbz_res_free(v->su[i]->rs[j].zc));
+      vba_res_free(v->su[i]->rs[j].acm);  vbz_res_free(v->su[i]->rs[j].zc);
+      vbx_res_free(v->su[i]->rs[j].xc));
     xfree(v->su[i]->bk);  xfree(v->su[i]->fl);  xfree(v->su[i]->rs);
     xfree(v->su[i]->mp);  xfree(v->su[i]));
   xfree(v->su);  v->su = NULL;  v->nsu = 0;  v->cur = NULL;
@@ -233,6 +236,7 @@ void vb_free(vb_ctx * v) {
   v->ysn = v->csn = 0;
   vba_free(v->acm);  v->acm = NULL;
   vbz_free(v->zc);  v->zc = NULL;
+  vbx_free(v->xc);  v->xc = NULL;
   xfree(v->tr);  v->tr = NULL;
 }
 
@@ -280,7 +284,8 @@ void vb_level(vb_ctx * v, int lev) {
   v->cm_mask = CM_LEVMASK[lev];
   if (v->t.flags & VB_TF_ZONLY) v->cm_mask &= 1;
   if (v->t.x & VB_TX_ACM ||
-      (v->t.x3 & VB_T3_ZC && !(vb_zcopt(&v->t) & VBZ_O_FL))) v->cm_mask = 0;
+      (v->t.x3 & VB_T3_ZC && !(vb_zcopt(&v->t) & VBZ_O_FL)) ||
+      v->t.x4 & VB_T4_XC) v->cm_mask = 0;
   vb_tier(v, vb_btier(v), 1);
   if (v->cm_mask) cm_alloc(v);
   if (v->t.x & VB_TX_ACM && !v->acm)
@@ -288,6 +293,7 @@ void vb_level(vb_ctx * v, int lev) {
                      (v->t.x2 & VB_T2_ACMZ) != 0,
                      (v->t.x2 & VB_T2_PT) / VB_T2_PT1);
   if (v->t.x3 & VB_T3_ZC && !v->zc) v->zc = vbz_new(vb_zcopt(&v->t), v->olen);
+  if (v->t.x4 & VB_T4_XC && !v->xc) v->xc = vbx_new(v->t.x4 >> 1);
   vb_gate_init();
 }
 
@@ -304,6 +310,7 @@ void vb_link(vb_ctx * v) {
   memset(v->st, 0, sizeof v->st);
   if (v->mem) memset(v->mem, 0, VB_MEMSZ);
   if (v->zc) vbz_link(v->zc);
+  if (v->xc) vbx_link(v->xc);
   tr_link(v->tr);
   if (v->mavg) memset(v->mavg, 0, VB_MEMSZ * sizeof *v->mavg);
 }
@@ -462,3 +469,4 @@ static u32 lk1(u32 entries, u32 dim) {
 #include "vorbis/setup.c"
 #include "vorbis/tree.c"
 #include "vorbis/audio.c"
+#include "vorbis/xaud.c"

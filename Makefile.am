@@ -29,8 +29,10 @@ BLR_SYS = src/sys/common.c src/sys/op.c src/sys/map.c src/sys/file.c src/sys/cpu
 BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c src/coder/acm.c
 BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c src/fmt/oggsec.c src/fmt/mkv.c
 BLR_FMT_PARTS = src/fmt/demux.c
-BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c
-BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/tree.c src/vorbis/audio.c src/vorbis/cfg.c
+BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c \
+  src/vorbis/xc.c src/vorbis/xcres.c
+BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/tree.c src/vorbis/audio.c src/vorbis/cfg.c \
+  src/vorbis/xaud.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
 BLR_OPUS_PARTS = src/opus/rc.c src/opus/cfg.c src/opus/ctx.c src/opus/pvq.c src/opus/side.c \
   src/opus/silk.c src/opus/top.c src/opus/energy.c src/opus/site.c src/opus/fast.c src/opus/op.c \
@@ -69,7 +71,8 @@ noinst_HEADERS = \
   src/sys/yarg.h \
   src/coder/rc.h src/coder/model.h src/coder/cm.h src/coder/cmmix.h src/coder/acm.h src/coder/squash.h \
   src/fmt/arc.h src/fmt/cmt.h src/fmt/ogg.h src/fmt/oggsec.h src/fmt/mkv.h \
-  src/vorbis/vorbis.h src/vorbis/vb.h src/vorbis/res.h src/vorbis/acm.h src/vorbis/zc.h src/vorbis/dict.h \
+  src/vorbis/vorbis.h src/vorbis/vb.h src/vorbis/res.h src/vorbis/acm.h src/vorbis/zc.h \
+  src/vorbis/xc.h src/vorbis/dict.h \
   src/opus/opus.h src/opus/acm.h src/opus/cwrs.h src/opus/ent.h \
   src/mp3/mp3.h src/mp3/z.h src/mp3/zbase.h src/mp3/zc.h src/mp3/zcoef.h src/mp3/zframe.h src/mp3/zhdr.h \
   src/mp3/l12.h src/mp3/l12f.h src/mp3/l12m.h src/mp3/zlayer.h src/mp3/zmframe.h \
@@ -84,11 +87,12 @@ noinst_HEADERS = \
 ##  Kernels for instruction sets beyond the baseline, in libraries so that each has its own flags.
 noinst_LIBRARIES =
 BLR_ISA =
+BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xcres.c
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
                    src/it/s16.c src/flac/model.c src/mp3/l12m.c
 if BLR_SSE2
 noinst_LIBRARIES += libisa_sse2.a
-libisa_sse2_a_SOURCES  = src/coder/cmmix.c
+libisa_sse2_a_SOURCES  = $(BLR_SSE2_SOURCES)
 libisa_sse2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_CM_SSE2
 libisa_sse2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_SSE2_CFLAGS)
 BLR_ISA += libisa_sse2.a
@@ -164,7 +168,7 @@ BLR_PROF_LIBS         = -lm
 endif
 if BLR_SSE2
 EXTRA_LIBRARIES += libisa_prof_sse2.a
-libisa_prof_sse2_a_SOURCES  = src/coder/cmmix.c
+libisa_prof_sse2_a_SOURCES  = $(BLR_SSE2_SOURCES)
 libisa_prof_sse2_a_CPPFLAGS = $(AM_CPPFLAGS) -DBLR_PROFILE -DBLR_CM_SSE2
 libisa_prof_sse2_a_CFLAGS   = $(AM_CFLAGS) $(BLR_SSE2_CFLAGS)
 balrogg_prof_LDADD += libisa_prof_sse2.a
@@ -262,7 +266,7 @@ BLR_PIC_CFLAGS_ALL = -std=c99 $(BLR_WARN_CFLAGS) $(BLR_HARDEN_CFLAGS) $(BLR_PIC_
 BLR_PIC_ISA =
 if BLR_SSE2
 EXTRA_LIBRARIES += libisa_pic_sse2.a
-libisa_pic_sse2_a_SOURCES = src/coder/cmmix.c
+libisa_pic_sse2_a_SOURCES = $(BLR_SSE2_SOURCES)
 libisa_pic_sse2_a_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL) -DBLR_CM_SSE2
 libisa_pic_sse2_a_CFLAGS = $(BLR_PIC_CFLAGS_ALL) $(BLR_SSE2_CFLAGS)
 BLR_PIC_ISA += libisa_pic_sse2.a

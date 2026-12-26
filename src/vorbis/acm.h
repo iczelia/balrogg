@@ -19,6 +19,15 @@
 #include "vorbis/vb.h"
 
 typedef struct vba vba;
+typedef struct {
+  int64_t a[VBA_NR * (VBA_NR + 1) / 2][VBA_LSL], b[VBA_NR][VBA_LSL],
+          te[VBA_LSL], tx[VBA_LSL];
+  i32 w[VBA_NR][VBA_LSL];
+} vba_lsq;
+void vba_lspred(vba_lsq * s, const i32 (*r)[VBA_LSL], i32 * out);
+void vba_lsacc(int64_t (*a)[VBA_LSL], int64_t (*b)[VBA_LSL], int64_t * te,
+               int64_t * tx, const i32 (*r)[VBA_LSL], const i32 * x0,
+               const i32 * e);
 
 vba * vba_new(int prof, int zset, int pt);
 void vba_free(vba * m);

@@ -945,6 +945,8 @@ static sz packet_tail(io * z) {
   return z->pos;
 }
 
+static void xa_payload(io * z, u32 mode);
+
 static sz audio(io * z, int cont) {
   vb_ctx * v = z->v;
   u32 md, bank, type;
@@ -1007,7 +1009,8 @@ static sz audio(io * z, int cont) {
                     z->enc ? (int) bget(z, 1) : 0);
         if (!z->enc) bput(z, 1, (u32) w[i]));
     v->pm = (u8) md;  v->pw[0] = (u8) w[0];  v->pw[1] = (u8) w[1];
-    if (v->zc) {
+    if (v->xc) xa_payload(z, md);
+    else if (v->zc) {
       vbz_bind(v->zc, z->enc ? z->e[S_BULK] : NULL,
                z->enc ? NULL : z->d[S_BULK]);
       vbz_frame(v->zc, v->cur->blockflag[md] != 0,

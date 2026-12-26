@@ -556,6 +556,10 @@ void xt_run_layers(void) {
         int lev = vb_config_tune(CFG[i], &t);
         t_audio(*p, &f, &t, lev, i & 1)); }
     { int lev = vb_config_tune(157, &t);  t_audio(*p, &f, &t, lev, 1); }
+    { static const int CFG[] = { 193, 194, 195, 196 };
+      Fi(4,
+        int lev = vb_config_tune(CFG[i], &t);
+        t_audio(*p, &f, &t, lev, i & 1)); }
     xt_section_begin("classword rule");
     { static const int CFG[] = { 157, 155 };
       Fi(2,

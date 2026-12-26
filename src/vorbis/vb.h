@@ -97,6 +97,7 @@ typedef struct {
   u8 fzm;
   void * acm;
   void * zc;
+  void * xc;
 } vb_book;
 
 typedef struct {
@@ -177,6 +178,7 @@ typedef struct {
   u32 cdmul, cdshift;
   void * acm;
   void * zc;
+  void * xc;
   int64_t th[VB_MAXRCL][2];
 } vb_res;
 
@@ -286,6 +288,8 @@ enum {
 #define VB_T3_OPT  0xFE
 #define VB_T2_ZC   0x3E
 #define VB_T2_ZC2  0x80
+#define VB_T4_XC   0x01
+#define VB_T4_OPT  0xFE
 
 #define VB_DPN     14
 #define VB_DPSZ    ((sz) AR_NRES * VB_DPN * AR_NCH * AR_MAXIDX)
@@ -301,7 +305,7 @@ enum {
 #define VB_GATE_MAX 1023
 typedef struct { u32 p, n; } vb_gate;
 
-typedef struct { u8 lr, flags, x, x2, x3; } vb_tune;
+typedef struct { u8 lr, flags, x, x2, x3, x4; } vb_tune;
 
 #ifndef VB_FLIM
 #define VB_FLIM     8
@@ -360,6 +364,7 @@ typedef struct {
   u32 psl;
   struct vba * acm;
   struct vbz * zc;
+  struct vbx * xc;
   uint64_t olen;
   u16 vq[VQ_N];  u8 vqc[VQ_N];
   u8 rule;
