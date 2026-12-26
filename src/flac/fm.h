@@ -41,9 +41,39 @@ static INLINE int fl_bitp(fl_rc * c, u32 p0, int bit) {
 #define FL_SITE(s) ((void) 0)
 #endif
 
+static INLINE int fl_dec_even(rc_dec * d, u32 p) {
+  u32 sp, k;
+  rc_dec_norm(d);
+  sp = (d->range >> 16) * p;
+  k = -(u32) (d->code >= sp);
+  d->code -= sp & k;
+  d->range = sp + ((d->range - 2 * sp) & k);
+  return (int) (k & 1);
+}
+
+static INLINE void fl_enc_even(rc_enc * e, u32 p, int bit) {
+  u32 sp = (e->range >> 16) * p, k = -(u32) bit;
+  rc_addlow(e, sp & k);
+  e->range = sp + ((e->range - 2 * sp) & k);
+  rc_norm(e);
+}
+
+static INLINE int fl_bit_even(fl_rc * c, u32 * s, int bit) {
+  u32 st = *s, p = rc_packed_prob(st);
+  if (c->d) bit = fl_dec_even(c->d, p);
+  else fl_enc_even(c->e, p, bit);
+  REPORT(p, bit);
+  *s = rc_adapt_packed(st, FL_LIM, bit);
+  return bit;
+}
+
 static INLINE uint64_t fl_raw(fl_rc * c, uint64_t v, int n) {
-  if (c->d) v = rc_dec_bits(c->d, n);
-  else rc_enc_bits(c->e, v, n);
+  int i;
+  if (c->d) {
+    v = 0;
+    Fi(n, v = v << 1 | (uint64_t) fl_dec_even(c->d, RC_PINIT));
+  } else for (i = n - 1; i >= 0; i--)
+    fl_enc_even(c->e, RC_PINIT, (int) (v >> i & 1));
   PROF(prof_sym(prof_site, 0, 1, 1u << MIN(n, 31)));
   return v;
 }

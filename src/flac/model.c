@@ -630,7 +630,7 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
   c1 = (int) cl64(s->v1 - pi, VR) + VR;
   c2 = (int) cl64(s->v2 - pi, VR) + VR;
   FL_SITE(P_LSIGN);
-  if (k >= 3) up = fl_bit(rc, &m->gs[2][s->ls], up);
+  if (k >= 3) up = fl_bit_even(rc, &m->gs[2][s->ls], up);
   else if (low) {
     cs[0] = &m->gs[0][k * 32 + (fr >> 5) * 4 + CLAMP(l2 >> 2, -1, 1) + 1];
     cs[1] = &m->vs[k][c1][c2];
@@ -658,8 +658,9 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
   FL_SITE(P_LMANT);
   if (kj) {
     u32 rem = d - tt;
-    b = fl_bit(rc, &m->gm[MIN(j, GMJ - 1)][(l2 + 4 * GML - 1) & (GML - 1)],
-               (int) (rem >> (kj - 1) & 1));
+    b = fl_bit_even(rc,
+                    &m->gm[MIN(j, GMJ - 1)][(l2 + 4 * GML - 1) & (GML - 1)],
+                    (int) (rem >> (kj - 1) & 1));
     tt += (u32) b << (kj - 1);
     if (kj > 1)
       tt += (u32) fl_raw(rc, rem & (((u32) 1 << (kj - 1)) - 1), kj - 1);
