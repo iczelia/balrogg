@@ -63,8 +63,12 @@ static void sc_clear(void) {
   sct = (u32 (*)[16]) (void *) sc_map.p;
 }
 
+static void sk_init(void);
+static void sk_level(const ocfg * c);
+
 static void om_level(const ocfg * c) {
   int i;
+  sk_level(c);
   om_feat = c->feat;  om_nodyn = c->nodyn;
   pvq_tree = c->lev >= 7;  pvq_lev = c->lev;  pvq_bl = c->blend;
   om_side = c->side;
@@ -88,6 +92,7 @@ static void om_start(void) {
   if (om_side) { scm_init();  sc_clear(); }
   if (pvq_tree) { pm_reset();  bl_reset(); }
   if (oz_on) oz_init();
+  sk_init();
 }
 
 static INLINE i32 sc_log(u32 x) {

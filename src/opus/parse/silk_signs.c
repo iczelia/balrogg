@@ -39,46 +39,64 @@ void silk_decode_signs(
     const opus_int              quantOffsetType,
     const opus_int              sum_pulses[ MAX_NB_SHELL_BLOCKS ],
     opus_int                    seed,
+    const opus_int              lag,
     const opus_int16            *ref,
     opus_int16                  *exc
 )
 {
-    opus_int         i, j, p, n, nblk, flip;
+    static const opus_int8 bias[ 2 ][ 2 ] = { { 6, 15 }, { 2, 6 } };
+    static const opus_uint8 next[ 27 ] = {
+        0, 3, 6, 9, 12, 15, 18, 21, 24, 0, 3, 6, 9, 12, 15, 18, 21, 24, 0, 3, 6, 9, 12, 15, 18, 21, 24
+    };
+    opus_int         i, j, p, n, q, r, nblk, flip, off = bias[ signalType >> 1 ][ quantOffsetType ];
+    opus_int         lbrr = orec_sfr & OREC_SF_LBRR, h = 0;
+    opus_int16       pad[ MAX_FRAME_LENGTH ], *x = pad;
     opus_int32       rand_seed = seed;
     opus_uint8       icdf[ 2 ];
-    opus_int16       *q_ptr;
     const opus_uint8 *icdf_ptr;
 
     icdf[ 1 ] = 0;
-    q_ptr = pulses;
     i = silk_SMULBB( 7, silk_ADD_LSHIFT( quantOffsetType, signalType, 1 ) );
     icdf_ptr = &silk_sign_iCDF[ i ];
+    if( !lbrr ) x = om_sk_open( ( orec_sfr & OREC_SF_CH ) != 0, lag, 2 * signalType + quantOffsetType );
     nblk = silk_RSHIFT( length + SHELL_CODEC_FRAME_LENGTH/2, LOG2_SHELL_CODEC_FRAME_LENGTH );
     for( i = 0; i < nblk; i++ ) {
         p = sum_pulses[ i ];
         icdf[ 0 ] = icdf_ptr[ silk_min( p & 0x1F, 6 ) ];
         for( j = 0; j < SHELL_CODEC_FRAME_LENGTH; j++ ) {
             n = i * SHELL_CODEC_FRAME_LENGTH + j;
-            flip = 0;
-            if( n < length ) {
-                rand_seed = silk_RAND( rand_seed );
-                flip = rand_seed < 0;
+            q = pulses[ n ];
+            if( n >= length ) {
+                if( q > 0 ) pulses[ n ] = q * silk_dec_map( ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN) );
+                exc[ n ] = pulses[ n ];
+                continue;
             }
-            if( p > 0 && q_ptr[ j ] > 0 ) {
-                orec_spos = i << 4 | j;
-                if( ref ) {
-                    opus_int e = ref[ n ], es = e > 0 ? 1 : e < 0 ? 2 : 0;
-                    orec_sctx = OREC_SC_PRED + flip + 2 * ( es + 3 * silk_min( silk_abs( e ), 3 ) );
-                } else {
-#define SGN3(k) ( n >= (k) ? ( exc[ n - (k) ] > 0 ? 1 : exc[ n - (k) ] < 0 ? 2 : 0 ) : 0 )
-                    orec_sctx = OREC_SC_PREV + flip + 2 * ( SGN3( 1 ) + 3 * SGN3( 2 ) + 9 * SGN3( 3 ) );
-#undef SGN3
-                }
-                q_ptr[ j ] *= silk_dec_map( ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN) );
+            rand_seed = silk_RAND( rand_seed );
+            flip = rand_seed < 0;
+            if( q == 0 ) {
+                exc[ n ] = 0;
+                x[ n ] = flip ? -off : off;
+                h = next[ h ];
+                continue;
             }
-            exc[ n ] = flip ? -q_ptr[ j ] : q_ptr[ j ];
-            if( n < length ) rand_seed = (opus_int32)( (opus_uint32)rand_seed + (opus_uint32)q_ptr[ j ] );
+            orec_spos = i << 4 | j;
+            if( ref ) {
+                opus_int es;
+                r = ref[ n ];  es = r > 0 ? 1 : r < 0 ? 2 : 0;
+                orec_sctx = OREC_SC_PRED + flip + 2 * ( es + 3 * silk_min( silk_abs( r ), 3 ) );
+                p = ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN);
+            } else if( lbrr ) {
+                orec_sctx = OREC_SC_PREV + flip + 2 * h;
+                p = ec_dec_icdf( psRangeDec, icdf, 8 , OREC_S_SILK_SIGN);
+            } else p = ec_dec_sign( psRangeDec, icdf, n, sum_pulses[ i ], flip + 2 * h, q );
+            if( !p ) q = -q;
+            pulses[ n ] = q;
+            rand_seed = (opus_int32)( (opus_uint32)rand_seed + (opus_uint32)q );
+            r = silk_LIMIT( 64 * q + ( p ? off - 5 : off + 5 ), -16383, 16383 );
+            x[ n ] = flip ? -r : r;
+            exc[ n ] = flip ? -q : q;
+            h = next[ h ] + ( p != flip ? 1 : 2 );
         }
-        q_ptr += SHELL_CODEC_FRAME_LENGTH;
     }
+    if( !lbrr ) om_sk_close( length );
 }

@@ -109,5 +109,6 @@ void silk_decode_pulses(
     }
 
     silk_decode_signs( psRangeDec, pulses, frame_length, signalType, quantOffsetType, sum_pulses,
-                       psDec->indices.Seed, r ? r->exc : NULL, psDec->work.exc );
+                       psDec->indices.Seed, signalType == TYPE_VOICED ? psDec->indices.lagIndex + 2 * psDec->fs_kHz : 0,
+                       r ? r->exc : NULL, psDec->work.exc );
 }

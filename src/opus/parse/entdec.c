@@ -481,6 +481,37 @@ int ec_dec_icdf(ec_dec * d, const unsigned char * icdf, unsigned ftb, int site) 
   return op.v;
 }
 
+int ec_dec_shell(ec_dec * d, const unsigned char * icdf, int t, int p) {
+  oprec op;
+  if (orec_mode == OREC_OFF) return raw_dec_icdf(d, icdf, 8);
+  op.kind = OP_ICDF;  op.site = OREC_S_SILK_SHELL;
+  op.pdf = icdf;  op.ftb = 8;  op.nsym = 0;  op.aux = 0;
+  if (orec_mode == OREC_ANALYZE) {
+    op.v = raw_dec_icdf(d, icdf, 8);  om_shell(t, p, op.v);
+    oe_note(d, &op, op.v);
+  } else {
+    op.v = om_shell(t, p, 0);
+    ec_enc_icdf(d, op.v, icdf, 8);  d->ostorage = d->storage;
+  }
+  return op.v;
+}
+
+int ec_dec_sign(ec_dec * d, const unsigned char * icdf, int at, int sum,
+                int hist, int mag) {
+  oprec op;
+  if (orec_mode == OREC_OFF) return raw_dec_icdf(d, icdf, 8);
+  op.kind = OP_ICDF;  op.site = OREC_S_SILK_SIGN;
+  op.pdf = icdf;  op.ftb = 8;  op.nsym = 0;  op.aux = 0;
+  if (orec_mode == OREC_ANALYZE) {
+    op.v = raw_dec_icdf(d, icdf, 8);  om_sign(at, sum, hist, mag, op.v);
+    oe_note(d, &op, op.v);
+  } else {
+    op.v = om_sign(at, sum, hist, mag, 0);
+    ec_enc_icdf(d, op.v, icdf, 8);  d->ostorage = d->storage;
+  }
+  return op.v;
+}
+
 int ec_dec_icdf16(ec_dec * d, const opus_uint16 * icdf, unsigned ftb, int site) {
   oprec op;
   if (orec_mode == OREC_OFF) return raw_dec_icdf16(d, icdf, ftb);

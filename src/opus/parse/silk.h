@@ -221,7 +221,7 @@ void silk_shell_decoder(opus_int16 *pulses0, ec_dec *psRangeDec, const opus_int 
 void silk_decode_signs(ec_dec *psRangeDec, opus_int16 pulses[], opus_int length,
                        const opus_int signalType, const opus_int quantOffsetType,
                        const opus_int sum_pulses[ MAX_NB_SHELL_BLOCKS ], opus_int seed,
-                       const opus_int16 *ref, opus_int16 *exc);
+                       const opus_int lag, const opus_int16 *ref, opus_int16 *exc);
 int silk_shape(int a, int b);
 void silk_NLSF_approx(const silk_NLSF_CB_struct *psNLSF_CB, const opus_int8 *NLSFIndices, opus_int16 *NLSF_Q15);
 opus_int silk_NLSF_nearest(const silk_NLSF_CB_struct *psNLSF_CB, const opus_int16 *NLSF_Q15);

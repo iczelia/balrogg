@@ -209,6 +209,13 @@ struct ec_ctx;
 int orec_laplace_decode(struct ec_ctx * ec, unsigned fs, int decay);
 int orec_dec_theta(struct ec_ctx * ec, int qn, int stereo, int N, int B0);
 
+int om_shell(int t, int p, int v);
+int om_sign(int at, int sum, int hist, int mag, int bit);
+short * om_sk_open(int ch, int lag, int type);
+void om_sk_close(int n);
+int ec_dec_shell(struct ec_ctx * ec, const unsigned char * icdf, int t, int p);
+int ec_dec_sign(struct ec_ctx * ec, const unsigned char * icdf, int at,
+                int sum, int hist, int mag);
 int om_paylen(int hybrid, int cls, int need, int end, int len);
 int orec_end(const struct ec_ctx * ec);
 void om_frame(unsigned char * buf, const unsigned char * mir, opus_uint32 n);
