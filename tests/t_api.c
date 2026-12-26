@@ -387,6 +387,342 @@ static void t_stored(const char * data, const char * bin) {
   blr_release(out);  blr_free(h);  free(x.b);
 }
 
+#define PAGE_HEAD 27
+
+typedef struct { unsigned char * d;  size_t n, np, * len; } pkts;
+
+static size_t total(const size_t * len, size_t n) {
+  size_t s = 0;
+  while (n--) s += len[n];
+  return s;
+}
+
+static int unogg(const buf * f, pkts * p) {
+  size_t at = 0, cur = 0;
+  memset(p, 0, sizeof *p);
+  p->d = malloc(f->n + 1);  p->len = malloc((f->n + 1) * sizeof *p->len);
+  if (!p->d || !p->len) return 0;
+  while (f->n - at >= PAGE_HEAD && !memcmp(f->b + at, "OggS", 4)) {
+    const unsigned char * lace = f->b + at + PAGE_HEAD;
+    size_t i, segs = f->b[at + PAGE_HEAD - 1];
+    if (f->n - at - PAGE_HEAD < segs) return 0;
+    at += PAGE_HEAD + segs;
+    for (i = 0; i < segs; i++) {
+      if (lace[i] > f->n - at) return 0;
+      memcpy(p->d + p->n, f->b + at, lace[i]);
+      p->n += lace[i];  at += lace[i];  cur += lace[i];
+      if (lace[i] < 255) { p->len[p->np++] = cur;  cur = 0; }
+    }
+  }
+  return at == f->n && !cur;
+}
+
+static void part(const pkts * p, size_t from, size_t np, pkts * r) {
+  r->d = p->d + total(p->len, from);  r->len = p->len + from;
+  r->np = np;  r->n = total(r->len, np);
+}
+
+static int split(const pkts * p, int kind, pkts * hd, pkts * au) {
+  size_t nh = kind == BLR_KIND_OPUS ? 1 : 3, skip = kind == BLR_KIND_OPUS ? 2 : 3;
+  if (p->np < skip) return 0;
+  part(p, 0, nh, hd);  part(p, skip, p->np - skip, au);
+  return 1;
+}
+
+static int equal(const void * d, const size_t * len, size_t np, const pkts * p) {
+  return np == p->np && (!np || !memcmp(len, p->len, np * sizeof *len)) &&
+         (!p->n || !memcmp(d, p->d, p->n));
+}
+
+static int enc_pk(blr * h, int kind, const pkts * hd, const pkts * au, buf * a) {
+  size_t n = 1;
+  void * out = &n;
+  int rc = blr_encode_packets(h, kind, hd->d, hd->len, hd->np, au->d, au->len,
+                              au->np, &out, &n);
+  CHECK(rc ? !out && !n : out && n, "packet encoder output (%d)", rc);
+  a->b = out;  a->n = n;
+  return rc;
+}
+
+static int dec_pk(blr * h, const buf * a, int kind, const pkts * hd,
+                  const pkts * au) {
+  void * d[2] = { d, d };
+  size_t * len[2], n[2] = { 1, 1 };
+  int k = -1, rc;
+  len[0] = len[1] = n;
+  rc = blr_decode_packets(h, a->b, a->n, &k, &d[0], &len[0], &n[0], &d[1],
+                          &len[1], &n[1]);
+  if (rc) {
+    CHECK(!d[0] && !d[1] && !len[0] && !len[1] && !n[0] && !n[1] &&
+          k == BLR_KIND_UNKNOWN, "a failed packet decode leaves no output");
+    return rc;
+  }
+  if (hd)
+    CHECK(k == kind && equal(d[0], len[0], n[0], hd) &&
+          equal(d[1], len[1], n[1], au), "%lu packets come back the same",
+          (unsigned long) au->np);
+  blr_release(d[0]);  blr_release(d[1]);
+  blr_release(len[0]);  blr_release(len[1]);
+  return rc;
+}
+
+static void trip(blr * h, const char * what, int kind, const pkts * hd,
+                 const pkts * au) {
+  buf a, ogg, b;
+  pkts p, ph, pa;
+  void * out = NULL;
+  size_t n = 0;
+  int rc = enc_pk(h, kind, hd, au, &a);
+  CHECK(rc == BLR_OK, "%s: packets encode (%d %s)", what, rc, blr_message(h));
+  if (rc) return;
+  rc = dec_pk(h, &a, kind, hd, au);
+  CHECK(rc == BLR_OK, "%s: packets decode (%d %s)", what, rc, blr_message(h));
+  rc = blr_decode(h, a.b, a.n, &out, &n);
+  ogg.b = out;  ogg.n = n;
+  CHECK(rc == BLR_OK && blr_detect(out, n) == kind, "%s: decodes to Ogg (%d)",
+        what, rc);
+  if (!rc) {
+    CHECK(unogg(&ogg, &p) && split(&p, kind, &ph, &pa) &&
+          equal(ph.d, ph.len, ph.np, hd) && equal(pa.d, pa.len, pa.np, au),
+          "%s: the Ogg file has the same packets", what);
+    free(p.d);  free(p.len);
+    rc = blr_encode(h, ogg.b, ogg.n, &out, &n);
+    b.b = out;  b.n = n;
+    CHECK(rc == BLR_OK && same(b.b, b.n, &a), "%s: the archive is of that file",
+          what);
+    blr_release(b.b);
+  }
+  blr_release(ogg.b);  blr_release(a.b);
+}
+
+static void t_packet_cli(blr * h, const char * bin, int kind, const pkts * hd,
+                         const pkts * au) {
+  char cmd[8192];
+  buf a, c;
+  void * out = NULL;
+  size_t n = 0;
+  if (enc_pk(h, kind, hd, au, &a)) { CHECK(0, "a packet archive");  return; }
+  remove("t_api-pk.ogg");
+  CHECK(spew("t_api-pk.blr", &a), "a packet archive for the command");
+  snprintf(cmd, sizeof cmd, "\"%s\" d t_api-pk.blr t_api-pk.ogg", bin);
+  CHECK(run_cmd(cmd) == 0, "the command decodes a packet archive");
+  c = load(".", "t_api-pk.ogg");
+  CHECK(blr_decode(h, a.b, a.n, &out, &n) == BLR_OK && c.b && same(out, n, &c),
+        "the command writes the same Ogg file");
+  blr_release(out);  blr_release(a.b);  free(c.b);
+  remove("t_api-pk.blr");  remove("t_api-pk.ogg");
+}
+
+static void t_form(blr * h, int kind, const void * ogg, size_t n) {
+  buf c;
+  void * out = NULL;
+  int rc = blr_encode(h, ogg, n, &out, &n);
+  c.b = out;  c.n = n;
+  CHECK(rc == BLR_OK && dec_pk(h, &c, kind, NULL, NULL) == BLR_E_REFUSED,
+        "an Ogg file of another form is refused");
+  blr_release(out);
+}
+
+#define PAGE_FULL 8192
+#define OPUS_MAX 61440
+
+static const size_t LENS[] = {
+  0, 1, 0, 0, 3, 254, 255, 256, 509, 510, 511, 8191, 8192, 8193, 61439, OPUS_MAX,
+  65024, 65025, 65026, 65279, 65280, 65281, 130049, 130050, 130051, 200000, 0
+};
+#define NLENS (sizeof LENS / sizeof *LENS)
+#define MANY 40000
+
+static void opus_fill(unsigned char * d, size_t n) {
+  size_t i, k;
+  memset(d, 0, n);
+  d[0] = 0xF8;
+  if (n < 3) return;
+  k = (n - 3) / 255;
+  d[0] |= 3;  d[1] = 0x41;
+  for (i = 0; i < k; i++) d[2 + i] = 255;
+  d[2 + k] = (unsigned char) ((n - 3) % 255);
+}
+
+static void t_lengths(blr * h, int kind, const pkts * hd) {
+  pkts p;
+  buf a;
+  void * out = NULL;
+  size_t i, j, sum = 0, n = 0;
+  p.d = malloc(total(LENS, NLENS) + 1);  p.len = malloc(MANY * sizeof *p.len);
+  if (!p.d || !p.len) { CHECK(0, "length set up");  free(p.d);  free(p.len);  return; }
+  for (i = p.np = 0; i < NLENS; i++) {
+    unsigned char * d = p.d + sum;
+    size_t k = LENS[i], one = p.np;
+    pkts q;
+    if (kind == BLR_KIND_OPUS && (!k || k > OPUS_MAX)) continue;
+    if (kind == BLR_KIND_OPUS) opus_fill(d, k);
+    else for (j = 0; j < k; j++) d[j] = (unsigned char) (j * j >> 7 & 0xFE);
+    p.len[p.np++] = k;  sum += k;
+    q.d = d;  q.len = p.len + one;  q.np = 1;  q.n = k;
+    trip(h, "one length", kind, hd, &q);
+  }
+  p.n = sum;
+  trip(h, "all lengths", kind, hd, &p);
+  memset(p.d, 0, MANY);
+  for (i = 0; i < MANY; i++) p.len[i] = kind == BLR_KIND_OPUS || i % 3;
+  for (i = sum = 0; i < MANY; i++) sum += p.len[i] = p.len[i] != 0;
+  p.np = MANY;  p.n = sum;
+  trip(h, "many packets", kind, hd, &p);
+  p.np = 1;  p.n = p.len[0] = PAGE_FULL;
+  opus_fill(p.d, p.n);
+  if (kind == BLR_KIND_VORBIS) p.d[0] = 0;
+  if (!enc_pk(h, kind, hd, &p, &a)) {
+    CHECK(blr_decode(h, a.b, a.n, &out, &n) == BLR_OK, "a full page decodes");
+    if (out) {
+      memcpy(p.d, out, n);  memcpy(p.d + n, p.d + n - PAGE_HEAD, PAGE_HEAD);
+      t_form(h, kind, p.d, n - PAGE_HEAD);
+      t_form(h, kind, p.d, n + PAGE_HEAD);
+    }
+    blr_release(out);  blr_release(a.b);
+  }
+  if (kind == BLR_KIND_OPUS) {
+    p.np = 1;  p.n = p.len[0] = OPUS_MAX + 1;
+    opus_fill(p.d, p.n);
+    CHECK(enc_pk(h, kind, hd, &p, &a) == BLR_E_REFUSED,
+          "an Opus packet over the limit is refused");
+    p.n = p.len[0] = 0;
+    CHECK(enc_pk(h, kind, hd, &p, &a) == BLR_E_REFUSED,
+          "an empty Opus packet is refused");
+  }
+  free(p.d);  free(p.len);
+}
+
+static void t_packet_refusals(blr * h, int kind, const pkts * hd,
+                              const pkts * au) {
+  const int other = kind == BLR_KIND_OPUS ? BLR_KIND_VORBIS : BLR_KIND_OPUS;
+  static const int KINDS[] = { -1, BLR_KIND_UNKNOWN, BLR_KIND_MP3,
+                               BLR_KIND_MATROSKA, BLR_KIND_ARCHIVE };
+  size_t i, n = 0, huge[3], cut, * len[2];
+  pkts x = *hd, zero;
+  buf a;
+  void * out = NULL, * d[2];
+  int k, rc;
+  memset(&zero, 0, sizeof zero);
+  for (i = 0; i < sizeof KINDS / sizeof *KINDS; i++)
+    CHECK(enc_pk(h, KINDS[i], hd, au, &a) == BLR_E_USAGE, "kind %d is refused",
+          KINDS[i]);
+  CHECK(enc_pk(h, other, hd, au, &a) == BLR_E_USAGE, "another kind is refused");
+  for (x.np = 0; x.np < 5; x.np++)
+    if (x.np != hd->np)
+      CHECK(enc_pk(h, kind, &x, au, &a) == BLR_E_USAGE, "%lu headers are refused",
+            (unsigned long) x.np);
+  x = *hd;  x.d = NULL;
+  CHECK(enc_pk(h, kind, &x, au, &a) == BLR_E_USAGE, "NULL headers");
+  x = *hd;  x.len = NULL;
+  CHECK(enc_pk(h, kind, &x, au, &a) == BLR_E_USAGE, "NULL header lengths");
+  x = *au;  x.d = NULL;
+  CHECK(enc_pk(h, kind, hd, &x, &a) == BLR_E_USAGE, "NULL packets");
+  x = *au;  x.len = NULL;
+  CHECK(enc_pk(h, kind, hd, &x, &a) == BLR_E_USAGE, "NULL packet lengths");
+  huge[0] = huge[1] = huge[2] = (size_t) -1 / 2;
+  x = *au;  x.len = huge;  x.np = 3;
+  CHECK(enc_pk(h, kind, hd, &x, &a) == BLR_E_USAGE, "a length overflow");
+  CHECK(enc_pk(NULL, kind, hd, au, &a) == BLR_E_USAGE, "a NULL handle");
+  CHECK(blr_encode_packets(h, kind, hd->d, hd->len, hd->np, au->d, au->len,
+                           au->np, NULL, &n) == BLR_E_USAGE &&
+        blr_encode_packets(h, kind, hd->d, hd->len, hd->np, au->d, au->len,
+                           au->np, &out, NULL) == BLR_E_USAGE, "NULL outputs");
+  x = *hd;  x.d = au->d;
+  if (total(hd->len, hd->np) <= au->n)
+    CHECK(enc_pk(h, kind, &x, au, &a) == BLR_E_REFUSED,
+          "headers of another kind of packet are refused");
+  x = *hd;  x.len = huge;
+  for (i = 0; i < hd->np; i++) huge[i] = i ? 1 : 7;
+  CHECK(enc_pk(h, kind, &x, au, &a) == BLR_E_REFUSED, "short headers are refused");
+
+  rc = enc_pk(h, kind, hd, &zero, &a);
+  CHECK(rc == BLR_OK, "no packets and NULL encode: %d %s", rc, blr_message(h));
+  blr_release(a.b);
+  if (enc_pk(h, kind, hd, au, &a)) { CHECK(0, "a packet archive");  return; }
+  CHECK(dec_pk(NULL, &a, 0, NULL, NULL) == BLR_E_USAGE, "decoding: a NULL handle");
+  CHECK(blr_decode_packets(h, a.b, a.n, NULL, &d[0], &len[0], &n, &d[1], &len[1],
+                           &n) == BLR_E_USAGE &&
+        blr_decode_packets(h, a.b, a.n, &k, NULL, &len[0], &n, &d[1], &len[1],
+                           &n) == BLR_E_USAGE &&
+        blr_decode_packets(h, a.b, a.n, &k, &d[0], &len[0], &n, &d[1], NULL,
+                           &n) == BLR_E_USAGE &&
+        blr_decode_packets(h, a.b, a.n, &k, &d[0], &len[0], &n, &d[1], &len[1],
+                           NULL) == BLR_E_USAGE, "decoding: NULL outputs");
+  for (cut = 0; cut < a.n; cut += a.n / 7 + 1) {
+    buf c = a;
+    c.n = cut;
+    CHECK(dec_pk(h, &c, kind, NULL, NULL) != BLR_OK, "a cut packet archive fails");
+    a.b[cut] ^= 0x10;
+    dec_pk(h, &a, kind, hd, au);
+    a.b[cut] ^= 0x10;
+  }
+  if (blr_decode(h, a.b, a.n, &out, &n) == BLR_OK) {
+    unsigned char * b = out;
+    for (i = n - PAGE_HEAD; memcmp(b + i, "OggS", 4); i--) ;
+    b[i + 6] ^= 1;
+    t_form(h, kind, b, n);
+    blr_release(b);
+  } else CHECK(0, "a packet archive decodes");
+  blr_release(a.b);
+}
+
+static void t_packets(const char * bin) {
+  static const char * const PK[] = {
+    "tiny.ogg", "surround51.ogg", "silk_mono_16k.opus", "surround51.opus",
+    "silk_st_fec_40ms.opus"
+  };
+  blr_options o;
+  blr * h, * small, * ver;
+  size_t i, j, low = 0;
+  blr_options_default(&o);
+  o.level = 2;  h = blr_new(&o);
+  o.verify = 1;  ver = blr_new(&o);
+  o.verify = 0;  o.memory_mib = 1;  small = blr_new(&o);
+  if (!h || !small || !ver) { CHECK(0, "packet set up");  return; }
+  for (i = 0; i < sizeof PK / sizeof *PK; i++) {
+    pkts p, hd, au, few;
+    buf a;
+    int kind, rc;
+    for (j = 0; strcmp(NAMES[j], PK[i]); j++) ;
+    if (!in[j].b) continue;
+    kind = blr_detect(in[j].b, in[j].n);
+    if (!unogg(&in[j], &p) || !split(&p, kind, &hd, &au)) {
+      CHECK(0, "%s: packets", PK[i]);  free(p.d);  free(p.len);  continue;
+    }
+    trip(h, PK[i], kind, &hd, &au);
+    trip(ver, PK[i], kind, &hd, &au);
+    part(&au, 0, 1, &few);
+    trip(h, "one packet", kind, &hd, &few);
+    part(&au, 0, 0, &few);
+    trip(h, "no packets", kind, &hd, &few);
+    if (i == 0 || i == 2) {
+      t_lengths(h, kind, &hd);
+      t_packet_refusals(h, kind, &hd, &au);
+      if (bin) t_packet_cli(h, bin, kind, &hd, &au);
+    }
+    CHECK(dec_pk(h, &arc[j], kind, NULL, NULL) == BLR_E_REFUSED,
+          "%s: the archive of a file is no packet archive", PK[i]);
+    rc = enc_pk(small, kind, &hd, &au, &a);
+    CHECK((rc == BLR_OK || rc == BLR_E_MEMORY) && blr_peak(small) <= 1 << 20,
+          "%s: packets encode in 1 MiB or fail (%d)", PK[i], rc);
+    low += rc == BLR_E_MEMORY;  blr_release(a.b);
+    if (!enc_pk(h, kind, &hd, &au, &a)) {
+      rc = dec_pk(small, &a, kind, &hd, &au);
+      CHECK((rc == BLR_OK || rc == BLR_E_MEMORY) && blr_peak(small) <= 1 << 20,
+            "%s: packets decode in 1 MiB or fail (%d)", PK[i], rc);
+      low += rc == BLR_E_MEMORY;  blr_release(a.b);
+    }
+    free(p.d);  free(p.len);
+  }
+  CHECK(low > 0, "a 1 MiB budget stops some packet calls");
+  for (i = 0; i < N; i++)
+    if (!strstr(NAMES[i], ".og") && !strstr(NAMES[i], ".opus") && arc[i].b)
+      CHECK(dec_pk(h, &arc[i], 0, NULL, NULL) == BLR_E_REFUSED,
+            "%s: no packet archive", NAMES[i]);
+  blr_free(h);  blr_free(small);  blr_free(ver);
+}
+
 int main(void) {
   const char * data = getenv("BLR_TEST_DATA"), * bin = getenv("BLR");
   size_t i;
@@ -400,6 +736,7 @@ int main(void) {
   t_errors();
   t_verify();
   t_stored(data, bin && *bin ? bin : NULL);
+  t_packets(bin && *bin ? bin : NULL);
   for (i = 0; i < N; i++) { free(in[i].b);  blr_release(arc[i].b); }
   printf("t_api: %d checks, %d failed\n", checks, fails);
   return fails != 0;

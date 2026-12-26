@@ -27,6 +27,7 @@
 #define MKV_HEADMAX  ((sz) 1 << 24)
 
 int mkv_sniff(const u8 * b, sz n);
+int mkv_head_ok(int codec, const u8 * b, const sz * len);
 
 typedef struct { uint64_t off;  sz len; } mkv_pkt;
 
@@ -60,6 +61,8 @@ uint64_t mkv_cut(const mkv_walk * w, uint64_t ps, uint64_t end, sz * np);
 
 u8 * mkv_ogg(const mkv_track * t, blr_file * f, const sz * off,
              const sz * len, sz n, sz * outn);
+int mkv_ogg_same(const mkv_track * t, blr_file * f, const sz * off,
+                 const sz * len, sz n, const u8 * ogg, sz oggn);
 int mkv_ogg_read(const u8 * b, sz n, u8 ** data, sz ** lens, sz * np);
 
 u8 * mkv_skel_enc(blr_file * f, sz ps, sz pe, const sz * off, const sz * len,

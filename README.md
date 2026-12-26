@@ -53,6 +53,19 @@ if (blr_encode(h, data, len, &arc, &n) != BLR_OK)
 blr_release(arc);  blr_free(h);
 ```
 
+Vorbis or Opus packets without a container, such as the frames of a Matroska
+track, go through `blr_encode_packets` and `blr_decode_packets`. Pass the
+packets one after another with an array of their lengths, and the codec headers
+in the same way: three packets for Vorbis, only `OpusHead` for Opus. The result
+is a normal archive that `balrogg d` expands to an Ogg file.
+
+```c
+blr_encode_packets(h, BLR_KIND_OPUS, head, &head_len, 1,
+                   packets, lens, count, &arc, &n);
+blr_decode_packets(h, arc, n, &kind, &headers, &header_lens, &nheaders,
+                   &out, &out_lens, &out_count);
+```
+
 ## 7-Zip codec
 
 `make plugin` builds `balrogg.so` (`balrogg.dll` on Windows), a codec for

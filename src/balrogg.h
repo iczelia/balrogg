@@ -75,6 +75,18 @@ BLR_API int blr_decode(blr * h, const void * in, size_t in_len,
                        void ** out, size_t * out_len);
 BLR_API void blr_release(void * p);
 
+/*  Packets lie one after another.  Vorbis has 3 headers, Opus has OpusHead.  */
+BLR_API int blr_encode_packets(blr * h, int kind, const void * headers,
+                               const size_t * header_len, size_t nheaders,
+                               const void * packets, const size_t * packet_len,
+                               size_t npackets, void ** out, size_t * out_len);
+/*  Reads archives of blr_encode_packets.  Free all 4 with blr_release.  */
+BLR_API int blr_decode_packets(blr * h, const void * in, size_t in_len,
+                               int * kind, void ** headers,
+                               size_t ** header_len, size_t * nheaders,
+                               void ** packets, size_t ** packet_len,
+                               size_t * npackets);
+
 BLR_API int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx,
                           blr_write_fn wr, void * wctx);
 BLR_API int blr_decode_cb(blr * h, blr_read_fn rd, void * rctx,

@@ -61,13 +61,85 @@ const char * blr_version(void) { return PACKAGE_VERSION; }
 static void quiet(void * ctx, const char * msg) { (void) ctx;  (void) msg; }
 
 typedef struct {
+  int kind;
+  const void * hdr, * pk;  const size_t * hlen, * plen;  size_t np;
+} pkt_in;
+
+typedef struct {
+  int * kind;
+  void ** hdr, ** pk;  size_t ** hlen, ** plen, * nh, * np;
+} pkt_out;
+
+typedef struct {
   int enc, level;  unsigned flags;
   blr_read_fn rd;  void * rctx;
   blr_write_fn wr;  void * wctx;
   void ** out;  size_t * out_len;
   int wfail;
   const mkv_track * t;  const mkv_pkt * pk;  size_t np;  uint64_t start;
+  const pkt_in * pi;  const pkt_out * po;
 } job;
+
+static void * copy(const void * p, sz n) {
+  void * q = malloc(n ? n : 1);
+  if (!q) blr_oom(n);
+  if (n) memcpy(q, p, n);
+  return q;
+}
+
+#define VORBIS_HEADS 3
+#define OPUS_HEADS 1
+
+static sz pkt_heads(int kind) {
+  return kind == BLR_KIND_OPUS ? OPUS_HEADS : VORBIS_HEADS;
+}
+
+static int pkt_ogg(const pkt_in * q, const u8 ** ogg, sz * n) {
+  mkv_track t;
+  blr_file * f;
+  sz * off, i;
+  int ok = 1;
+  memset(&t, 0, sizeof t);
+  t.codec = q->kind == BLR_KIND_OPUS ? MKV_OPUS : MKV_VORBIS;
+  if (!mkv_head_ok(t.codec, q->hdr, q->hlen)) return 0;
+  t.nh = (int) pkt_heads(q->kind);  t.hdr = (u8 *) q->hdr;
+  Fi((sz) t.nh, t.hlen[i] = q->hlen[i]);
+  off = xcalloc(q->np + 1, sizeof *off);
+  Fi(q->np, off[i + 1] = off[i] + q->plen[i]);
+  f = bf_memory(q->pk, off[q->np]);
+  if (*ogg) ok = mkv_ogg_same(&t, f, off, q->plen, q->np, *ogg, *n);
+  else *ogg = mkv_ogg(&t, f, off, q->plen, q->np, n);
+  bf_close(f);  xfree(off);
+  return ok;
+}
+
+static void pkt_join(const pkt_in * q, blr_vfile * in) {
+  in->data = NULL;
+  FATAL_UNLESS(pkt_ogg(q, &in->data, &in->len), "invalid %s headers",
+               q->kind == BLR_KIND_OPUS ? "Opus" : "Vorbis");
+}
+
+static void pkt_split(const pkt_out * o, const u8 * ogg, sz n) {
+  pkt_in q;
+  u8 * d;
+  sz * len, np, nh, skip, i, hn = 0, at = 0, pn = 0;
+  FATAL_UNLESS(mkv_ogg_read(ogg, n, &d, &len, &np), "invalid packet archive");
+  q.kind = np && len[0] >= 8 && !memcmp(d, "OpusHead", 8) ? BLR_KIND_OPUS
+                                                          : BLR_KIND_VORBIS;
+  nh = pkt_heads(q.kind);  skip = nh + (q.kind == BLR_KIND_OPUS);
+  FATAL_UNLESS(np >= skip, "invalid packet archive");
+  Fi(skip,
+    if (i < nh) hn += len[i];
+    at += len[i]);
+  q.hdr = d;  q.hlen = len;
+  q.pk = d + at;  q.plen = len + skip;  q.np = np - skip;
+  Fi(q.np, pn += q.plen[i]);
+  FATAL_UNLESS(pkt_ogg(&q, &ogg, &n), "invalid packet archive");
+  *o->hdr = copy(d, hn);  *o->hlen = copy(len, nh * sizeof *len);
+  *o->pk = copy(q.pk, pn);  *o->plen = copy(q.plen, q.np * sizeof *len);
+  *o->kind = q.kind;  *o->nh = nh;  *o->np = q.np;
+  xfree(d);  xfree(len);
+}
 
 static int body(void * p) {
   job * j = p;
@@ -89,10 +161,12 @@ static int body(void * p) {
     }
     in->data = b;  in->len = n;
   }
+  if (j->pi) pkt_join(j->pi, in);
   rc = j->t ? blr_code_piece(IN_NAME, OUT_NAME, j->level, j->start, j->t,
                              j->pk, j->np)
             : blr_code(j->enc, IN_NAME, OUT_NAME, j->level, j->flags);
   if (rc) return rc;
+  if (j->po) { pkt_split(j->po, out->data, out->len);  return BLR_EXIT_OK; }
   if (j->wr) {
     sz at = 0;
     while (at < out->len) {
@@ -109,10 +183,7 @@ static int body(void * p) {
     }
     return BLR_EXIT_OK;
   }
-  *j->out = malloc(out->len ? out->len : 1);
-  if (!*j->out) blr_oom(out->len);
-  if (out->len) memcpy(*j->out, out->data, out->len);
-  *j->out_len = out->len;
+  *j->out = copy(out->data, out->len);  *j->out_len = out->len;
   return BLR_EXIT_OK;
 }
 
@@ -189,6 +260,65 @@ int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx, blr_write_fn wr,
 int blr_decode_cb(blr * h, blr_read_fn rd, void * rctx, blr_write_fn wr,
                   void * wctx) {
   return cb(h, 0, rd, rctx, wr, wctx);
+}
+
+#define PKT_MAX (SIZE_MAX / 2)
+
+static int pkt_sum(const size_t * len, size_t n, size_t * sum) {
+  size_t i;
+  *sum = 0;
+  if (n > PKT_MAX / sizeof *len) return 0;
+  Fi(n,
+    if (len[i] > PKT_MAX - *sum) return 0;
+    *sum += len[i]);
+  return 1;
+}
+
+int blr_encode_packets(blr * h, int kind, const void * headers,
+                       const size_t * header_len, size_t nheaders,
+                       const void * packets, const size_t * packet_len,
+                       size_t npackets, void ** out, size_t * out_len) {
+  job j;
+  pkt_in q;
+  size_t hn, pn;
+  if (!out || !out_len) return BLR_E_USAGE;
+  *out = NULL;  *out_len = 0;
+  if ((kind != BLR_KIND_VORBIS && kind != BLR_KIND_OPUS) ||
+      nheaders != pkt_heads(kind) || !headers || !header_len ||
+      (!packet_len && npackets) || !pkt_sum(header_len, nheaders, &hn) ||
+      !pkt_sum(packet_len, npackets, &pn) || (!packets && pn))
+    return BLR_E_USAGE;
+  q.kind = kind;  q.hdr = headers;  q.hlen = header_len;
+  q.pk = packets ? packets : "";  q.plen = packet_len;  q.np = npackets;
+  memset(&j, 0, sizeof j);
+  j.enc = 1;  j.out = out;  j.out_len = out_len;  j.pi = &q;
+  return run(h, &j, "", 0);
+}
+
+static void pkt_none(const pkt_out * o) {
+  *o->kind = BLR_KIND_UNKNOWN;  *o->nh = *o->np = 0;
+  *o->hdr = *o->pk = NULL;  *o->hlen = *o->plen = NULL;
+}
+
+int blr_decode_packets(blr * h, const void * in, size_t in_len, int * kind,
+                       void ** headers, size_t ** header_len, size_t * nheaders,
+                       void ** packets, size_t ** packet_len,
+                       size_t * npackets) {
+  job j;
+  pkt_out o;
+  int rc;
+  if (!kind || !headers || !header_len || !nheaders || !packets ||
+      !packet_len || !npackets) return BLR_E_USAGE;
+  o.kind = kind;  o.hdr = headers;  o.hlen = header_len;  o.nh = nheaders;
+  o.pk = packets;  o.plen = packet_len;  o.np = npackets;
+  pkt_none(&o);
+  if (!in && in_len) return BLR_E_USAGE;
+  memset(&j, 0, sizeof j);
+  j.po = &o;
+  if (!(rc = run(h, &j, in ? in : "", in_len))) return BLR_OK;
+  free(*headers);  free(*header_len);  free(*packets);  free(*packet_len);
+  pkt_none(&o);
+  return rc;
 }
 
 static int detect_body(void * p) {

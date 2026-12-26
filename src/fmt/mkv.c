@@ -174,11 +174,18 @@ static int w_add(mkv_walk * w, uint64_t off, sz len) {
   return 1;
 }
 
+int mkv_head_ok(int codec, const u8 * b, const sz * len) {
+  if (codec == MKV_OPUS) return len[0] >= 19 && !memcmp(b, "OpusHead", 8);
+  return len[0] >= 30 && !memcmp(b, "\001vorbis", 7) && len[1] >= 7 &&
+         !memcmp(b + len[0], "\003vorbis", 7) && len[2] >= 7 &&
+         !memcmp(b + len[0] + len[1], "\005vorbis", 7);
+}
+
 static int heads(mkv_walk * w, const u8 * b, sz n, uint64_t cp) {
   sz at = 1, len[3], i;
   mkv_track * t = &w->t;
   if (t->codec == MKV_OPUS) {
-    if (n < 19 || memcmp(b, "OpusHead", 8))
+    if (!mkv_head_ok(MKV_OPUS, b, &n))
       return w_bad(w, "invalid Opus header"), 0;
     t->nh = 1;  t->hlen[0] = n;  t->hoff = cp;  t->hend = cp + n;
     if (!(t->hdr = w_re(w, NULL, n))) return w_bad(w, "out of memory"), 0;
@@ -197,9 +204,7 @@ static int heads(mkv_walk * w, const u8 * b, sz n, uint64_t cp) {
   if (len[0] + len[1] > n - at)
     return w_bad(w, "truncated Vorbis headers"), 0;
   len[2] = n - at - len[0] - len[1];
-  if (len[0] < 30 || memcmp(b + at, "\001vorbis", 7) || len[1] < 7 ||
-      memcmp(b + at + len[0], "\003vorbis", 7) || len[2] < 7 ||
-      memcmp(b + at + len[0] + len[1], "\005vorbis", 7))
+  if (!mkv_head_ok(MKV_VORBIS, b + at, len))
     return w_bad(w, "invalid Vorbis headers"), 0;
   t->nh = 3;
   Fi(3, t->hlen[i] = len[i]);
@@ -488,6 +493,7 @@ typedef struct {
   int cont, bos, done;
   uint64_t gran;  int ended;
   u32 seq;
+  const u8 * ref;  sz nref;  int bad;
 } ogw;
 
 static void og_page(ogw * w, int eos) {
@@ -503,7 +509,10 @@ static void og_page(ogw * w, int eos) {
   memcpy(p + 27, w->seg, (sz) w->nseg);
   if (w->nbody) memcpy(p + 27 + w->nseg, w->body, w->nbody);
   ogg_crc_set(p, len);
-  w->n += len;
+  if (w->ref) {
+    w->bad = w->bad || len > w->nref || !blr_same(p, w->ref, len);
+    if (!w->bad) { w->ref += len;  w->nref -= len; }
+  } else w->n += len;
   w->nseg = 0;  w->nbody = 0;  w->bos = 0;  w->ended = 0;  w->cont = 0;
 }
 
@@ -525,9 +534,8 @@ static void og_room(ogw * w, sz len) {
   if (w->nseg && (sz) w->nseg + len / 255 + 1 > 255) og_page(w, 0);
 }
 
-u8 * mkv_ogg(const mkv_track * t, blr_file * f, const sz * off,
-             const sz * len, sz n, sz * outn) {
-  ogw w;
+static void og_track(ogw * w, const mkv_track * t, blr_file * f,
+                     const sz * off, const sz * len, sz n) {
   sz i, cap = 0;
   uint64_t gran = 0;
   vparse v;
@@ -535,30 +543,46 @@ u8 * mkv_ogg(const mkv_track * t, blr_file * f, const sz * off,
   const u8 * h1 = t->hdr + t->hlen[0], * h2 = h1 + t->hlen[1];
   static const u8 TAGS[16] = { 'O', 'p', 'u', 's', 'T', 'a', 'g', 's',
                                0, 0, 0, 0, 0, 0, 0, 0 };
-  memset(&w, 0, sizeof w);
   memset(&v, 0, sizeof v);
-  w.bos = 1;
-  og_packet(&w, t->hdr, t->hlen[0], 0);
-  og_page(&w, 0);
-  if (t->codec == MKV_OPUS) og_packet(&w, TAGS, sizeof TAGS, 0);
+  w->bos = 1;
+  og_packet(w, t->hdr, t->hlen[0], 0);
+  og_page(w, 0);
+  if (t->codec == MKV_OPUS) og_packet(w, TAGS, sizeof TAGS, 0);
   else {
     if (!vorbis_modes(&v, t->hdr, t->hlen[0], h2, t->hlen[2])) v.modes = 0;
-    og_room(&w, t->hlen[1]);  og_packet(&w, h1, t->hlen[1], 0);
-    og_room(&w, t->hlen[2]);  og_packet(&w, h2, t->hlen[2], 0);
+    og_room(w, t->hlen[1]);  og_packet(w, h1, t->hlen[1], 0);
+    og_room(w, t->hlen[2]);  og_packet(w, h2, t->hlen[2], 0);
   }
-  if (w.nseg) og_page(&w, 0);
+  if (w->nseg) og_page(w, 0);
   for (i = 0; i < n; i++) {
     buf = xgrow(buf, &cap, len[i] + 1, 1, 1 << 12);
     bf_read(f, off[i], buf, len[i]);
     gran += (uint64_t) (t->codec == MKV_OPUS ? opus_samples(buf, len[i])
                                              : vorbis_samples(&v, buf, len[i]));
-    og_room(&w, len[i]);
-    og_packet(&w, buf, len[i], gran);
+    og_room(w, len[i]);
+    og_packet(w, buf, len[i], gran);
   }
-  og_page(&w, 1);
-  xfree(w.body);  xfree(buf);
+  og_page(w, 1);
+  xfree(w->body);  xfree(buf);
+}
+
+u8 * mkv_ogg(const mkv_track * t, blr_file * f, const sz * off,
+             const sz * len, sz n, sz * outn) {
+  ogw w;
+  memset(&w, 0, sizeof w);
+  og_track(&w, t, f, off, len, n);
   *outn = w.n;
   return w.b;
+}
+
+int mkv_ogg_same(const mkv_track * t, blr_file * f, const sz * off,
+                 const sz * len, sz n, const u8 * ogg, sz oggn) {
+  ogw w;
+  memset(&w, 0, sizeof w);
+  w.ref = ogg;  w.nref = oggn;
+  og_track(&w, t, f, off, len, n);
+  xfree(w.b);
+  return !w.bad && !w.nref;
 }
 
 int mkv_ogg_read(const u8 * b, sz n, u8 ** data, sz ** lens, sz * np) {
