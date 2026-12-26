@@ -200,6 +200,7 @@ static int level_acm(int level) {
 
 static int blr_force;
 static char * volatile live_tmp;
+static volatile sig_atomic_t tmp_busy, tmp_sig;
 
 static int exists(const char * path) {
 #if defined(BLR_WIN32)
@@ -215,14 +216,15 @@ static int exists(const char * path) {
 
 static void tmp_drop(void) {
   char * t = live_tmp;
-  live_tmp = NULL;
-  if (t) { remove(t);  xfree(t); }
+  if (t) { remove(t);  live_tmp = NULL;  xfree(t); }
 }
 
 #if defined(BLR_WIN32)
 static BOOL WINAPI on_ctrl(DWORD ev) {
-  char * t = live_tmp;
+  char * t;
   (void) ev;
+  while (tmp_busy) Sleep(1);
+  t = live_tmp;
   bf_doomed_remove();
   if (t) remove(t);
   ExitProcess(0xC000013AUL);
@@ -231,6 +233,7 @@ static BOOL WINAPI on_ctrl(DWORD ev) {
 #else
 static void on_signal(int sig) {
   char * t = live_tmp;
+  if (tmp_busy) { tmp_sig = sig;  signal(sig, on_signal);  return; }
   if (t) unlink(t);
   bf_doomed_unlink();
   signal(sig, SIG_DFL);
@@ -377,12 +380,15 @@ static int do_one(int enc, const char * in, const char * out,
     fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
     return BLR_EXIT_IO;
   }
-  if (!(t = tmp_open(out))) {
+  tmp_busy = 1;
+  live_tmp = t = tmp_open(out);
+  tmp_busy = 0;
+  if (tmp_sig) raise(tmp_sig);
+  if (!t) {
     fprintf(stderr, "balrogg: cannot create a temporary file for %s\n",
             out);
     return BLR_EXIT_IO;
   }
-  live_tmp = t;
   rc = run_one(enc, in, t, level, 1);
   if (!rc) {
     int c = tmp_commit(t, out);
