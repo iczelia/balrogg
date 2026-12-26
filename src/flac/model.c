@@ -326,6 +326,10 @@ static void gsolve(fl_mdl * m, knd * g) {
   Fi(n, g->w[i] = w[0][i]);
 }
 
+static INLINE int nl_round(int v, int q) {
+  return (int) ((u32) v + ((u32) 1 << (q - 1))) >> q;
+}
+
 static INLINE int nl_run(i16 * w, const i16 * h, int n, int g) {
   int j;
 #if FM_AVX2
@@ -437,8 +441,7 @@ static INLINE int nl_upd(nlf * f, int v) {
   f->q = --q;
   f->h[q] = (i16) v;
   f->pw += v * v - f->h[q + n] * f->h[q + n];
-  f->p = (nl_run(f->w, f->h + q, n, (f->g * r) >> 10) + (1 << (f->qw - 1)))
-         >> f->qw;
+  f->p = nl_round(nl_run(f->w, f->h + q, n, (f->g * r) >> 10), f->qw);
   return sat16(er);
 }
 
@@ -741,8 +744,7 @@ void fl_mdl_skip(fl_mdl * m, int gi, const i32 * a, const i32 * b, u32 n,
       }
       f->pw = 0;
       for (c = 0; c < f->n; c++) f->pw += f->h[f->q + c] * f->h[f->q + c];
-      f->p = (nl_dot(f->w, f->h + f->q, f->n) + (1 << (f->qw - 1)))
-             >> f->qw));
+      f->p = nl_round(nl_dot(f->w, f->h + f->q, f->n), f->qw)));
 }
 
 int fl_mdl_span(const fl_mdl * m, int gi, int * c0) {
