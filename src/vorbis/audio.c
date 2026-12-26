@@ -109,6 +109,7 @@ static u32 bk_get(io * z, vb_book * b) {
   if (!b->fast) bk_fast(&z->v->tbl, b);
   if (z->len * 8 - z->pos >= b->fbits) {
     u32 f = b->fast[bwin(z) & (((u32) 1 << b->fbits) - 1)];
+    if (!f && z->probe) { z->rawpkt = 1;  return 0; }
     FATAL_IF_HOT(!f)("vorbis: invalid codeword");
     z->pos += f & (BK_NODE - 1);
     if (!(f & BK_NODE)) { e = f / (2 * BK_NODE);  goto found; }
@@ -119,6 +120,7 @@ static u32 bk_get(io * z, vb_book * b) {
       z->rawpkt = 1;  return 0;
     }
     t = b->nd[2 * idx + bget1(z)];
+    if (!t && z->probe) { z->rawpkt = 1;  return 0; }
     FATAL_IF_HOT(t == 0)("vorbis: invalid codeword");
     if (t < 0) break;
     idx = (u32) t;
@@ -182,10 +184,13 @@ static u32 fl_val(io * z, u32 f, u32 i, u8 * h, u32 v) {
 
 static int fl_get(io * z, vb_floor * f, u32 * y, u32 * classes) {
   vb_setup * s = z->v->cur;
-  u32 i, k, post = 2, p, cd, cs, cv;
+  u32 i, k, post = 2, p, cd, cs, cv, lim = 1UL << AR_MAGB;
   if (!bget(z, 1)) return 0;
+  if (z->v->zc && !vbz_reg(z->v->zc)) lim = f->quant;
+  if (z->v->acm) lim = (u32) -1;
   p = blr_ilog(f->quant - 1);
   y[0] = bget(z, p);  y[1] = bget(z, p);
+  if (z->probe && MAX(y[0], y[1]) >= lim) z->rawpkt = 1;
   if (z->rawpkt) return 0;
   Fi(f->parts,
     u32 c = f->pcls[i], cv0;
@@ -198,6 +203,7 @@ static int fl_get(io * z, vb_floor * f, u32 * y, u32 * classes) {
       cv >>= cs;
       y[post + k] = b >= 0 ? bk_get(z, s->bk + b) : 0;
       if (z->rawpkt) return 0);
+    if (z->probe) Fk(cd, if (y[post + k] >= lim) z->rawpkt = 1);
     if (cv0 >> cs * cd) z->choices = 1;
     Fk(cd,
       u32 j, d = cv0 >> k * cs & ((1UL << cs) - 1);
@@ -301,12 +307,12 @@ static u32 rs_step(const vb_res * r, const vb_book * b, u32 * n) {
   return *n;
 }
 
-static void cw_split(const vb_res * r, u32 cw, u32 * cl, u32 pv) {
+static u32 cw_split(const vb_res * r, u32 cw, u32 * cl, u32 pv) {
   for (; pv > 0; pv--) {
     u32 nx = (u32) ((uint64_t) cw * r->cdmul >> r->cdshift);
     cl[pv - 1] = cw - nx * r->ncl;  cw = nx;
   }
-  FATAL_IF_HOT(cw)("vorbis: residue classword exceeds its partitions");
+  return cw;
 }
 
 static void cw_put(io * z, const vb_res * r, vb_book * cb, const u32 * cl,
@@ -584,7 +590,7 @@ static void residue(io * z, u32 rno, const u8 * nz, u32 nch, u32 n) {
           if (z->enc) {
             cw = bk_get(z, cb);
             if (z->rawpkt) return;
-            cw_split(r, cw, cl + j * w + pc, pv);
+            if (cw_split(r, cw, cl + j * w + pc, pv)) { z->rawpkt = 1;  return; }
           }
           PROF(prof_ch = j);
           if (!z->probe)
@@ -887,7 +893,7 @@ static int audio_type(io * z) {
   FATAL_UNLESS(z->v->cur && z->v->cur->nmd, "vorbis: audio before setup");
   FATAL_UNLESS(bget(&p, 1) == 0, "vorbis: header on audio path");
   md = bget(&p, (int) blr_ilog(z->v->cur->nmd - 1));
-  FATAL_UNLESS(md < z->v->cur->nmd, "vorbis: invalid audio mode");
+  if (md >= z->v->cur->nmd) return 1;
   if (z->v->cur->blockflag[md]) bget(&p, 2);
   if (p.rawpkt) return 1;
   payload(&p, md);

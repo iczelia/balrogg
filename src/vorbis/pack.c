@@ -54,9 +54,7 @@ static u32 pkt_samples(const vb_ctx * v, const u8 * pk) {
   FATAL_UNLESS(v->cur != NULL, "vorbis: audio before setup");
   d = (int) blr_ilog(v->cur->nmd - 1);
   Fj((sz) d, md |= (u32) (pk[(1 + j) >> 3] >> ((1 + j) & 7) & 1) << j);
-  FATAL_UNLESS(md < v->cur->nmd, "vorbis: mode %lu of %lu",
-               (unsigned long) md, (unsigned long) v->cur->nmd);
-  return vb_half(v, md);
+  return md < v->cur->nmd ? vb_half(v, md) : 0;
 }
 
 static u32 samples(const vb_ctx * v, const ogg_page * p, const u8 * body,
