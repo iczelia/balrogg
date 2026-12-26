@@ -223,9 +223,11 @@ void bf_doom_sweep(void) {
 
 #ifndef BLR_WIN32
 void bf_doomed_unlink(void) {
+  struct stat st;
   int i;
   if (!blr_cur_op->st[BLR_ST_FILE]) return;
-  Fi(DOOM_N, if (doom[i].path && doom[i].made) unlink(doom[i].path));
+  Fi(DOOM_N, if (doom[i].path && doom[i].made && !stat(doom[i].path, &st) &&
+                 S_ISREG(st.st_mode)) unlink(doom[i].path));
 }
 #endif
 
