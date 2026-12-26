@@ -6,6 +6,7 @@ v1.9 (unreleased)
   them. Archives of these files are incompatible with v1.8.
 - Smaller and faster MP3 recompression at -3 to -20. Archives of MP3 files are
   incompatible with v1.8.
+- Smaller and faster FLAC recompression. FLAC archives are incompatible with v1.8.
 - MPEG audio Layer I and II (MP1 and MP2) recompression.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
   unusual setups.

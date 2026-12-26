@@ -26,83 +26,111 @@
 #if defined(BLR_CM_AVX2)
 #include <immintrin.h>
 #define FM_AVX2 1
-#define FM_SAMPLE fl_mdl_sample_avx2
+#define FM_GROUP fl_mdl_group_avx2
 #else
 #define FM_AVX2 0
-#define FM_SAMPLE sample
+#define FM_GROUP group
 #endif
 
 typedef int64_t i64;
 
-#define NM 32
-#define NX 32
-#define NA (NM + NX)
-#define HN 64
+#define NO 32
+#define NK (2 * NO)
+#define OBMAX 256
+#define HN 512
 #define NNWIN 1024
-#define GN 6
-#define GFS 8
-#define RS 20
-#define SFE 4096
-#define NQ 64
-#define NB 32
-#define NI 6
+#define NS FL_NS
+#define GN (NS + 2)
+#define YB 20
+#define OREG 28
+#define ORC 2
+#define ODMIN ((i64) 1 << 22)
+#define GSD 8
+#define GK 4
+#define GREG 20
+#define GRD 32768
+#define NCL 512
+#define NED 7
+#define NGMAX (32767 * 256 / NCL)
+#define NLOW 3
+#define RSQ_LO 880468295
+#define RSQ_HI 622770258
+#define RSQ_IT 4
+#define XLIM (1 << 20)
+#define GSETS 9
+#define GR 16
+#define GQ 16
+#define GCTX (GSETS * 2 * GR * 2 * GR * GQ)
+#define GLIM 250
+#define GSTEPS 60
+#define GMJ 16
+#define GML 8
+#define GGROW 8
+#define KSH 14
+#define EQ 4
+#define EBIAS 1024
+#define ED1 3
+#define ED2 5
+#define ED3 7
+#define KLOW 2
+#define KMAX 30
+#define VR 3
+#define VN (2 * VR + 1)
+#define VJ 8
+#define NM 3
 #define WMX (1 << 23)
-
-typedef struct { i64 m;  int e; } sf;
-
-typedef struct {
-  int n, m, kk, fs, cnt, rp;
-  i64 r[NM + 1], rh[NM][NM + 1], c[NX][NM], g[NX][NX], bx[NX];
-  i32 w[NA];
-} ols;
+#define WINIT 26000
 
 typedef struct {
-  int n, cnt, k;
-  i64 r[GN][GN], b[GN];
-  i32 w[GN];
-} gls;
-
-typedef struct {
-  i16 * w, * h, * ad;
-  int n, q, avg, sh, dt;
+  i16 * w, * h;
+  int n, qw, mu, q, p, g, inv, ea, win;
+  i64 pw;
 } nlf;
 
 typedef struct {
-  ols o, o2;
-  gls g;
-  nlf f[3];
-  i32 hx[2 * HN];
-  int pos, ef, es, eu, b1, s1, fe;
+  i64 c[GN][GN], b[GN];
+  i32 w[GN];
+  int n, cnt, lr, ls, v1, v2;
+  i64 a1, a2, a3;
+} knd;
+
+typedef struct {
+  nlf f[NS];
+  i32 hx[2 * HN], w[NK];
+  int pos, lr, nlow;
+  i64 lev, sum, low;
 } chs;
 
 typedef struct {
-  u32 bt[NQ][NB], b1[NQ][NB][NB], b2[NQ][16][NB], b3[16][NQ / 4][NB],
-      b4[2][16][NQ / 4][NB], mt[NB][NQ][4], sg[8][16][3];
-  i32 mw[NQ][NB][NI];
-  u16 apm[NQ][NB][33];
-} rcm;
+  int nc, n, c0, fill, k;
+  i64 * cv[3];
+  knd kd[3];
+} grp;
 
 struct fl_mdl {
   fl_cfg c;
-  int nch, nsh, sc, avx;
+  int nch, ng, bps, avx;
   chs ch[FL_MAXCH];
-  i32 cur[FL_MAXCH];
-  rcm r;
-  i64 A[NA][NA];
-  sf L[NA][NA];
-  i64 Um[NA][NA + 4], Ue[NA][NA + 4], ym[NA + 4], ye[NA + 4];
+  grp g[FL_MAXCH];
+  u32 * t1, * t2, gs[3][64], gm[GMJ][GML], vs[KLOW][VN][VN],
+      vt[KLOW][2][VN][VN][VJ];
+  i32 vw[KLOW][VJ + 1][NM];
+  i64 A[NK][NK], T[NO + 1][NO + 1];
+  i32 L[NK][NK], hb[2][OBMAX + NO + 1];
 };
 
 #if !FM_AVX2
 static const fl_cfg CFGS[] = {
-  {  8,  2, 6, 9, {   16,   0,  0 }, { 11,  0,  0 }, 5, 4, 0, 0 },
-  {  8,  8, 6, 9, {  256,  16,  0 }, { 13, 11,  0 }, 5, 4, 0, 0 },
-  { 12,  8, 7, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
-  { 16,  8, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 0 },
-  { 16, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 7 },
-  { 32, 16, 6, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 0, 71 },
-  { 32, 16, 5, 9, { 1024, 256, 16 }, { 15, 13, 11 }, 5, 4, 1, 71 },
+  { 8, 16, 8, 3, { 0, 0, 0, 16 } },
+  { 16, 32, 8, 3, { 0, 0, 32, 16 } },
+  { 16, 32, 8, 3, { 0, 256, 32, 16 } },
+  { 16, 32, 8, 3, { 512, 256, 32, 16 } },
+  { 24, 32, 8, 3, { 768, 256, 32, 16 } },
+  { 24, 32, 7, 4, { 1024, 256, 32, 16 } },
+  { 24, 32, 7, 4, { 1536, 256, 32, 16 } },
 };
+static const u8 NQW[NS] = { 17, 16, 15, 14 };
+static const u16 NMU[NS] = { 1638, 2621, 1966, 2621 };
 
 const fl_cfg * fl_cfg_of(int cfg) {
   return cfg >= 0 && cfg < (int) ARRAY_LEN(CFGS) ? CFGS + cfg : NULL;
@@ -111,351 +139,267 @@ const fl_cfg * fl_cfg_of(int cfg) {
 
 static INLINE i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
 
+static INLINE int sat16(i64 v) { return (int) cl64(v, 32767); }
+
 static INLINE int ilog64(uint64_t v) {
 #if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
-  return 64 - __builtin_clzll(v);
+  return v ? 64 - __builtin_clzll(v) : 0;
 #else
   return (int) blr_ilog64(v);
 #endif
 }
 
-static INLINE sf sfsh(i64 m, int e, int s) {
-  sf r;
-  i64 dn = m >> (s & 63), up = (i64) ((uint64_t) m << (-s & 63));
-  r.m = 0;  r.e = -SFE;
-  if (e + s < -SFE) return r;
-  r.m = s > 0 ? dn : up;  r.e = MIN(e + s, SFE);
-  return r;
+static INLINE i64 shs(i64 v, int s) {
+  if (s >= 0) return s > 62 ? 0 : (i64) ((uint64_t) v << s);
+  return v >> MIN(-s, 63);
 }
 
-static INLINE uint64_t uabs64(i64 m) {
-  return m < 0 ? 0 - (uint64_t) m : (uint64_t) m;
+static INLINE u32 rsq(uint64_t v, int * e) {
+  int z = (64 - ilog64(v)) & ~1, k;
+  uint64_t m = (v << z) >> 32, y = m >> 31 ? RSQ_HI : RSQ_LO, t;
+  Fk(RSQ_IT,
+    t = y * y >> 30;
+    t = t * m >> 30;
+    y = y * (((uint64_t) 3 << 30) - t) >> 31);
+  *e = z >> 1;
+  return (u32) MIN(y, (uint64_t) 1 << 30);
 }
 
-static INLINE sf sfn(i64 m, int e) {
-  sf r;
-  r.m = 0;  r.e = -SFE;
-  if (!m) return r;
-  return sfsh(m, e, ilog64(uabs64(m)) - 62);
+static INLINE i64 mulr(i64 s, int e, i32 y) {
+  s = cl64(s, ((i64) 1 << 62) >> e) * ((i64) 1 << e);
+  return cl64(((s >> 32) * y) >> 29, (i64) 1 << 30);
 }
 
-static INLINE sf sfn62(i64 m, int e) {
-  uint64_t a = uabs64(m);
-  sf r;
-  r.m = 0;  r.e = -SFE;
-  if (!m) return r;
-  if (a >> 58)
-    return sfsh(m, e, (a >> 59 != 0) + (a >> 60 != 0) + (a >> 61 != 0) +
-                      (a >> 62 != 0) - 3);
-  return sfsh(m, e, ilog64(a) - 62);
-}
-
-static INLINE sf sfmul(sf a, sf b) {
-  i64 p = (a.m >> 31) * (b.m >> 31);
-  uint64_t u = uabs64(p);
-  sf r;
-  r.m = 0;  r.e = -SFE;
-  if (!p) return r;
-  return sfsh(p, a.e + b.e + 62, (u >> 61 != 0) + (u >> 62 != 0) - 1);
-}
-
-static INLINE sf sfsub(sf a, sf b) {
-  int d;
-  b.m = -b.m;
-  if (!b.m) return a;
-  if (!a.m) return b;
-  { int sw = a.e < b.e;
-    i64 hm = sw ? b.m : a.m, lm = sw ? a.m : b.m;
-    int he = sw ? b.e : a.e, le = sw ? a.e : b.e;
-    d = he - le;
-    if (d > 62) { a.m = hm;  a.e = he;  return a; }
-    return sfn62((hm >> 1) + (lm >> 1 >> d), he + 1); }
-}
-
-static INLINE sf sfinv(sf a) {
-  return sfn(((i64) 1 << 62) / (a.m >> 30), -92 - a.e);
-}
-
-static INLINE int sfgt(sf a, sf b) {
-  if (a.m <= 0 || b.m <= 0) return a.m > b.m;
-  return a.e != b.e ? a.e > b.e : a.m > b.m;
-}
-
-static INLINE i64 sffix(sf a, int q, i64 lim) {
-  int sh = a.e + q;
-  if (!a.m || sh < -62) return 0;
-  if (sh >= 0) return a.m < 0 ? -lim : lim;
-  return cl64(a.m >> -sh, lim);
-}
-
-#if !FM_AVX2
-static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
-  i64 (*A)[NA] = m->A, em = 1;
-  sf (*L)[NA] = m->L, D[NA], y[NA], v, id, nreg, reg, dmin;
-  int i, j, k;
-  Fi(n, em = MAX(em, A[i][i]));
-  reg = sfn(em, -RS);  dmin = sfn(em, -RS - 2);
-  nreg = sfn(-reg.m, reg.e);
-  Fj(n,
-    L[j][j] = sfsub(sfn(A[j][j], 0), nreg);
-    for (i = j + 1; i < n; i++) L[i][j] = sfn(A[i][j], 0));
-  Fk(n,
-    D[k] = sfgt(L[k][k], dmin) ? L[k][k] : dmin;
-    id = sfinv(D[k]);
-    for (i = k + 1; i < n; i++) L[i][k] = sfmul(L[i][k], id);
-    for (j = k + 1; j < n; j++) {
-      v = sfmul(L[j][k], D[k]);
-      for (i = j; i < n; i++) L[i][j] = sfsub(L[i][j], sfmul(L[i][k], v));
-    }
-    D[k] = id);
-  Fi(n, y[i] = sfn(b[i], 0));
-  Fk(n, for (i = k + 1; i < n; i++) y[i] = sfsub(y[i], sfmul(L[i][k], y[k])));
-  Fi(n, y[i] = sfmul(y[i], D[i]));
-  for (i = n - 1; i >= 0; i--) {
-    sf t = y[i];
-    for (k = i + 1; k < n; k++) t = sfsub(t, sfmul(L[k][i], y[k]));
-    y[i] = t;
-  }
-  Fi(n, if (y[i].m && y[i].e >= -51) return);
-  Fi(n, w[i] = (i32) sffix(y[i], 16, (i64) 1 << 26));
-}
-#else
-typedef struct { __m256i m, e; } sf4;
-
-#define V1(x) _mm256_set1_epi64x(x)
-
-static INLINE __m256i vsgn(__m256i x) {
-  return _mm256_cmpgt_epi64(_mm256_setzero_si256(), x);
-}
-
-static INLINE __m256i vsra(__m256i x, __m256i n) {
-  __m256i s = vsgn(x);
-  return _mm256_xor_si256(_mm256_srlv_epi64(_mm256_xor_si256(x, s), n), s);
-}
-
-static INLINE __m256i vsra1(__m256i x) {
-  __m256i s = vsgn(x);
-  return _mm256_xor_si256(_mm256_srli_epi64(_mm256_xor_si256(x, s), 1), s);
-}
-
-static INLINE __m256i vabs64(__m256i x) {
-  __m256i s = vsgn(x);
-  return _mm256_sub_epi64(_mm256_xor_si256(x, s), s);
-}
-
-static INLINE __m256i vilog(__m256i u) {
-  const __m256i k = V1(0x4330000000000000);
-  const __m256d kd = _mm256_castsi256_pd(k);
-  __m256i hi = _mm256_srli_epi64(u, 32), lo = _mm256_and_si256(u, V1(0xFFFFFFFF));
-  __m256i eh = _mm256_srli_epi64(_mm256_castpd_si256(_mm256_sub_pd(
-                 _mm256_castsi256_pd(_mm256_or_si256(hi, k)), kd)), 52);
-  __m256i el = _mm256_srli_epi64(_mm256_castpd_si256(_mm256_sub_pd(
-                 _mm256_castsi256_pd(_mm256_or_si256(lo, k)), kd)), 52);
-  return _mm256_blendv_epi8(_mm256_sub_epi64(eh, V1(990)),
-                            _mm256_sub_epi64(el, V1(1022)),
-                            _mm256_cmpeq_epi64(hi, _mm256_setzero_si256()));
-}
-
-static INLINE sf4 vsh(__m256i m, __m256i e, __m256i s, __m256i z) {
-  sf4 r;
-  __m256i up = _mm256_sllv_epi64(m, _mm256_sub_epi64(_mm256_setzero_si256(), s));
-  __m256i dn = vsra1(m);
-  e = _mm256_add_epi64(e, s);
-  z = _mm256_or_si256(z, _mm256_cmpgt_epi64(V1(-SFE), e));
-  e = _mm256_blendv_epi8(e, V1(SFE), _mm256_cmpgt_epi64(e, V1(SFE)));
-  r.m = _mm256_andnot_si256(z, _mm256_blendv_epi8(up, dn,
-          _mm256_cmpgt_epi64(s, _mm256_setzero_si256())));
-  r.e = _mm256_blendv_epi8(e, V1(-SFE), z);
-  return r;
-}
-
-static INLINE sf4 vmul(sf4 a, __m256i bh, __m256i be) {
-  __m256i p = _mm256_mul_epi32(_mm256_srli_epi64(a.m, 31), bh);
-  __m256i u = vabs64(p);
-  __m256i s = _mm256_sub_epi64(_mm256_sub_epi64(V1(-1),
-                _mm256_cmpgt_epi64(u, V1(((i64) 1 << 61) - 1))),
-                _mm256_cmpgt_epi64(u, V1(((i64) 1 << 62) - 1)));
-  return vsh(p, _mm256_add_epi64(a.e, be), s,
-             _mm256_cmpeq_epi64(p, _mm256_setzero_si256()));
-}
-
-static INLINE sf4 vsub(sf4 a, sf4 b) {
-  const __m256i z = _mm256_setzero_si256();
-  __m256i bm = _mm256_sub_epi64(z, b.m), sw = _mm256_cmpgt_epi64(b.e, a.e);
-  __m256i hm = _mm256_blendv_epi8(a.m, bm, sw), lm = _mm256_blendv_epi8(bm, a.m, sw);
-  __m256i he = _mm256_blendv_epi8(a.e, b.e, sw), le = _mm256_blendv_epi8(b.e, a.e, sw);
-  __m256i d = _mm256_sub_epi64(he, le), sum, k;
-  sf4 r;
-  sum = _mm256_add_epi64(vsra1(hm), vsra(lm, _mm256_add_epi64(d, V1(1))));
-  r = vsh(sum, _mm256_add_epi64(he, V1(1)),
-          _mm256_sub_epi64(vilog(vabs64(sum)), V1(62)), _mm256_cmpeq_epi64(sum, z));
-  k = _mm256_cmpgt_epi64(d, V1(62));
-  r.m = _mm256_blendv_epi8(r.m, hm, k);  r.e = _mm256_blendv_epi8(r.e, he, k);
-  k = _mm256_cmpeq_epi64(a.m, z);
-  r.m = _mm256_blendv_epi8(r.m, bm, k);  r.e = _mm256_blendv_epi8(r.e, b.e, k);
-  k = _mm256_cmpeq_epi64(bm, z);
-  r.m = _mm256_blendv_epi8(r.m, a.m, k);  r.e = _mm256_blendv_epi8(r.e, a.e, k);
-  return r;
-}
-
-static INLINE sf4 vld(const i64 * m, const i64 * e) {
-  sf4 r;
-  r.m = _mm256_loadu_si256((const void *) m);
-  r.e = _mm256_loadu_si256((const void *) e);
-  return r;
-}
-
-static INLINE void vst(i64 * m, i64 * e, sf4 a) {
-  _mm256_storeu_si256((void *) m, a.m);
-  _mm256_storeu_si256((void *) e, a.e);
-}
-
-static INLINE sf sfat(const i64 * m, const i64 * e, int i) {
-  sf r;
-  r.m = m[i];  r.e = (int) e[i];
-  return r;
-}
-
-static void ldl(fl_mdl * m, const i64 * b, int n, i32 * w) {
-  i64 (*A)[NA] = m->A, (*Um)[NA + 4] = m->Um, (*Ue)[NA + 4] = m->Ue,
-      * ym = m->ym, * ye = m->ye, em = 1;
-  sf D[NA], y[NA], v, id, nreg, reg, dmin, t;
-  __m256i vh, ve, ix;
-  int i, j, k, n4 = (n + 3) & ~3;
-  Fi(n, em = MAX(em, A[i][i]));
-  reg = sfn(em, -RS);  dmin = sfn(em, -RS - 2);
-  nreg = sfn(-reg.m, reg.e);
-  Fj(n,
-    t = sfsub(sfn(A[j][j], 0), nreg);
-    Um[j][j] = t.m;  Ue[j][j] = t.e;
-    for (i = j + 1; i < n; i++) {
-      t = sfn(A[i][j], 0);
-      Um[j][i] = t.m;  Ue[j][i] = t.e;
-    }
-    for (i = n; i < n4; i++) { Um[j][i] = 0;  Ue[j][i] = -SFE; });
-  Fk(n,
-    t = sfat(Um[k], Ue[k], k);
-    D[k] = sfgt(t, dmin) ? t : dmin;
-    id = sfinv(D[k]);
-    vh = V1(id.m >> 31);  ve = V1(id.e + 62);
-    for (i = (k + 1) & ~3; i < n4; i += 4)
-      vst(Um[k] + i, Ue[k] + i, vmul(vld(Um[k] + i, Ue[k] + i), vh, ve));
-    for (j = k + 1; j < n; j++) {
-      v = sfmul(sfat(Um[k], Ue[k], j), D[k]);
-      vh = V1(v.m >> 31);  ve = V1(v.e + 62);
-      for (i = j & ~3; i < n4; i += 4)
-        vst(Um[j] + i, Ue[j] + i, vsub(vld(Um[j] + i, Ue[j] + i),
-                                       vmul(vld(Um[k] + i, Ue[k] + i), vh, ve)));
-    }
-    D[k] = id);
-  Fi(n, t = sfn(b[i], 0);  ym[i] = t.m;  ye[i] = t.e);
-  for (i = n; i < n4; i++) { ym[i] = 0;  ye[i] = -SFE; }
-  Fk(n,
-    vh = V1(ym[k] >> 31);  ve = V1(ye[k] + 62);
-    for (i = (k + 1) & ~3; i < n4; i += 4) {
-      sf4 o = vld(ym + i, ye + i),
-          r = vsub(o, vmul(vld(Um[k] + i, Ue[k] + i), vh, ve));
-      ix = _mm256_cmpgt_epi64(_mm256_add_epi64(V1(i), _mm256_set_epi64x(3, 2, 1, 0)),
-                              V1(k));
-      r.m = _mm256_blendv_epi8(o.m, r.m, ix);
-      r.e = _mm256_blendv_epi8(o.e, r.e, ix);
-      vst(ym + i, ye + i, r);
-    });
-  Fi(n, y[i] = sfmul(sfat(ym, ye, i), D[i]));
-  for (i = n - 1; i >= 0; i--) {
-    t = y[i];
-    for (k = i + 1; k < n; k++) t = sfsub(t, sfmul(sfat(Um[i], Ue[i], k), y[k]));
-    y[i] = t;
-  }
-  Fi(n, if (y[i].m && y[i].e >= -51) return);
-  Fi(n, w[i] = (i32) sffix(y[i], 16, (i64) 1 << 26));
-}
-#endif
-
-static void ols_solve(fl_mdl * m, ols * o) {
-  i64 (*A)[NA] = m->A, b[NA];
-  int n = o->n, x = o->m, i, j;
-  Fi(n,
-    const i64 * h = o->rh[(o->rp + n - 1 - i) % n];
-    for (j = i; j < n; j++) A[j][i] = h[j - i];
-    b[i] = o->r[i + 1]);
-  Fj(x,
-    Fi(n, A[n + j][i] = o->c[j][i]);
-    Fi(j + 1, A[n + j][n + i] = o->g[j][i]);
-    b[n + j] = o->bx[j]);
-  ldl(m, b, n + x, o->w);
-}
-
-static INLINE void decay(i64 * c, const i32 * u, i32 v, int n, int fs) {
+static INLINE i64 ldot(const i32 * a, const i32 * b, int n) {
+  uint64_t s = 0;
   int k = 0;
-#if FM_AVX2
-  __m256i vv = _mm256_set1_epi64x(v), z = _mm256_setzero_si256(), x, t;
-  __m128i sh = _mm_cvtsi32_si128(fs);
-  for (; k + 4 <= n; k += 4) {
-    x = _mm256_loadu_si256((const void *) (c + k));
-    t = _mm256_cmpgt_epi64(z, x);
-    t = _mm256_xor_si256(_mm256_srl_epi64(_mm256_xor_si256(x, t), sh), t);
-    x = _mm256_add_epi64(x, _mm256_sub_epi64(_mm256_mul_epi32(
-          _mm256_cvtepi32_epi64(_mm_loadu_si128((const void *) (u + k))), vv),
-          t));
-    _mm256_storeu_si256((void *) (c + k), x);
-  }
-#endif
-  for (; k < n; k++) c[k] += (i64) u[k] * v - (c[k] >> fs);
-}
-
-static void ols_upd(fl_mdl * m, ols * o, const i32 * h, const i32 * g) {
-  int n = o->n, x = o->m, j, v = h[0], fs = o->fs;
-  Fj(x,
-    decay(o->c[j], h + 1, g[j], n, fs);
-    decay(o->g[j], g, g[j], j + 1, fs));
-  decay(o->bx, g, v, x, fs);
-  memcpy(o->rh[o->rp], o->r, (sz) (n + 1) * sizeof (i64));
-  o->rp = (o->rp + 1) % n;
-  decay(o->r, h, v, n + 1, fs);
-  if (++o->cnt >= 1 << o->kk) { o->cnt = 0;  ols_solve(m, o); }
-}
-
-static INLINE i64 ols_pred(const ols * o, const i32 * h, const i32 * g) {
-  i64 p = 0;
-  int j;
-  Fj(o->n, p += (i64) o->w[j] * h[j]);
-  Fj(o->m, p += (i64) o->w[o->n + j] * g[j]);
-  return p;
-}
-
-static void gls_upd(fl_mdl * m, gls * g, const i32 * u, i32 x) {
-  int i, j, n = g->n;
-  i64 b[GN];
-  Fi(n,
-    Fj(i + 1, g->r[i][j] += (i64) u[i] * u[j] - (g->r[i][j] >> GFS));
-    g->b[i] += (i64) u[i] * x - (g->b[i] >> GFS));
-  if (++g->cnt < 1 << g->k) return;
-  g->cnt = 0;
-  Fi(n, Fj(i + 1, m->A[i][j] = g->r[i][j]);  b[i] = g->b[i]);
-  ldl(m, b, n, g->w);
-}
-
-static INLINE i64 gls_pred(const gls * g, const i32 * u) {
-  i64 p = 0;
-  int i;
-  Fi(g->n, p += (i64) g->w[i] * u[i]);
-  return p >> 16;
-}
-
-static INLINE int vdot(const i16 * w, const i16 * h, int n) {
-  int j;
 #if FM_AVX2
   __m256i t = _mm256_setzero_si256();
   __m128i u;
-  for (j = 0; j + 16 <= n; j += 16)
+  for (; k + 4 <= n; k += 4)
+    t = _mm256_add_epi64(t, _mm256_mul_epi32(
+          _mm256_cvtepu32_epi64(_mm_loadu_si128((const void *) (a + k))),
+          _mm256_cvtepu32_epi64(_mm_loadu_si128((const void *) (b + k)))));
+  u = _mm_add_epi64(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
+  u = _mm_add_epi64(u, _mm_unpackhi_epi64(u, u));
+  s = (uint64_t) _mm_cvtsi128_si64(u);
+#endif
+  for (; k < n; k++) s += (uint64_t) ((i64) a[k] * b[k]);
+  return (i64) s;
+}
+
+static INLINE void lcol(i32 * l, const i64 * a, int lo, int hi, int e, i32 y) {
+  int i = lo;
+#if FM_AVX2
+  const __m256i lim = _mm256_set1_epi64x(((i64) 1 << 62) >> e),
+                nlim = _mm256_sub_epi64(_mm256_setzero_si256(), lim),
+                vy = _mm256_set1_epi64x(y),
+                bias = _mm256_set1_epi64x((i64) 1 << 61),
+                unb = _mm256_set1_epi64x((i64) 1 << 32),
+                one = _mm256_set1_epi64x((i64) 1 << 30),
+                neg = _mm256_sub_epi64(_mm256_setzero_si256(), one),
+                idx = _mm256_setr_epi32(0, 2, 4, 6, 0, 2, 4, 6);
+  const __m128i cnt = _mm_cvtsi32_si128(e);
+  for (; i + 4 <= hi; i += 4) {
+    __m256i s = _mm256_loadu_si256((const void *) (a + i));
+    s = _mm256_blendv_epi8(s, lim, _mm256_cmpgt_epi64(s, lim));
+    s = _mm256_blendv_epi8(s, nlim, _mm256_cmpgt_epi64(nlim, s));
+    s = _mm256_mul_epi32(_mm256_srli_epi64(_mm256_sll_epi64(s, cnt), 32), vy);
+    s = _mm256_sub_epi64(_mm256_srli_epi64(_mm256_add_epi64(s, bias), 29), unb);
+    s = _mm256_blendv_epi8(s, one, _mm256_cmpgt_epi64(s, one));
+    s = _mm256_blendv_epi8(s, neg, _mm256_cmpgt_epi64(neg, s));
+    _mm_storeu_si128((void *) (l + i), _mm256_castsi256_si128(
+      _mm256_permutevar8x32_epi32(s, idx)));
+  }
+#endif
+  for (; i < hi; i++) l[i] = (i32) mulr(a[i], e, y);
+}
+
+static INLINE void lsub(i64 * a, const i32 * l, int lo, int hi, i32 v) {
+  int i = lo;
+#if FM_AVX2
+  const __m256i vv = _mm256_set1_epi64x(v);
+  for (; i + 4 <= hi; i += 4)
+    _mm256_storeu_si256((void *) (a + i), _mm256_sub_epi64(
+      _mm256_loadu_si256((const void *) (a + i)), _mm256_mul_epi32(vv,
+        _mm256_cvtepu32_epi64(_mm_loadu_si128((const void *) (l + i))))));
+#endif
+  for (; i < hi; i++)
+    a[i] = (i64) ((uint64_t) a[i] - (uint64_t) ((i64) l[i] * v));
+}
+
+static void chol(fl_mdl * m, int n, int nb, i64 (*b)[NK], i32 (*w)[NK],
+                 const i64 * rd) {
+  i64 (*A)[NK] = m->A, s;
+  i32 (*L)[NK] = m->L, y[NK], z;
+  int e[NK], i, j, k, t;
+  Fj(n,
+    s = MAX(A[j][j] + rd[j], rd[j] >> 2);
+    y[j] = (i32) rsq((uint64_t) s, e + j);
+    lcol(L[j], A[j], j + 1, n, e[j], y[j]);
+    for (k = j + 1; k < n; k++) lsub(A[k], L[j], k, n, L[j][k]);
+    for (t = 0; t < nb; t++) {
+      z = (i32) mulr(b[t][j], e[j], y[j]);
+      lsub(b[t], L[j], j + 1, n, z);
+      b[t][j] = z;
+    });
+  for (t = 0; t < nb; t++)
+    for (i = n - 1; i >= 0; i--) {
+      s = b[t][i] * (1 << 24) - ldot(L[i] + i + 1, w[t] + i + 1, n - 1 - i);
+      w[t][i] = (i32) mulr(s, e[i], y[i]);
+    }
+}
+
+#define CV(a, i, j) (a)[(i) * n1 + (j)]
+
+static void ols_block(fl_mdl * m, grp * gp) {
+  int n = gp->n, n1 = n + 1, nc = gp->nc, B = 1 << m->c.ob, lam = m->c.ol,
+      ysh = MAX(m->bps - YB, 0), sc[2] = { 0, 0 }, c, d, i, j, k, t;
+  i64 (*T)[NO + 1] = m->T, (*A)[NK] = m->A, b[2][NK], rd[NK] = { 0 }, rg[2], u;
+  i32 (*hb)[OBMAX + NO + 1] = m->hb, w[2][NK];
+  Fk(nc,
+    const chs * s = m->ch + gp->c0 + k;
+    const i32 * h = s->hx + s->pos;
+    Fi(B + n1, hb[k][i] = h[i] >> ysh));
+  for (c = 0; c < (nc == 2 ? 3 : 1); c++) {
+    const i32 * x = hb[c == 1], * y = hb[c >= 1];
+    i64 * cv = gp->cv[c];
+    Fj(n1,
+      u = 0;
+      for (t = 0; t < B; t++) u += (i64) x[t] * y[t + j];
+      T[0][j] = u);
+    if (c == 2)
+      for (j = 1; j < n1; j++) {
+        u = 0;
+        for (t = 0; t < B; t++) u += (i64) x[t + j] * y[t];
+        T[j][0] = u;
+      }
+    Fi(n,
+      for (j = c == 2 ? 0 : i; j < n; j++)
+        T[i + 1][j + 1] = T[i][j] - (i64) x[i] * y[j] + (i64) x[B + i] * y[B + j]);
+    Fi(n1,
+      for (j = c == 2 ? 0 : i; j < n1; j++)
+        CV(cv, i, j) += T[i][j] - (CV(cv, i, j) >> lam));
+  }
+  u = 0;
+  Fk(nc,
+    i64 mx = 1, lv = m->ch[gp->c0 + k].lev >> (8 + ysh);
+    Fi(n1, mx = MAX(mx, CV(gp->cv[k], i, i)));
+    sc[k] = (60 - ilog64((uint64_t) mx)) >> 1;
+    u += (lv * lv) >> 16);
+  u = ((u / nc) * ORC >> 4) + 1;
+  Fk(nc, rg[k] = MIN(shs(u, 2 * sc[k]), (i64) 1 << 58));
+  Fi(n,
+    Fj(i + 1, A[j][i] = shs(CV(gp->cv[0], j + 1, i + 1), 2 * sc[0]));
+    b[0][i] = shs(CV(gp->cv[0], 0, i + 1), 2 * sc[0]);
+    rd[i] = (A[i][i] >> OREG) + rg[0] + ODMIN);
+  if (nc == 2) {
+    int s2 = sc[0] + sc[1];
+    Fi(n,
+      Fj(n, A[j][n + i] = shs(CV(gp->cv[2], j + 1, i + 1), s2));
+      Fj(i + 1, A[n + j][n + i] = shs(CV(gp->cv[1], j + 1, i + 1), 2 * sc[1]));
+      b[0][n + i] = shs(CV(gp->cv[2], 0, i + 1), s2);
+      b[1][i] = shs(CV(gp->cv[2], i + 1, 0), s2);
+      b[1][n + i] = shs(CV(gp->cv[1], 0, i + 1), 2 * sc[1]);
+      rd[n + i] = (A[n + i][n + i] >> OREG) + rg[1] + ODMIN);
+  }
+  chol(m, n * nc, nc, b, w, rd);
+  Fk(nc,
+    chs * s = m->ch + gp->c0 + k;
+    for (d = 0; d < nc; d++)
+      Fi(n,
+        i64 v = sc[d] - sc[k] > 30 ? 0 : shs(w[k][d * n + i], sc[d] - sc[k]);
+        s->w[(d ^ k) * n + i] = (i32) cl64(v, INT32_MAX)));
+}
+
+static void gsolve(fl_mdl * m, knd * g) {
+  int n = g->n, i, j, z;
+  i64 mx = 1, b[1][NK], rd[GN] = { 0 };
+  i32 w[1][NK];
+  Fi(n, mx = MAX(mx, g->c[i][i]));
+  z = (60 - ilog64((uint64_t) mx)) & ~1;
+  Fi(n,
+    Fj(i + 1, m->A[j][i] = shs(g->c[i][j], z));
+    b[0][i] = shs(g->b[i], z);
+    rd[i] = (m->A[i][i] >> GREG) + shs(GRD, CLAMP(z, 0, 40)) + ODMIN);
+  chol(m, n, 1, b, w, rd);
+  Fi(n, g->w[i] = w[0][i]);
+}
+
+static INLINE int nl_run(i16 * w, const i16 * h, int n, int g) {
+  int j;
+#if FM_AVX2
+  __m256i k = _mm256_set1_epi16((short) g), t = _mm256_setzero_si256(),
+          t2 = t, x, x2;
+  __m128i u;
+  for (j = 0; j + 32 <= n; j += 32) {
+    x = _mm256_mulhrs_epi16(_mm256_loadu_si256((const void *) (h + j + 1)), k);
+    x2 = _mm256_mulhrs_epi16(_mm256_loadu_si256((const void *) (h + j + 17)), k);
+    x = _mm256_adds_epi16(x, _mm256_loadu_si256((const void *) (w + j)));
+    x2 = _mm256_adds_epi16(x2, _mm256_loadu_si256((const void *) (w + j + 16)));
+    _mm256_storeu_si256((void *) (w + j), x);
+    _mm256_storeu_si256((void *) (w + j + 16), x2);
+    t = _mm256_add_epi32(t, _mm256_madd_epi16(x,
+          _mm256_loadu_si256((const void *) (h + j))));
+    t2 = _mm256_add_epi32(t2, _mm256_madd_epi16(x2,
+           _mm256_loadu_si256((const void *) (h + j + 16))));
+  }
+  if (j < n) {
+    x = _mm256_mulhrs_epi16(_mm256_loadu_si256((const void *) (h + j + 1)), k);
+    x = _mm256_adds_epi16(x, _mm256_loadu_si256((const void *) (w + j)));
+    _mm256_storeu_si256((void *) (w + j), x);
+    t = _mm256_add_epi32(t, _mm256_madd_epi16(x,
+          _mm256_loadu_si256((const void *) (h + j))));
+  }
+  t = _mm256_add_epi32(t, t2);
+  u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
+  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0x4E));
+  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0xB1));
+  return _mm_cvtsi128_si32(u);
+#elif FM_SSE2
+  __m128i k = _mm_set1_epi16((short) g), o = _mm_set1_epi16(1),
+          t = _mm_setzero_si128(), x;
+  for (j = 0; j < n; j += 8) {
+    __m128i y = _mm_loadu_si128((const void *) (h + j + 1));
+    x = _mm_or_si128(_mm_slli_epi16(_mm_mulhi_epi16(y, k), 2),
+                     _mm_srli_epi16(_mm_mullo_epi16(y, k), 14));
+    x = _mm_adds_epi16(_mm_srai_epi16(_mm_add_epi16(x, o), 1),
+                       _mm_loadu_si128((const void *) (w + j)));
+    _mm_storeu_si128((void *) (w + j), x);
+    t = _mm_add_epi32(t, _mm_madd_epi16(x, _mm_loadu_si128((const void *) (h + j))));
+  }
+  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0x4E));
+  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0xB1));
+  return _mm_cvtsi128_si32(t);
+#else
+  u32 t = 0;
+  Fj(n,
+    int u = w[j] + ((((h[j + 1] * g) >> 14) + 1) >> 1);
+    w[j] = (i16) CLAMP(u, -32768, 32767);
+    t += (u32) (w[j] * h[j]));
+  return (int) t;
+#endif
+}
+
+static INLINE int nl_dot(const i16 * w, const i16 * h, int n) {
+  int j;
+#if FM_AVX2
+  __m256i t = _mm256_setzero_si256(), t2 = t;
+  __m128i u;
+  for (j = 0; j + 32 <= n; j += 32) {
     t = _mm256_add_epi32(t, _mm256_madd_epi16(
           _mm256_loadu_si256((const void *) (w + j)),
           _mm256_loadu_si256((const void *) (h + j))));
-  u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
+    t2 = _mm256_add_epi32(t2, _mm256_madd_epi16(
+           _mm256_loadu_si256((const void *) (w + j + 16)),
+           _mm256_loadu_si256((const void *) (h + j + 16))));
+  }
   if (j < n)
-    u = _mm_add_epi32(u, _mm_madd_epi16(_mm_loadu_si128((const void *) (w + j)),
-                                        _mm_loadu_si128((const void *) (h + j))));
+    t = _mm256_add_epi32(t, _mm256_madd_epi16(
+          _mm256_loadu_si256((const void *) (w + j)),
+          _mm256_loadu_si256((const void *) (h + j))));
+  t = _mm256_add_epi32(t, t2);
+  u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
   u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0x4E));
   u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0xB1));
   return _mm_cvtsi128_si32(u);
@@ -474,106 +418,103 @@ static INLINE int vdot(const i16 * w, const i16 * h, int n) {
 #endif
 }
 
-static INLINE int vupd(i16 * w, const i16 * d, const i16 * h, int n, int sg) {
-  int j;
-#if FM_AVX2
-  __m256i k = _mm256_set1_epi16((short) sg), t = _mm256_setzero_si256(), x;
-  __m128i u, y;
-  for (j = 0; j + 16 <= n; j += 16) {
-    x = _mm256_add_epi16(_mm256_loadu_si256((const void *) (w + j)),
-          _mm256_mullo_epi16(_mm256_loadu_si256((const void *) (d + j)), k));
-    _mm256_storeu_si256((void *) (w + j), x);
-    t = _mm256_add_epi32(t, _mm256_madd_epi16(x,
-          _mm256_loadu_si256((const void *) (h + j))));
-  }
-  u = _mm_add_epi32(_mm256_castsi256_si128(t), _mm256_extracti128_si256(t, 1));
-  if (j < n) {
-    y = _mm_add_epi16(_mm_loadu_si128((const void *) (w + j)),
-          _mm_mullo_epi16(_mm_loadu_si128((const void *) (d + j)),
-                          _mm256_castsi256_si128(k)));
-    _mm_storeu_si128((void *) (w + j), y);
-    u = _mm_add_epi32(u, _mm_madd_epi16(y, _mm_loadu_si128((const void *) (h + j))));
-  }
-  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0x4E));
-  u = _mm_add_epi32(u, _mm_shuffle_epi32(u, 0xB1));
-  return _mm_cvtsi128_si32(u);
-#elif FM_SSE2
-  __m128i k = _mm_set1_epi16((short) sg), t = _mm_setzero_si128(), x;
-  for (j = 0; j < n; j += 8) {
-    x = _mm_add_epi16(_mm_loadu_si128((const void *) (w + j)),
-          _mm_mullo_epi16(_mm_loadu_si128((const void *) (d + j)), k));
-    _mm_storeu_si128((void *) (w + j), x);
-    t = _mm_add_epi32(t, _mm_madd_epi16(x, _mm_loadu_si128((const void *) (h + j))));
-  }
-  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0x4E));
-  t = _mm_add_epi32(t, _mm_shuffle_epi32(t, 0xB1));
-  return _mm_cvtsi128_si32(t);
-#else
-  u32 t = 0;
-  Fj(n, w[j] = (i16) (w[j] + d[j] * sg);  t += (u32) (w[j] * h[j]));
-  return (int) t;
-#endif
+static INLINE void nl_rate(nlf * f) {
+  int e;
+  uint64_t y = rsq((uint64_t) (f->pw + f->n) * (u32) f->n, &e);
+  y = y * (u32) f->mu >> (60 - e - f->qw);
+  f->g = (int) MIN(y, NGMAX);
+  f->inv = (int) (((u32) 1 << 31) / (u32) (f->ea + 128));
 }
 
-#if !FM_AVX2
-static void nl_init(nlf * f, int n, int sh) {
-  f->n = n;  f->sh = sh;  f->q = NNWIN;  f->avg = 0;  f->dt = 0;
-  f->w = xcalloc((sz) n, sizeof (i16));
-  f->h = xcalloc((sz) (NNWIN + n), sizeof (i16));
-  f->ad = xcalloc((sz) (NNWIN + n), sizeof (i16));
-}
-
-static void nl_free(nlf * f) { xfree(f->w);  xfree(f->h);  xfree(f->ad); }
-
-#endif
-
-static INLINE int nl_pred(const nlf * f) {
-  return (int) (((i64) f->dt + (1 << (f->sh - 1))) >> f->sh);
-}
-
-static INLINE void nl_upd(nlf * f, int u, int r) {
-  int q = f->q, p = q, au = ABS(u), c, sg = (r > 0) - (r < 0);
-  c = au > 3 * f->avg ? 32 : 3 * au > 4 * f->avg ? 16 : au ? 8 : 0;
-  f->avg += (au - f->avg) / 16;
+static INLINE int nl_upd(nlf * f, int v) {
+  int er = v - f->p, q = f->q, n = f->n, r;
+  r = (int) cl64(((i64) er * f->inv) >> 16, NCL);
+  f->ea += ((ABS(er) << 7) - f->ea) >> NED;
   if (!q) {
-    memcpy(f->h + NNWIN, f->h, (sz) f->n * sizeof (i16));
-    memcpy(f->ad + NNWIN, f->ad, (sz) f->n * sizeof (i16));
-    q = NNWIN;
+    memcpy(f->h + f->win, f->h, (sz) (n + 1) * sizeof (i16));
+    q = f->win;
   }
   f->q = --q;
-  f->h[q] = (i16) CLAMP(u, -32768, 32767);
-  f->dt = sg ? vupd(f->w, f->ad + p, f->h + q, f->n, sg)
-             : vdot(f->w, f->h + q, f->n);
-  f->ad[q] = (i16) (u > 0 ? c : -c);
-  f->ad[q + 1] = (i16) (f->ad[q + 1] >> 1);
-  f->ad[q + 2] = (i16) (f->ad[q + 2] >> 1);
-  f->ad[q + 8] = (i16) (f->ad[q + 8] >> 1);
+  f->h[q] = (i16) v;
+  f->pw += v * v - f->h[q + n] * f->h[q + n];
+  f->p = (nl_run(f->w, f->h + q, n, (f->g * r) >> 10) + (1 << (f->qw - 1)))
+         >> f->qw;
+  return sat16(er);
+}
+
+static void rescale(chs * s, int want) {
+  int d = want - s->lr, i, j;
+  if (s->lr >= 0 && d)
+    Fj(NS,
+      nlf * f = s->f + j;
+      if (!f->n) continue;
+      f->pw = 0;
+      Fi(f->n + 1,
+        int v = sat16(shs(f->h[f->q + i], -d));
+        f->h[f->q + i] = (i16) v;
+        if (i < f->n) f->pw += v * v);
+      f->ea = (int) MIN(shs(f->ea, -d), 1 << 23);
+      f->p = (int) cl64(shs(f->p, -d), 1 << 17));
+  s->lr = want;
+}
+
+static void level(chs * s, int bps) {
+  int w;
+  if (s->lr < 0) s->lev = (i64) 1 << (bps + 3);
+  else if (s->sum < s->lev >> 4) {
+    s->low = MAX(s->low, s->sum);
+    if (++s->nlow == NLOW) {
+      if (s->low >= 1 << 16) s->lev = s->low;
+      s->low = 0;  s->nlow = 0;
+    }
+  } else { s->low = 0;  s->nlow = 0; }
+  s->sum = 0;
+  w = MAX(ilog64((uint64_t) s->lev >> 8) - 9, 0);
+  if (s->lr < 0 || w > s->lr || w < s->lr - 1) rescale(s, w);
+}
+
+static void gscale(knd * g, int want) {
+  int sh = 2 * (g->lr - want), i, j;
+  i64 mx = 0;
+  if (g->lr >= 0 && sh) {
+    Fi(g->n, mx = MAX(mx, g->c[i][i]));
+    if (sh > 0 && ilog64((uint64_t) mx) + sh > 40)
+      sh = 40 - ilog64((uint64_t) mx);
+    Fi(g->n, Fj(g->n, g->c[i][j] = shs(g->c[i][j], sh));  g->b[i] = shs(g->b[i], sh));
+  }
+  g->lr = want;
 }
 
 #if !FM_AVX2
-static void rcm_init(rcm * r) {
-  int i, j, k;
-  memset(r, 0, sizeof *r);
-  Fi(NQ, Fj(NB, Fk(NI, r->mw[i][j][k] = k < 5 ? 65536 / 4 : 0)));
-  Fi(NQ, Fj(NB, Fk(33, r->apm[i][j][k] =
-    (u16) (acm_squash(CLAMP(k * 128 - 2048, -2047, 2047)) * 16))));
-}
+static const u8 PAIRS[FL_MAXCH + 1] = { 0, 0, 1, 1, 5, 9, 17, 33, 81 };
 
-fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh) {
+fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
   fl_mdl * m = xcalloc(1, sizeof *m);
-  int i, k;
-  m->c = *c;  m->nch = nch;  m->nsh = nsh;  m->sc = nsh;
-  Fk(nch,
-    chs * s = m->ch + k;
-    s->o.n = c->on;  s->o.m = nch > 1 ? c->om : 0;
-    s->o.kk = c->kk;  s->o.fs = c->fs;
-    s->o2.n = !c->o2 ? 0 : c->o2 >> 4 ? 4 * (c->o2 >> 4) : c->on;
-    s->o2.m = MIN(s->o.m, s->o2.n);
-    s->o2.kk = c->kk;  s->o2.fs = c->o2 & 15;
-    s->g.n = c->gn + (c->gn && c->o2);  s->g.k = c->gk;
-    if (c->gn) s->g.w[0] = 65536;
-    Fi(3, if (c->nn[i]) nl_init(s->f + i, c->nn[i], c->ns[i])));
-  rcm_init(&m->r);
+  int i, j, k, g = 0;
+  m->c = *c;  m->nch = nch;  m->bps = bps;
+  for (k = 0; k < nch; g++) {
+    grp * gp = m->g + g;
+    gp->nc = 1 + (PAIRS[nch] >> k & 1);
+    gp->n = gp->nc == 2 ? c->on : c->o1;
+    gp->c0 = k;
+    Fi(gp->nc == 2 ? 3 : 1,
+      gp->cv[i] = xcalloc((sz) (gp->n + 1) * (sz) (gp->n + 1), sizeof (i64)));
+    Fi(3, gp->kd[i].lr = -1;  gp->kd[i].n = NS + 1 + (i > 0));
+    Fj(gp->nc,
+      chs * s = m->ch + k++;
+      s->lr = -1;
+      Fi(NS,
+        nlf * f = s->f + i;
+        if (!c->nn[i]) continue;
+        f->n = c->nn[i];  f->qw = NQW[i];  f->mu = NMU[i];
+        f->win = f->q = MAX(NNWIN, f->n + 1);
+        f->w = xcalloc((sz) f->n, sizeof (i16));
+        f->h = xcalloc((sz) (f->win + f->n + 1), sizeof (i16))));
+  }
+  m->ng = g;
+  m->t1 = xcalloc(GCTX, sizeof (u32));
+  m->t2 = xcalloc(GCTX, sizeof (u32));
+  Fi(KLOW, Fj(VJ + 1, Fk(NM, m->vw[i][j][k] = WINIT)));
 #if defined(HAVE_AVX2)
   m->avx = blr_cpu_avx2();
 #endif
@@ -583,191 +524,237 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh) {
 void fl_mdl_free(fl_mdl * m) {
   int i, k;
   if (!m) return;
-  Fk(m->nch, Fi(3, if (m->ch[k].f[i].n) nl_free(m->ch[k].f + i)));
+  Fk(m->nch,
+    Fi(NS, xfree(m->ch[k].f[i].w);  xfree(m->ch[k].f[i].h));
+    Fi(3, xfree(m->g[k].cv[i])));
+  xfree(m->t1);  xfree(m->t2);
   xfree(m);
 }
 
 #endif
 
-static INLINE int qlog(i32 e) {
-  u32 v = (u32) e + 1, b = blr_ilog(v);
-  int q = b < 2 ? 0 : (int) (2 * b - 3 + (v >> (b - 2) & 1));
-  return MIN(q, NQ - 1);
-}
+#if FM_AVX2
+void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
+              const fl_hint * hint, i32 * v, const int * bps);
+#elif defined(HAVE_AVX2)
+void fl_mdl_group_avx2(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
+                       const fl_hint * hint, i32 * v, const int * bps);
+#endif
 
-static INLINE int mixbit(fl_rc * c, u32 ** cs, int nc, i32 * w, u16 * apm,
-                         int bit) {
-  int st[NI], p, err, i, d;
-  i64 dot = 0;
-  Fi(nc, st[i] = acm_str[(65536 - rc_packed_prob(*cs[i])) >> 4]);
-  st[nc] = 256;
-  Fi(nc + 1, dot += (i64) w[i] * st[i]);
-  d = (int) cl64(dot >> 16, 2047);
-  p = acm_squash(d);
-  if (apm) {
-    u32 u = (u32) (d + 2048), k = u >> 7, a = u & 127;
-    int pa = (int) ((apm[k] * (128 - a) + apm[k + 1] * a) >> 11);
-    int pf = (p * 3 + pa + 2) >> 2;
-    bit = fl_bitp(c, (u32) CLAMP(65536 - pf * 16, 32, 65504), bit);
-    { int t = bit ? 65535 : 0;
-      apm[k] = (u16) (apm[k] + ((t - apm[k]) * (128 - (int) a) >> 13));
-      apm[k + 1] = (u16) (apm[k + 1] + ((t - apm[k + 1]) * (int) a >> 13)); }
-  } else bit = fl_bitp(c, (u32) CLAMP(65536 - p * 16, 32, 65504), bit);
-  err = ((bit << 12) - p) * 2;
-  Fi(nc + 1, w[i] = CLAMP(w[i] + ((st[i] * err) >> 14), -WMX, WMX));
-  Fi(nc, *cs[i] = rc_adapt_packed(*cs[i], i ? 255 : FL_LIM, bit));
+#define SC(v) ((i32) cl64(shs((v) * 8, -lm), XLIM))
+
+static INLINE int gbit(fl_rc * c, u32 * x, u32 * y, int bit) {
+  u32 p = (rc_packed_prob(*x) + rc_packed_prob(*y) + 1) >> 1;
+  bit = fl_bitp(c, CLAMP(p, 32, 65504), bit);
+  *x = rc_adapt_packed(*x, GLIM, bit);
+  *y = rc_adapt_packed(*y, GLIM, bit);
   return bit;
 }
 
-static INLINE int cbit(fl_rc * c, u32 * s, int bit) {
-  return fl_bit(c, s, bit);
+static INLINE int mbit(fl_rc * c, u32 ** cs, int n, i32 * w, int bit) {
+  int st[NM], p, err, i;
+  i64 dot = 0;
+  Fi(n, st[i] = acm_str[(65536 - rc_packed_prob(*cs[i])) >> 4];
+        dot += (i64) w[i] * st[i]);
+  p = acm_squash((int) cl64(dot >> 16, 2047));
+  bit = fl_bitp(c, (u32) CLAMP(65536 - p * 16, 32, 65504), bit);
+  err = ((bit << 12) - p) * 2;
+  Fi(n, w[i] = CLAMP(w[i] + ((st[i] * err) >> 14), -WMX, WMX);
+        *cs[i] = rc_adapt_packed(*cs[i], GLIM, bit));
+  return bit;
 }
 
-#if FM_AVX2
-i32 FM_SAMPLE(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
-              int bps);
-#elif defined(HAVE_AVX2)
-i32 fl_mdl_sample_avx2(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint,
-                       i32 x, int bps);
-#endif
+static INLINE int flog8(i64 v) {
+  int n = ilog64((uint64_t) v);
+  return n < 4 ? (int) v : n * 8 + (int) ((v >> (n - 4)) & 7);
+}
+
+static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
+                         i32 x, int bps, i64 p) {
+  int dec = rc->d != NULL, k, r1, r2, r3, l2, base, set, up = 0, j, kj, b, fr,
+      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v = x >> t;
+  u32 d = 0, tt = 0, * t1, * t2, * cs[NM];
+  i64 pi, e;
+  int c1, c2, low;
+  if (hint.on == 2) {
+    s->v2 = s->v1;  s->v1 = (int) hint.v >> t;
+    return (i32) hint.v;
+  }
+  p >>= t;
+  pi = p >> 8;  fr = (int) (p & 255);
+  k = CLAMP(ilog64((uint64_t) (s->a1 + 2 * s->a2 + s->a3) >> KSH) - 1, 0,
+            KMAX);
+  base = (k + 12) * 8;
+  l2 = flog8(s->a2 + EBIAS) - base;
+  r1 = CLAMP((flog8(s->a1 + EBIAS) - base) >> 1, 1 - GR, GR - 1) + GR;
+  r2 = CLAMP(l2, 1 - GR, GR - 1) + GR;
+  r3 = CLAMP(flog8(s->a3 + EBIAS) - base, 1 - GR, GR - 1) + GR;
+  if (!dec) {
+    up = v > pi;
+    d = up ? (u32) v - (u32) pi - 1 : (u32) pi - (u32) v;
+  }
+  low = k < KLOW;
+  c1 = (int) cl64(s->v1 - pi, VR) + VR;
+  c2 = (int) cl64(s->v2 - pi, VR) + VR;
+  FL_SITE(P_LSIGN);
+  if (k >= 3) up = fl_bit(rc, &m->gs[2][s->ls], up);
+  else if (low) {
+    cs[0] = &m->gs[0][k * 32 + (fr >> 5) * 4 + CLAMP(l2 >> 2, -1, 1) + 1];
+    cs[1] = &m->vs[k][c1][c2];
+    up = mbit(rc, cs, 2, m->vw[k][VJ], up);
+  } else up = fl_bit(rc, &m->gs[k > 1][(k > 1 ? 0 : k * 32) + (fr >> 5) * 4 +
+                                       CLAMP(l2 >> 2, -1, 1) + 1], up);
+  s->ls = 1 + up;
+  set = k >= 2 ? 0 : 1 + k * 4 + (up ? fr >> 6 : 3 - (fr >> 6));
+  t1 = m->t1 + ((set * 2 * GR + r2) * 2 * GR + r1) * GQ;
+  t2 = m->t2 + ((set * 2 * GR + r2) * 2 * GR + r3) * GQ;
+  FL_SITE(P_LLEN);
+  for (j = 0, kj = k;;) {
+    int q = MIN(j, GQ - 1);
+    if (low) {
+      cs[0] = t1 + q;  cs[1] = t2 + q;
+      cs[2] = &m->vt[k][up][c1][c2][MIN(j, VJ - 1)];
+      b = mbit(rc, cs, 3, m->vw[k][MIN(j, VJ - 1)], d - tt >= (u32) 1 << kj);
+    } else b = gbit(rc, t1 + q, t2 + q, d - tt >= (u32) 1 << kj);
+    if (!b) break;
+    tt += (u32) 1 << kj;
+    j++;
+    if (j >= GGROW && !(j & 1) && kj < KMAX + 1) kj++;
+    FATAL_UNLESS(j <= GSTEPS, "corrupt FLAC sample");
+  }
+  FL_SITE(P_LMANT);
+  if (kj) {
+    u32 rem = d - tt;
+    b = fl_bit(rc, &m->gm[MIN(j, GMJ - 1)][(l2 + 4 * GML - 1) & (GML - 1)],
+               (int) (rem >> (kj - 1) & 1));
+    tt += (u32) b << (kj - 1);
+    if (kj > 1)
+      tt += (u32) fl_raw(rc, rem & (((u32) 1 << (kj - 1)) - 1), kj - 1);
+  }
+  if (dec) {
+    v = (int) (up ? (u32) pi + 1 + tt : (u32) pi - tt);
+    v = CLAMP(v, lo, hi);
+  }
+  e = (i64) v * 256 - p;
+  e = ABS(e) * (1 << EQ);
+  s->a1 += (e - s->a1) >> ED1;
+  s->a2 += (e - s->a2) >> ED2;
+  s->a3 += (e - s->a3) >> ED3;
+  s->v2 = s->v1;  s->v1 = v;
+  return (i32) ((u32) v << t);
+}
 
 #if !FM_AVX2
 static INLINE
 #endif
-i32 FM_SAMPLE(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
-              int bps) {
-  chs * s = m->ch + ch;
-  ols * o = &s->o;
-  rcm * r = &m->r;
-  const i32 * h = s->hx + s->pos;
-  const i32 * g = NULL;
-  i32 gu[GN];
-  i64 po, po2;
-  int j, base, P16, P, f, fl, e = 0, a = 0, b = 0, pn[3], u, sg = 0,
-      sc = m->sc, q1 = qlog(s->ef), q2 = qlog(s->es), q3 = qlog(s->eu),
-      lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v, pb;
-  if (o->m) {
-    int rf = ch ? ch - 1 : 1;
-    g = m->ch[rf].hx + m->ch[rf].pos;
+void FM_GROUP(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
+              const fl_hint * hin, i32 * v, const int * bps) {
+  grp * gp = m->g + gi;
+  fl_hint hint[2];
+  chs * s0 = m->ch + gp->c0;
+  i64 p1[2], pb[2], qs[2][NS], y[2], ef = 0;
+  int nc = gp->nc, n = gp->n, lm = 0, c, i, j;
+  Fi(nc, hint[i] = hin[i]);
+  if (!(gp->k & 255)) Fi(nc, level(s0 + i, m->bps));
+  if (!(gp->k & 15)) Fi(nc, Fj(NS, if (s0[i].f[j].n) nl_rate(s0[i].f + j)));
+  for (c = 0; c < nc; c++) {
+    const chs * s = s0 + c;
+    const i32 * h = s->hx + s->pos;
+    i64 d = ldot(s->w, h, n);
+    if (nc == 2) d += ldot(s->w + n, s0[1 - c].hx + s0[1 - c].pos, n);
+    p1[c] = cl64(d >> 16, (i64) 1 << (m->bps + 9));
+    pb[c] = p1[c];
+    Fj(NS, qs[c][j] = s->f[j].n ? (i64) s->f[j].p * ((i64) 1 << s->lr) : 0;
+           pb[c] += qs[c][j]);
+    lm = MAX(lm, s->lr);
   }
-  po = o->n ? ols_pred(o, h, g) : (i64) h[0] * 65536;
-  po = cl64(po, (i64) 1 << 40);
-  po2 = s->o2.n ? cl64(ols_pred(&s->o2, h, g), (i64) 1 << 40) : po;
-  base = (int) CLAMP((po + 32768) >> 16, -(1 << 25), 1 << 25);
-  P16 = (int) (po >> 12);
-  Fj(3, pn[j] = s->f[j].n ? nl_pred(s->f + j) * (1 << m->nsh) : 0;
-        P16 += pn[j] * 16);
-  if (s->g.n) {
-    gu[0] = P16 >> sc;  gu[1] = (int) (po >> 12) >> sc;
-    gu[2] = h[0] * 16 >> sc;  gu[3] = h[1] * 16 >> sc;
-    gu[4] = (hint.on ? (int) CLAMP(hint.v * 16, -(1 << 29), 1 << 29) : P16)
-            >> sc;
-    gu[5] = (int) (po2 >> 12) >> sc;
-    P16 = (int) cl64(gls_pred(&s->g, gu) * ((i64) 1 << sc), (i64) 1 << 29);
-  }
-  pb = P16;
-  if (hint.on == 2) v = (int) hint.v >> t;
-  else {
-    int pv16 = P16 >> t, dq, cx;
-    P = (pv16 + 8) >> 4;
-    P = CLAMP(P, lo, hi);
-    f = CLAMP(pv16 - 16 * P, -127, 127);
-    fl = f < 0;
-    if (hint.on) {
-      i64 dd = hint.v * 16 - P16;
-      dd = (dd < 0 ? -dd : dd) >> t >> 4;
-      dq = MIN((int) blr_ilog64((uint64_t) dd), 15);
-    } else dq = 0;
-    cx = MIN((int) blr_ilog((u32) s->fe >> t >> 5), 15);
-    if (!rc->d) {
-      v = x >> t;
-      e = v - P;
-      if (fl) e = -e;
-      a = ABS(e);
-      b = (int) blr_ilog((u32) a);
+  for (c = 0; c < nc; c++) {
+    knd * g = gp->kd + (c ? 1 + md : 0);
+    i32 xs[GN], es;
+    i64 base = c && md ? pb[0] - pb[1] : pb[c], p, cor = 0,
+        lim = (i64) 1 << (bps[c] + 7);
+    if (hint[c].on & FL_HREL) {
+      hint[c].on &= ~FL_HREL;  hint[c].v = v[0] - hint[c].v;
     }
-    FL_SITE(P_LLEN);
-    { u32 node = 1, * cs[5];
-      int nc = 5, l = 0, hb = NB;
-      while (hb - l > 1) {
-        int mid = l + (hb - l) / 2, bit;
-        cs[0] = &r->bt[q1][node];
-        cs[1] = &r->b1[q2][MIN(s->b1, NB - 1)][node];
-        cs[2] = &r->b2[q3][MIN((int) blr_ilog((u32) ABS(f)), 15)][node];
-        cs[3] = &r->b3[dq][q1 >> 2][node];
-        cs[4] = &r->b4[hint.on != 0][cx][q1 >> 2][node];
-        bit = mixbit(rc, cs, nc, r->mw[q1][node],
-                     m->c.sse ? r->apm[q1][node] : NULL, b >= mid);
-        if (bit) l = mid; else hb = mid;
-        node = node * 2 + (u32) bit;
-      }
-      b = l; }
-    if (rc->d) FATAL_UNLESS(b <= bps + 2 - t, "corrupt FLAC sample");
-    FL_SITE(P_LMANT);
-    if (b > 1) {
-      int nb = b - 1, vv = 2, bit;
-      bit = cbit(rc, &r->mt[b][q1][0], a >> (nb - 1) & 1);
-      vv += bit;
-      if (nb > 1) {
-        bit = cbit(rc, &r->mt[b][q1][2 + bit], a >> (nb - 2) & 1);
-        vv = vv * 2 + bit;
-        if (nb > 2)
-          vv = (int) ((u32) vv << (nb - 2) |
-                      (u32) fl_raw(rc, (u32) a & ((1u << (nb - 2)) - 1),
-                                   nb - 2));
-      }
-      a = vv;
-    } else a = b;
-    FL_SITE(P_LSIGN);
-    if (a) sg = cbit(rc, &r->sg[MIN(b, 7)][MIN(ABS(f) >> 3, 15)][s->s1],
-                     e < 0);
-    e = sg ? -a : a;
-    if (fl) e = -e;
-    v = P + e;
-    if (rc->d) v = CLAMP(v, lo, hi);
-    b = (int) blr_ilog((u32) a);
-    { int a32 = MIN(a, 1 << 25) * 32;
-      s->ef += (a32 - s->ef) >> 2;
-      s->es += (a32 - s->es) >> 4;
-      s->eu += (a32 - s->eu) >> 7; }
-    s->b1 = b;
+    if (g->lr != lm) gscale(g, lm);
+    xs[0] = hint[c].on ? SC(hint[c].v * 256 - base) : 0;
+    Fj(NS, xs[1 + j] = SC(c && md ? qs[0][j] - qs[1][j] : qs[c][j]));
+    xs[1 + NS] = c ? SC(ef) : 0;
+    Fj(g->n, cor += (i64) g->w[j] * xs[j]);
+    p = cl64(base + (((cor >> 16) * ((i64) 1 << lm)) >> 11), lim);
+    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], p);
+    ef = (i64) v[c] * 256 - p;
+    es = SC((i64) v[c] * 256 - base);
+    Fi(g->n, Fj(i + 1, g->c[i][j] += (i64) xs[i] * xs[j]);
+             g->b[i] += (i64) xs[i] * es);
+    if (!(++g->cnt & ((1 << GK) - 1))) {
+      gsolve(m, g);
+      Fi(g->n, Fj(i + 1, g->c[i][j] -= g->c[i][j] >> (GSD - GK));
+               g->b[i] -= g->b[i] >> (GSD - GK));
+    }
   }
-  x = (i32) ((u32) v << t);
-  { i32 d = x * 16 - pb;
-    s->s1 = d > 8 ? 1 : d < -8 ? 2 : 0; }
-  if (hint.on) {
-    i64 d = x - hint.v;
-    d = ABS(d);
-    s->fe += (int) ((MIN(d, 1 << 24) * 32 - s->fe) >> 4);
+  y[0] = v[0];
+  if (nc == 2) y[1] = md ? (i64) v[0] - v[1] : v[1];
+  for (c = 0; c < nc; c++) {
+    chs * s = s0 + c;
+    i64 e = y[c] * 256 - p1[c], ae = ABS(e);
+    int u;
+    s->pos = (s->pos + HN - 1) & (HN - 1);
+    s->hx[s->pos] = s->hx[s->pos + HN] = (i32) y[c];
+    s->sum += ae;
+    s->lev += (ae * 256 - s->lev) >> 10;
+    u = sat16(e >> s->lr);
+    Fj(NS, if (s->f[j].n) u = nl_upd(s->f + j, u));
   }
-  m->cur[ch] = x;
-  s->pos = (s->pos + HN - 1) & (HN - 1);
-  s->hx[s->pos] = s->hx[s->pos + HN] = x;
-  h = s->hx + s->pos;
-  if (o->n) ols_upd(m, o, h, g);
-  if (s->o2.n) ols_upd(m, &s->o2, h, g);
-  u = (x - base) >> m->nsh;
-  Fj(3, if (s->f[j].n) {
-    int pj = pn[j] >> m->nsh;
-    nl_upd(s->f + j, u, u - pj);
-    u -= pj;
-  });
-  if (s->g.n) gls_upd(m, &s->g, gu, x * 16 >> sc);
-  return x;
+  gp->k = (gp->k + 1) & 255;
+  if (++gp->fill == 1 << m->c.ob) {
+    gp->fill = 0;
+    ols_block(m, gp);
+  }
 }
 
 #if !FM_AVX2
-i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint hint, i32 x,
-                  int bps) {
-#if defined(HAVE_AVX2)
-  if (m->avx) return fl_mdl_sample_avx2(m, rc, ch, t, hint, x, bps);
-#endif
-  return sample(m, rc, ch, t, hint, x, bps);
+int fl_mdl_groups(const fl_mdl * m) { return m->ng; }
+
+void fl_mdl_skip(fl_mdl * m, int gi, const i32 * a, const i32 * b, u32 n,
+                 int inc) {
+  const grp * gp = m->g + gi;
+  const i32 * y[2];
+  u32 i;
+  int c, j, k;
+  y[0] = a;  y[1] = b;
+  Fk(gp->nc,
+    chs * s = m->ch + gp->c0 + k;
+    for (i = n > HN ? n - HN : 0; i < n; i++) {
+      s->pos = (s->pos + HN - 1) & (HN - 1);
+      s->hx[s->pos] = s->hx[s->pos + HN] = y[k][i * (u32) inc];
+    }
+    Fj(NS,
+      nlf * f = s->f + j;
+      if (!f->n) continue;
+      for (i = 0; i < MIN(n, (u32) f->n + 1); i++) {
+        if (!f->q) {
+          memcpy(f->h + f->win, f->h, (sz) (f->n + 1) * sizeof (i16));
+          f->q = f->win;
+        }
+        f->h[--f->q] = 0;
+      }
+      f->pw = 0;
+      for (c = 0; c < f->n; c++) f->pw += f->h[f->q + c] * f->h[f->q + c];
+      f->p = (nl_dot(f->w, f->h + f->q, f->n) + (1 << (f->qw - 1)))
+             >> f->qw));
 }
 
-void fl_mdl_known(fl_mdl * m, int ch, i32 x) {
-  fl_hint h;
-  h.on = 2;  h.v = x;
-  fl_mdl_sample(m, NULL, ch, 0, h, x, 24);
+int fl_mdl_span(const fl_mdl * m, int gi, int * c0) {
+  *c0 = m->g[gi].c0;
+  return m->g[gi].nc;
+}
+
+void fl_mdl_group(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
+                  const fl_hint * hint, i32 * v, const int * bps) {
+#if defined(HAVE_AVX2)
+  if (m->avx) { fl_mdl_group_avx2(m, rc, gi, md, t, hint, v, bps);  return; }
+#endif
+  group(m, rc, gi, md, t, hint, v, bps);
 }
 #endif

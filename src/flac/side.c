@@ -20,7 +20,8 @@ typedef struct { u32 z[2], s[2], b[32], m[32][2]; } gctx;
 
 struct fl_side {
   fl_mdl * m;
-  int si_bps;
+  const fl_cfg * c;
+  int si_bps, mn, mb;
   u32 strat[2], bsc[16][16], src[16][16], chc[16][16], ssc[8][8];
   u32 bsv[2], srxv[2], numok[2], crc8[2], crc16[2];
   u32 typ[FL_MAXCH][4][4], ofix[6][8], olpc[33][32], wst[FL_MAXCH][32][32],
@@ -29,15 +30,17 @@ struct fl_side {
   gctx cv, cf[2][8];
   uint64_t sums[1 << FL_MAXPO];
   fl_frame pf;
-  int have, pt[FL_MAXCH];
+  int have, pt[FL_MAXCH], ptw[FL_MAXCH];
+  u32 tw[FL_MAXCH][8][8];
   i32 pcv[FL_MAXCH];
 };
 
 fl_side * fl_side_new(int cfg, int nch, int si_bps) {
   fl_side * S = xcalloc(1, sizeof *S);
-  int nsh = 0;
-  if (si_bps > 16) nsh = (si_bps - 16) / 2;
-  S->m = fl_mdl_new(fl_cfg_of(cfg), CLAMP(nch, 1, FL_MAXCH), nsh);
+  S->c = fl_cfg_of(cfg);
+  S->mn = CLAMP(nch, 1, FL_MAXCH);
+  S->mb = CLAMP(si_bps, 4, FL_MAXBPS);
+  S->m = fl_mdl_new(S->c, S->mn, S->mb);
   S->si_bps = si_bps;
   return S;
 }
@@ -86,35 +89,37 @@ static INLINE int sub_hint(const fl_sub * s, const i32 * sig, u32 n, i64 * p) {
   return 1;
 }
 
-static INLINE fl_hint map_hint(const fl_frame * f, fl_blk * k, int c, u32 n) {
-  fl_hint h;
+static INLINE void pair_hint(const fl_frame * f, const fl_blk * k, u32 n,
+                             fl_hint * h) {
   i64 a = 0, b = 0;
-  int ha, hb;
-  h.on = 0;  h.v = 0;
-  if (f->chc < 8) {
-    h.on = sub_hint(f->sub + c, k->sig[c], n, &a);  h.v = a;
-    return h;
-  }
-  ha = sub_hint(f->sub, k->sig[0], n, &a);
-  hb = sub_hint(f->sub + 1, k->sig[1], n, &b);
+  int ha = sub_hint(f->sub, k->sig[0], n, &a),
+      hb = sub_hint(f->sub + 1, k->sig[1], n, &b);
+  h[0].on = MIN(ha, hb);
   switch (f->chc) {
-  case FC_LS:
-    if (!c) { h.on = ha;  h.v = a; }
-    else if (hb) { h.on = hb;  h.v = k->x[0][n] - b; }
-    break;
-  case FC_RS:
-    if (c) { h.on = hb;  h.v = b; }
-    else if (ha && hb) { h.on = MIN(ha, hb);  h.v = a + b; }
-    break;
-  default:
-    if (c) { if (hb) { h.on = hb;  h.v = k->x[0][n] - b; } }
-    else if (ha && hb) {
-      i64 m2 = a * 2 + (b & 1);
-      h.on = MIN(ha, hb);  h.v = (m2 + b) >> 1;
-    }
+  case FC_LS: h[0].on = ha;  h[0].v = a;  h[1].on = hb;  h[1].v = b;  break;
+  case FC_RS: h[0].v = a + b;  h[1].on = ha;  h[1].v = a;  break;
+  default: h[0].v = (a * 2 + (b & 1) + b) >> 1;  h[1].on = hb;  h[1].v = b;
   }
-  if (h.on && (h.v < INT32_MIN || h.v > INT32_MAX)) h.on = 0;
-  return h;
+}
+
+static int left_floor(const fl_frame * f) {
+  int w0 = f->sub[0].wasted, w1 = f->sub[1].wasted;
+  return f->chc == FC_LS ? w0 : f->chc == FC_RS ? MIN(w0, w1)
+       : w1 ? MIN(w0, w1 - 1) : 0;
+}
+
+static void left_right(const fl_frame * f, i32 a, i32 b, i32 * l, i32 * r) {
+  switch (f->chc) {
+  case FC_LS: *l = a;  *r = a - b;  break;
+  case FC_RS: *l = a + b;  *r = b;  break;
+  default: *l = (i32) (((i64) a * 2 + (b & 1) + b) >> 1);  *r = *l - b;
+  }
+}
+
+static int twin_of(const fl_blk * k, int c) {
+  int j;
+  Fj(c, if (!memcmp(k->sig[j], k->sig[c], k->f.bs * sizeof (i32))) return j + 1);
+  return 0;
 }
 
 static int tz_of(const i32 * x, u32 bs, int bps) {
@@ -123,16 +128,6 @@ static int tz_of(const i32 * x, u32 bs, int bps) {
   Fi(bs, o |= (u32) x[i]);
   while (t < bps - 1 && !(o >> t & 1)) t++;
   return t;
-}
-
-static int tz_floor(const fl_frame * f, int c) {
-  int w0 = f->sub[0].wasted, w1 = f->nch > 1 ? f->sub[1].wasted : 0;
-  if (f->chc < 8) return f->sub[c].wasted;
-  switch (f->chc) {
-  case FC_LS: return c ? MIN(w0, w1) : w0;
-  case FC_RS: return c ? w1 : MIN(w0, w1);
-  }
-  return w1 ? MIN(w0, w1 - 1) : 0;
 }
 
 static int k_est(u32 n, uint64_t sum, int lim) {
@@ -316,41 +311,101 @@ static void code_head(fl_side * S, fl_rc * rc, fl_frame * f) {
 
 void fl_side_frame(fl_side * S, fl_rc * rc, fl_blk * k) {
   fl_frame * f = &k->f;
-  int c, t[FL_MAXCH], dec = rc->d != NULL;
-  u32 n;
+  int c, g, j, ng, nc, c0, st, sd, t[FL_MAXCH], bps[FL_MAXCH], tw[FL_MAXCH], kn[FL_MAXCH],
+      skip[FL_MAXCH], gn[FL_MAXCH], gc[FL_MAXCH], dec = rc->d != NULL;
+  u32 n, i;
   FL_SITE(P_LHEAD);
   code_head(S, rc, f);
+  if (f->nch != S->mn || f->bps != S->mb) {
+    fl_mdl_free(S->m);
+    S->mn = f->nch;  S->mb = f->bps;
+    S->m = fl_mdl_new(S->c, S->mn, S->mb);
+  }
   FL_SITE(P_LSUB);
   for (c = 0; c < f->nch; c++) code_sub(S, rc, f, c);
   FL_SITE(P_LSUB);
+  st = f->chc >= 8;
+  sd = f->chc != FC_RS;
   for (c = 0; c < f->nch; c++) {
-    int fl = MIN(tz_floor(f, c), 25), cc = MIN(c, FL_MAXCH - 1),
-        pt = MIN(S->pt[cc], 25);
-    if (!dec) t[c] = tz_of(k->x[c], f->bs, f->bps);
+    int cc = MIN(c, FL_MAXCH - 1);
+    tw[c] = 0;
+    if (st || !c) continue;
+    if (!dec) tw[c] = twin_of(k, c);
+    tw[c] = (int) fl_sym(rc, S->tw[cc][S->ptw[cc]], 3, (u32) tw[c]);
+    if (dec) FATAL_UNLESS(tw[c] <= c && (!tw[c] || !tw[tw[c] - 1]),
+                          "corrupt FLAC twin channel");
+    S->ptw[cc] = tw[c];
+  }
+  for (c = 0; c < f->nch; c++) {
+    const fl_sub * s = f->sub + (st && c ? sd : c);
+    int fl = MIN(st && !c ? left_floor(f) : s->wasted, 25),
+        cc = MIN(c, FL_MAXCH - 1), pt = MIN(S->pt[cc], 25);
+    bps[c] = f->bps + (st && c);
+    kn[c] = st ? f->sub[0].type == FT_CONST && f->sub[1].type == FT_CONST
+               : tw[c] || s->type == FT_CONST;
+    t[c] = 0;
+    if (kn[c]) continue;
+    if (!dec) t[c] = tz_of(!st ? k->sig[c] : c ? k->sig[sd] : k->x[0], f->bs,
+                           bps[c]);
     t[c] = (int) fl_sym(rc, S->tz[fl][pt], 5, (u32) t[c]);
-    if (dec) FATAL_UNLESS(t[c] < f->bps, "corrupt FLAC sample shift");
+    if (dec) FATAL_UNLESS(t[c] < bps[c], "corrupt FLAC sample shift");
     S->pt[cc] = t[c];
   }
-  for (n = 0; n < f->bs; n++) {
-    for (c = 0; c < f->nch; c++) {
-      fl_hint h = map_hint(f, k, c, n);
-      i32 x = fl_mdl_sample(S->m, rc, c, t[c], h, dec ? 0 : k->x[c][n],
-                            f->bps);
-      FATAL_UNLESS(dec || x == k->x[c][n], "internal: FLAC sample mismatch");
-      k->x[c][n] = x;
+  ng = fl_mdl_groups(S->m);
+  for (g = 0; g < ng; g++) {
+    nc = gn[g] = fl_mdl_span(S->m, g, &c0);
+    gc[g] = c0;
+    skip[g] = kn[c0] && (nc == 1 || kn[c0 + 1]);
+    if (!skip[g] || !dec) continue;
+    for (c = c0; c < c0 + nc; c++) {
+      const fl_sub * s = f->sub + c;
+      i32 cv = (i32) ((u32) s->cval << s->wasted);
+      if (s->type == FT_CONST && !tw[c]) Fi(f->bs, k->sig[c][i] = cv);
     }
-    if (dec) {
-      if (f->chc < 8) for (c = 0; c < f->nch; c++) k->sig[c][n] = k->x[c][n];
-      else {
-        i32 l = k->x[0][n], r = k->x[1][n];
-        switch (f->chc) {
-        case FC_LS: k->sig[0][n] = l;  k->sig[1][n] = l - r;  break;
-        case FC_RS: k->sig[0][n] = l - r;  k->sig[1][n] = r;  break;
-        default: k->sig[0][n] = (i32) (((i64) l + r) >> 1);
-                 k->sig[1][n] = l - r;
+  }
+  for (n = 0; n < f->bs; n++)
+    for (g = 0; g < ng; g++) {
+      fl_hint h[2];
+      i32 v[2];
+      if (skip[g]) continue;
+      nc = gn[g];  c0 = gc[g];
+      if (st) {
+        v[0] = dec ? 0 : k->x[0][n];  v[1] = dec ? 0 : k->sig[sd][n];
+        pair_hint(f, k, n, h);
+        fl_mdl_group(S->m, rc, g, 1, t, h, v, bps);
+        FATAL_UNLESS(dec || (v[0] == k->x[0][n] && v[1] == k->sig[sd][n]),
+                     "internal: FLAC sample mismatch");
+        if (dec) {
+          i32 l = v[0], r = l - v[1];
+          k->sig[sd][n] = v[1];
+          k->sig[!sd][n] = f->chc == FC_LS ? l : f->chc == FC_RS ? r
+                         : (i32) (((i64) l + r) >> 1);
         }
+        continue;
       }
+      Fj(nc,
+        int src = tw[c0 + j] - 1;
+        h[j].v = 0;
+        if (src >= c0) h[j].on = 2 | FL_HREL;
+        else if (src >= 0) { h[j].on = 2;  h[j].v = k->sig[src][n]; }
+        else h[j].on = sub_hint(f->sub + c0 + j, k->sig[c0 + j], n, &h[j].v);
+        v[j] = dec ? 0 : k->sig[c0 + j][n]);
+      fl_mdl_group(S->m, rc, g, 0, t + c0, h, v, bps + c0);
+      Fj(nc,
+        FATAL_UNLESS(dec || v[j] == k->sig[c0 + j][n],
+                     "internal: FLAC sample mismatch");
+        k->sig[c0 + j][n] = v[j]);
     }
+  for (g = 0; g < ng; g++) {
+    i32 l, r;
+    if (!skip[g]) continue;
+    nc = gn[g];  c0 = gc[g];
+    if (dec) Fj(nc, if (tw[c0 + j])
+      memcpy(k->sig[c0 + j], k->sig[tw[c0 + j] - 1], f->bs * sizeof (i32)));
+    if (st) {
+      left_right(f, k->sig[0][0], k->sig[1][0], &l, &r);
+      fl_mdl_skip(S->m, g, &l, &r, f->bs, 0);
+    } else fl_mdl_skip(S->m, g, k->sig[c0], k->sig[c0 + nc - 1], f->bs, 1);
   }
   for (c = 0; c < f->nch; c++) {
     fl_sub * s = f->sub + c;

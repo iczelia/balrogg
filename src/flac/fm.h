@@ -62,23 +62,28 @@ static INLINE u32 fl_num(fl_rc * c, model * m, u32 v) {
   return v;
 }
 
+#define FL_NS 4
+
 typedef struct {
-  u8 on, om, kk, fs;
-  u16 nn[3];
-  u8 ns[3];
-  u8 gn, gk, sse, o2;
+  u8 on, o1, ob, ol;
+  u16 nn[FL_NS];
 } fl_cfg;
 
 typedef struct fl_mdl fl_mdl;
 
 const fl_cfg * fl_cfg_of(int cfg);
-fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int nsh);
+fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps);
 void fl_mdl_free(fl_mdl * m);
+
+#define FL_HREL 4
 
 typedef struct { int on;  int64_t v; } fl_hint;
 
-i32 fl_mdl_sample(fl_mdl * m, fl_rc * rc, int ch, int t, fl_hint h, i32 x,
-                  int bps);
-void fl_mdl_known(fl_mdl * m, int ch, i32 x);
+int fl_mdl_groups(const fl_mdl * m);
+int fl_mdl_span(const fl_mdl * m, int gi, int * c0);
+void fl_mdl_skip(fl_mdl * m, int gi, const i32 * a, const i32 * b, u32 n,
+                 int inc);
+void fl_mdl_group(fl_mdl * m, fl_rc * rc, int gi, int md, const int * t,
+                  const fl_hint * hint, i32 * v, const int * bps);
 
 #endif
