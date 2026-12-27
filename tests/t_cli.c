@@ -520,13 +520,14 @@ static void t_progress(void) {
 }
 
 #ifndef BLR_DOS
-#define GOLD_N 188
+#define GOLD_N 195
 
 static void t_golden(void) {
   static const char * const GOLD[] = {
     "tiny.ogg", "gold_celt.opus", "silk_st_fec_40ms.opus", "sp_wb.spx",
     "m25_8k.mp3", "gold.mp2", "mono8_ff12.flac", "mono_ff.oga", "th_420.ogv",
-    "av_ffv1.mkv", "gold.mod", "gold.it", "gold.s3m", "gold.xm"
+    "av_ffv1.mkv", "gold.mod", "gold.it", "gold.s3m", "gold.xm",
+    "gold_cut.mp3"
   };
   const char * out = xt_tmp("gold.out"), * log = xt_tmp("gold.log");
   char args[8192], name[128], arc[4096];

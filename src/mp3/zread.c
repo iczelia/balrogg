@@ -154,8 +154,9 @@ static i32 read_main_data(model * m, i32 main_bytes) {
     return main_start;
   m->raw_bits += part2_3_total(f);
   make_raw(f);
-  in->bitpos = slot_start;
-  return slot_start;
+  f->main_data_begin_used =
+      m->main_end < 0 ? 0 : reservoir_kept(m, m->main_end - slot_start);
+  return in->bitpos = slot_start + f->main_data_begin_used * 8;
 }
 
 i32 mp3_read_frame(model * m) {

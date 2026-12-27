@@ -27,7 +27,7 @@ blr=$1
 out=$src/tests/regress/golden
 fixtures="tiny.ogg gold_celt.opus silk_st_fec_40ms.opus sp_wb.spx m25_8k.mp3
 gold.mp2 mono8_ff12.flac mono_ff.oga th_420.ogv av_ffv1.mkv gold.mod gold.it
-gold.s3m gold.xm"
+gold.s3m gold.xm gold_cut.mp3"
 mkdir -p "$out"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/blrgold.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT TERM

@@ -39,6 +39,7 @@ static void put_ancillary(model * m, i32 end) {
 void mp3_flush_all(model * m) {
   if (m->slot_head != m->slot_tail) put_ancillary(m, m->out.bitpos);
   while (m->slot_head != m->slot_tail && !m->bad) emit_frame(m);
+  m->out_end = -1;
 }
 
 static void clear_ahead(bitwriter * out, i32 frame_start) {
@@ -88,7 +89,8 @@ static frame_slot * queue_header(model * m, int hdr_len) {
 
 static void put_main_data(model * m, i32 frame_start) {
   mp3_frame * f = &m->frame;
-  put_ancillary(m, frame_start + (f->raw ? 0 : f->main_data_begin_used * 8));
+  i32 used = f->raw ? reservoir_kept(m, m->out_end) : f->main_data_begin_used;
+  put_ancillary(m, frame_start + used * 8);
   if (!f->raw && !m->bad) mp3_code_main_data(m);
 }
 
@@ -118,6 +120,7 @@ void mp3_write_frame(model * m) {
   put_main_data(m, frame_start);
   if (m->bad) return;
   emit_complete_frames(m);
+  m->out_end = out->bitpos - (frame_start - slot->main_len * 8);
   out->bitpos = frame_start - slot->main_len * 8;
   recentre(out);
 }
@@ -183,6 +186,7 @@ void mp3_writer_init(model * m, blr_file * out) {
   m->out.bitpos = OUT_START * 8;
   m->out.readpos = OUT_START - 1;
   m->anc_bits_expected = -1;
+  m->out_end = -1;
   m->slot_head = m->slot_tail = 0;
   m->reading = 0;
 }
