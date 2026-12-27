@@ -73,6 +73,8 @@ wchar_t * blr_win_path(const char * s) {
     SetLastError(got ? ERROR_FILENAME_EXCED_RANGE : error);
     return NULL;
   }
+  if (got >= 4 && full[0] == L'\\' && full[1] == L'\\' && full[2] == L'.' &&
+      full[3] == L'\\') return full;
   out = malloc(((sz) got + 7) * sizeof *out);
   if (!out) {
     free(full);  SetLastError(ERROR_NOT_ENOUGH_MEMORY);  return NULL;

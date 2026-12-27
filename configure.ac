@@ -45,7 +45,8 @@ AC_DEFINE_UNQUOTED([BLR_HOST_TRIPLE], ["$host"],
 AC_SYS_LARGEFILE
 
 AC_CHECK_HEADERS([unistd.h dirent.h sys/resource.h sys/wait.h sys/mman.h sys/auxv.h])
-AC_CHECK_FUNCS([fork waitpid sysconf mmap munmap msync fsync madvise sched_getaffinity getauxval])
+AC_CHECK_FUNCS([fork waitpid sysconf mmap munmap msync fsync madvise sched_getaffinity getauxval
+                posix_fallocate])
 AC_ARG_ENABLE([mmap],
   [AS_HELP_STRING([--disable-mmap], [do not use memory mappings])],,
   [enable_mmap=yes])

@@ -299,9 +299,13 @@ static unsigned long tmp_seed(const char * out) {
 static char * tmp_open(const char * out) {
   static unsigned long k;
   const char * base = base_of(out);
-  sz dn = (sz) (base - out);
-  char * t = xmalloc(dn + strlen(base) + 24);
+  sz dn = (sz) (base - out), bn = strlen(base);
+  char * t = xmalloc(dn + bn + 24);
   int i, r;
+  if (bn > 200) {
+    bn = 200;
+    while (bn && ((unsigned char) base[bn] & 0xC0) == 0x80) bn--;
+  }
   if (!k) k = tmp_seed(out);
   memcpy(t, out, dn);
   for (i = 0; i < 64; i++) {
@@ -309,7 +313,8 @@ static char * tmp_open(const char * out) {
 #if defined(BLR_DOS)
     sprintf(t + dn, "blr%05lu.tmp", (k >> 8) % 100000);
 #else
-    sprintf(t + dn, ".%s.blr-tmp.%06lx", base, (k >> 8) & 0xFFFFFF);
+    sprintf(t + dn, ".%.*s.blr-tmp.%06lx", (int) bn, base,
+            (k >> 8) & 0xFFFFFF);
 #endif
     if ((r = bf_create_new(t)) > 0) return t;
     if (r < 0) break;
@@ -342,7 +347,8 @@ static int tmp_commit(const char * t, const char * out) {
   if (MoveFileA(t, out)) return 0;
   if (GetFileAttributesA(out) == INVALID_FILE_ATTRIBUTES) return -1;
   if (!blr_force) return 1;
-  return DeleteFileA(out) && MoveFileA(t, out) ? 0 : -1;
+  if (!DeleteFileA(out)) return -1;
+  return MoveFileA(t, out) ? 0 : -2;
 #elif defined(BLR_WIN32)
   wchar_t * a = blr_win_path(t), * b = blr_win_path(out);
   BOOL ok = a && b && MoveFileExW(a, b, MOVEFILE_WRITE_THROUGH |
@@ -355,6 +361,7 @@ static int tmp_commit(const char * t, const char * out) {
   if (exists(out)) {
     if (!blr_force) return 1;
     if (remove(out)) return -1;
+    return rename(t, out) ? -2 : 0;
   }
   return rename(t, out) ? -1 : 0;
 #else
@@ -426,7 +433,11 @@ static int do_one(int enc, const char * in, const char * out,
     int c = tmp_commit(t, out);
     if (c > 0)
       fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
-    else if (c < 0)
+    else if (c == -2) {
+      fprintf(stderr, "balrogg: cannot rename the output to %s; "
+              "it is kept as %s\n", out, t);
+      tmp_busy = 1;  live_tmp = NULL;  tmp_busy = 0;  xfree(t);
+    } else if (c < 0)
       fprintf(stderr, "balrogg: cannot rename the output to %s\n", out);
     if (c) rc = BLR_EXIT_IO;
   }

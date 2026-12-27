@@ -397,9 +397,16 @@ static int size_file(blr_file * f, sz len) {
   if (!SetEndOfFile(f->handle)) return 0;
 #else
   { off_t o = (off_t) len;
+    int fd = fileno((FILE *) f->handle);
     if (o < 0 || (uintmax_t) o != len) return 0;
-    if (fflush((FILE *) f->handle) ||
-        ftruncate(fileno((FILE *) f->handle), o)) return 0; }
+    if (fflush((FILE *) f->handle)) return 0;
+#ifdef HAVE_POSIX_FALLOCATE
+    if (len > f->disklen) {
+      int e = posix_fallocate(fd, (off_t) f->disklen, o - (off_t) f->disklen);
+      if (e == ENOSPC || e == EFBIG || e == EIO) return 0;
+    }
+#endif
+    if (ftruncate(fd, o)) return 0; }
 #endif
   f->disklen = len;  return 1;
 }

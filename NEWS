@@ -21,6 +21,12 @@ v1.9 (unreleased)
 - -o writes batch outputs to a chosen directory.
 - Wildcards in paths are expanded on Windows.
 - Batch progress lines from parallel jobs no longer mix on Windows.
+- Decoding to NUL works on Windows.
+- A full disk now fails with an error instead of a crash that left a temporary
+  file behind.
+- Files with names of over 239 bytes can be coded.
+- On DOS and Windows 95, a failed -f replace keeps the new output under its
+  temporary name.
 - Add blr_encode_packets and blr_decode_packets for Vorbis and Opus packets
   without a container.
 - Interrupting a run no longer leaves an empty temporary file.

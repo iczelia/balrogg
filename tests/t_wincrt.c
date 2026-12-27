@@ -136,6 +136,9 @@ static void unicode(void) {
   free(w);
   w = blr_win_path("\\\\.\\NUL");
   check(!w, "reject explicit device namespaces");  free(w);
+  w = blr_win_path("NUL");
+  check(w && !wcscmp(w, L"\\\\.\\NUL"), "keep reserved device names");
+  free(w);
   { char * image = blr_win_image(), * cmd;
     PROCESS_INFORMATION pi;
     DWORD code = 0;

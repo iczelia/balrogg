@@ -407,6 +407,16 @@ static void t_safe_output(void) {
     xt_unlink(a);  xt_unlink(b);  xt_unlink(ab);  xt_unlink(bb); }
 #ifdef XT_POSIX
   CHECK(temporaries() == 0, "no temporary is left after success or failure");
+  { char ln[256], la[256];
+    sz n;
+    u8 * d = slurp(fx, &n);
+    memset(ln, 'L', 244);  strcpy(ln + 244, ".ogg");
+    sprintf(la, "%s.blr", ln);
+    spew(ln, d, n);  xfree(d);  xt_unlink(la);
+    sprintf(args, "-3 e %s %s", ln, la);
+    CHECK(xt_run_safe(args, log) == 0 && xt_file_size(la) > 0,
+          "encode a file with a name of 252 bytes");
+    xt_unlink(ln);  xt_unlink(la); }
   sprintf(args, "d \"%s\" /dev/null", arc);
   CHECK(xt_run_safe(args, log) == 0, "/dev/null needs no -f");
   t_interrupt(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
