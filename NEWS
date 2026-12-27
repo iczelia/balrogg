@@ -19,6 +19,9 @@ v1.9 (unreleased)
 - Add blr_encode_packets and blr_decode_packets for Vorbis and Opus packets
   without a container.
 - Interrupting a run no longer leaves an empty temporary file.
+- Releases include the shared library and the 7-Zip codec.
+- The shared library is named libbalrogg.dylib on macOS, and make shared also
+  writes an import library on Windows.
 
 v1.8 (25-12-2026)
 - Existing output files are no longer overwritten without -f.

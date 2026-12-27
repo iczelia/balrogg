@@ -237,6 +237,7 @@ BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 
 EXTRA_DIST = \
   bootstrap build-aux/version.sh README.md CITATION.cff src/balrogg.rc src/balrogg.ico \
+  src/libbalrogg.def \
   src/opus/parse/README src/opus/parse/COPYING \
   $(BLR_FMT_PARTS) $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
   tests/t_harness.h tests/data tests/regress \
@@ -248,7 +249,7 @@ EXTRA_DIST = \
   contrib/normalize-ogg.py contrib/interleave-ogg.py contrib/corpus-rt.sh \
   contrib/mux-memory.sh contrib/cmpref.sh \
   contrib/gitlog-to-changelog contrib/check-win95-pe.sh contrib/cross.sh \
-  contrib/check-win-pe.sh contrib/check-win-unicode.py \
+  contrib/check-win-pe.sh contrib/check-win-unicode.py contrib/check-shared.sh \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
   contrib/dos/run-suite.sh \
@@ -257,7 +258,7 @@ EXTRA_DIST = \
 
 
 .PHONY: check-full check-torture check-regress check-simd win95-check windows-check \
-        print-distfiles test-programs plugin shared check-plugin
+        print-distfiles test-programs plugin shared check-plugin check-shared
 
 ##  The 7-Zip codec and the shared library, linked as programs with -shared and then renamed.
 BLR_PIC_CPPFLAGS_ALL = -I$(top_builddir) -I$(top_srcdir)/src \
@@ -313,8 +314,8 @@ blrlib_SOURCES = src/apishared.c $(BLR_SOURCES)
 blrlib_SHORTNAME = pic
 blrlib_CPPFLAGS = $(BLR_PIC_CPPFLAGS_ALL)
 blrlib_CFLAGS = $(BLR_PIC_CFLAGS_ALL)
-blrlib_LDFLAGS = $(BLR_PIC_LDFLAGS)
-blrlib_LDADD = $(BLR_PIC_ISA) $(BLR_PIC_LIBS)
+blrlib_LDFLAGS = $(BLR_PIC_LDFLAGS) $(BLR_SHARED_LDFLAGS)
+blrlib_LDADD = $(BLR_PIC_ISA) $(BLR_SHARED_LIBS) $(BLR_PIC_LIBS)
 blrlib_DEPENDENCIES = $(BLR_PIC_ISA)
 
 $(BLR_PLUGIN_FILE): blr7z$(EXEEXT)
@@ -335,12 +336,17 @@ endif
 all-local: $(BLR_ALL_LOCAL)
 
 CLEANFILES += $(EXTRA_LIBRARIES) blr7z$(EXEEXT) blrlib$(EXEEXT) \
-              $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE)
+              $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE) libbalrogg.dll.a
 
 ##  Test the codec with 7-Zip.  Skipped if there is no 7z.
 check-plugin: plugin balrogg$(EXEEXT)
 	SEVENZIP='$(SEVENZIP)' BLR_TEST_DATA='$(abs_top_srcdir)/tests/data' \
 	  $(SHELL) $(top_srcdir)/plugin/check-7z.sh '$(abs_top_builddir)'
+
+##  Run the API test against the shared library.
+check-shared: shared balrogg$(EXEEXT)
+	$(AM_TESTS_ENVIRONMENT) CC='$(CC)' \
+	  $(SHELL) $(top_srcdir)/contrib/check-shared.sh '$(abs_top_builddir)'
 
 ##  Full tests also scan BLR_TEST_CORPUS.
 check-full:

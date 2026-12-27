@@ -15,6 +15,7 @@ permissions:
 
 env:
   BLR_VERSION: ${{ github.event.inputs.tag || github.ref_name }}
+  SEVENZIP_URL: https://github.com/ip7z/7zip/releases/download/26.06
 
 jobs:
   sources:
@@ -132,6 +133,29 @@ jobs:
           cp config.h output/config.h
           ls -l output
 
+      - name: Build the 7-Zip codec and the shared library
+        if: ${{ matrix.target.name != 'i686-win95' }}
+        run: |
+          make -j4 plugin shared
+          plugin=balrogg-7z-win-${{ matrix.target.name }}
+          lib=libbalrogg-win-${{ matrix.target.name }}
+          mkdir output/lib
+          cp balrogg.dll "output/$plugin.dll"
+          cp libbalrogg.dll libbalrogg.dll.a output/lib/
+          for f in "$plugin.dll:$plugin" "lib/libbalrogg.dll:$lib"; do
+            dll=${f%:*}; dbg=${f#*:}.dbg
+            if ${{ matrix.target.host }}-objdump -p "output/$dll" | grep 'DLL Name:' \
+                 | grep -Eiv 'KERNEL32.dll|msvcrt.dll|OLEAUT32.dll'; then
+              echo "$dll imports a DLL that Windows does not include" >&2
+              exit 1
+            fi
+            ${{ matrix.target.host }}-objcopy --only-keep-debug "output/$dll" "output/$dbg"
+            ${{ matrix.target.host }}-strip --strip-debug "output/$dll"
+            ( cd output && ${{ matrix.target.host }}-objcopy \
+                --add-gnu-debuglink="$dbg" "$dll" )
+          done
+          ls -l output output/lib
+
       - name: Upload the Windows build
         uses: actions/upload-artifact@v7
         with:
@@ -155,10 +179,14 @@ jobs:
             msystem: UCRT64
             host: x86_64-w64-mingw32
             toolchain: mingw-w64-ucrt-x86_64-gcc
+            sevenzip: 7z2606-x64.exe
+            sha256: 9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec
           - name: i686
             msystem: MINGW32
             host: i686-w64-mingw32
             toolchain: mingw-w64-i686-gcc
+            sevenzip: 7z2606.exe
+            sha256: 5e38f80c3752de43887e7a99ad10668c14bf64dcc929a636510b54616ea7dec7
           - name: i686-win95
             msystem: MINGW32
             host: i686-w64-mingw32
@@ -209,6 +237,25 @@ jobs:
           binary="$PWD/target/balrogg-${{ matrix.target.name }}.exe"
           /ucrt64/bin/python.exe contrib/check-win-unicode.py "$(cygpath -w "$binary")" \
             "$(cygpath -w "$PWD/tests/data")"
+
+      - name: Test the shared library
+        if: ${{ matrix.target.name != 'i686-win95' }}
+        run: |
+          BLR=$(cygpath -m "$PWD/target/balrogg-${{ matrix.target.name }}.exe") \
+          BLR_TEST_DATA=$(cygpath -m "$PWD/tests/data") \
+          CC="${{ matrix.target.host }}-gcc -static" \
+            sh contrib/check-shared.sh target/lib
+
+      - name: Test the 7-Zip codec
+        if: ${{ matrix.target.name != 'i686-win95' }}
+        run: |
+          curl -fL --retry 5 -o 7z-setup.exe "$SEVENZIP_URL/${{ matrix.target.sevenzip }}"
+          echo "${{ matrix.target.sha256 }}  7z-setup.exe" | sha256sum -c
+          "/c/Program Files/7-Zip/7z.exe" x -bd -o7z 7z-setup.exe 7z.exe 7z.dll
+          mkdir codec
+          cp "target/balrogg-7z-win-${{ matrix.target.name }}.dll" codec/balrogg.dll
+          BLR_TEST_DATA="$PWD/tests/data" SEVENZIP="$PWD/7z/7z.exe" \
+            sh plugin/check-7z.sh codec
 
       - name: Show the test logs
         if: failure()
@@ -302,6 +349,74 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: balrogg-release-linux-${{ matrix.target.name }}-${{ env.BLR_VERSION }}
+          if-no-files-found: error
+          path: output
+
+  linux-libs:
+    name: Build Linux libraries ${{ matrix.target.name }}
+    needs: [ sources ]
+    runs-on: ${{ matrix.target.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: x86_64
+            runner: ubuntu-24.04
+          - name: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Download the source package artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: balrogg-${{ env.BLR_VERSION }}
+
+      - name: Install 7-Zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y 7zip
+
+      - name: Extract the source package
+        run: |
+          tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
+          sleep 1
+          touch aclocal.m4 configure config.h.in Makefile.in
+
+      - name: Build against glibc 2.28
+        run: |
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" \
+            "quay.io/pypa/manylinux_2_28_${{ matrix.target.name }}" \
+            sh -c './configure CFLAGS="-O2 -g" && make -j4 all plugin shared'
+
+      - name: Test the shared library
+        run: make check-shared
+
+      - name: Test the 7-Zip codec
+        run: make check-plugin SEVENZIP=/usr/lib/7zip/7z
+
+      - name: Stage the libraries
+        run: |
+          plugin=balrogg-7z-linux-${{ matrix.target.name }}
+          lib=libbalrogg-linux-${{ matrix.target.name }}
+          mkdir -p output/lib
+          cp balrogg.so "output/$plugin.so"
+          cp libbalrogg.so output/lib/
+          for f in "$plugin.so:$plugin" "lib/libbalrogg.so:$lib"; do
+            so=${f%:*}; dbg=${f#*:}.dbg
+            if readelf -d "output/$so" | grep '(NEEDED)' \
+                 | grep -Ev '\[(libc|libm|libpthread|ld-linux-[a-z0-9_-]+)\.so\.[0-9]+\]'; then
+              echo "$so needs a library other than the C library" >&2
+              exit 1
+            fi
+            objcopy --only-keep-debug "output/$so" "output/$dbg"
+            strip --strip-unneeded "output/$so"
+            ( cd output && objcopy --add-gnu-debuglink="$dbg" "$so" )
+          done
+          ls -l output output/lib
+
+      - name: Upload the Linux libraries
+        uses: actions/upload-artifact@v7
+        with:
+          name: balrogg-release-linux-libs-${{ matrix.target.name }}-${{ env.BLR_VERSION }}
           if-no-files-found: error
           path: output
 
@@ -457,6 +572,17 @@ jobs:
           strip -S -x "$binary"
           ls -l output
 
+      - name: Build and test the shared library
+        run: |
+          make -j4 shared
+          make check-shared
+          lib=libbalrogg-macos-${{ matrix.target.name }}
+          mkdir output/lib
+          cp libbalrogg.dylib output/lib/
+          dsymutil output/lib/libbalrogg.dylib -o "output/$lib.dSYM"
+          strip -S -x output/lib/libbalrogg.dylib
+          otool -L output/lib/libbalrogg.dylib
+
       - name: Upload the macOS build
         uses: actions/upload-artifact@v7
         with:
@@ -565,7 +691,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [ sources, windows-test, linux, linux-cross, macos, dos ]
+    needs: [ sources, windows-test, linux, linux-libs, linux-cross, macos, dos ]
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
@@ -595,18 +721,35 @@ jobs:
           cp "artifacts/balrogg-release-macos-x86_64-$BLR_VERSION/balrogg-macos-x86_64" release/
           cp "artifacts/balrogg-release-dos-i386-$BLR_VERSION/balrogg-dos.exe" release/
 
+          cp "artifacts/balrogg-release-win-x86_64-$BLR_VERSION/balrogg-7z-win-x86_64.dll" release/
+          cp "artifacts/balrogg-release-win-i686-$BLR_VERSION/balrogg-7z-win-i686.dll" release/
+          cp "artifacts/balrogg-release-linux-libs-x86_64-$BLR_VERSION/balrogg-7z-linux-x86_64.so" release/
+          cp "artifacts/balrogg-release-linux-libs-aarch64-$BLR_VERSION/balrogg-7z-linux-aarch64.so" release/
+
+          #  The library, its header and the license.
+          mkdir src
+          tar -C src --strip-components=1 -xzf "release/balrogg-$BLR_VERSION.tar.gz"
+          for target in win-x86_64 win-i686 linux-libs-x86_64 linux-libs-aarch64 \
+                        macos-arm64 macos-x86_64; do
+            name=libbalrogg-$(echo "$target" | sed 's/-libs//')
+            mkdir "$name"
+            cp "artifacts/balrogg-release-$target-$BLR_VERSION"/lib/* \
+              src/src/balrogg.h src/COPYING src/doc/library.md "$name/"
+            zip -9 -r "release/$name.zip" "$name"
+          done
+
           cp artifacts/balrogg-release-win-*-"$BLR_VERSION"/*.dbg debug/
           cp artifacts/balrogg-release-linux-*-"$BLR_VERSION"/*.dbg debug/
           cp artifacts/balrogg-release-dos-i386-"$BLR_VERSION"/*.dbg debug/
           cp -R artifacts/balrogg-release-macos-*-"$BLR_VERSION"/*.dSYM debug/
 
-          test "$(find debug -name '*.dbg' -type f | wc -l)" -eq 10
-          test "$(find debug -name '*.dSYM' -type d | wc -l)" -eq 2
+          test "$(find debug -name '*.dbg' -type f | wc -l)" -eq 18
+          test "$(find debug -name '*.dSYM' -type d | wc -l)" -eq 4
           ( cd debug && zip -9 -r \
               "../release/balrogg-$BLR_VERSION-debug-symbols.zip" . )
 
-          #  5 source packages, 12 binaries, and the debug bundle.
-          test "$(find release -maxdepth 1 -type f | wc -l)" -eq 18
+          #  5 source packages, 12 binaries, 4 codecs, 6 libraries, and the debug bundle.
+          test "$(find release -maxdepth 1 -type f | wc -l)" -eq 28
           ls -l release
 
       - name: Upload the complete release artifact

@@ -330,7 +330,7 @@ AC_ARG_ENABLE([plugin],
   [blr_plugin=$enableval], [blr_plugin=no])
 AC_ARG_ENABLE([shared-lib],
   [AS_HELP_STRING([--enable-shared-lib],
-    [build the shared library (libbalrogg.so or libbalrogg.dll) with make])],
+    [build the shared library (libbalrogg) with make])],
   [blr_shared_lib=$enableval], [blr_shared_lib=no])
 AM_CONDITIONAL([BLR_PLUGIN], [test "x$blr_plugin" = "xyes"])
 AM_CONDITIONAL([BLR_SHARED_LIB], [test "x$blr_shared_lib" = "xyes"])
@@ -342,6 +342,8 @@ if test "x$blr_is_windows" = "xyes"; then
   BLR_PIC_LIBS="-loleaut32"
   BLR_PLUGIN_FILE=balrogg.dll
   BLR_SHARED_FILE=libbalrogg.dll
+  BLR_SHARED_LDFLAGS="-Wl,--out-implib,libbalrogg.dll.a"
+  BLR_SHARED_LIBS='$(top_srcdir)/src/libbalrogg.def'
 else
   BLR_PIC_CFLAGS="-fPIC -fvisibility=hidden"
   BLR_PIC_LDFLAGS="-shared"
@@ -349,6 +351,13 @@ else
   BLR_PIC_LIBS="-lpthread -lm"
   BLR_PLUGIN_FILE=balrogg.so
   BLR_SHARED_FILE=libbalrogg.so
+  BLR_SHARED_LDFLAGS=
+  BLR_SHARED_LIBS=
+  case $host_os in
+    darwin*)
+      BLR_SHARED_FILE=libbalrogg.dylib
+      BLR_SHARED_LDFLAGS="-Wl,-install_name,@rpath/libbalrogg.dylib" ;;
+  esac
 fi
 AC_SUBST([BLR_PIC_CPPFLAGS])
 AC_SUBST([BLR_PIC_CFLAGS])
@@ -356,6 +365,8 @@ AC_SUBST([BLR_PIC_LDFLAGS])
 AC_SUBST([BLR_PIC_LIBS])
 AC_SUBST([BLR_PLUGIN_FILE])
 AC_SUBST([BLR_SHARED_FILE])
+AC_SUBST([BLR_SHARED_LDFLAGS])
+AC_SUBST([BLR_SHARED_LIBS])
 
 dnl  The date of the source, for the manual page.
 AC_SUBST([BLR_DATE], [m4_esyscmd_s([build-aux/version.sh --date])])

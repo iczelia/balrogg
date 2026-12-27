@@ -36,10 +36,12 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 mkdir "$tmp/bin" "$tmp/bin/Codecs" "$tmp/in" "$tmp/in/sub" "$tmp/out"
 cp "$sz" "$tmp/bin/7z"
 szdir=$(dirname "$sz")
-[ -f "$szdir/7z.so" ] && cp "$szdir/7z.so" "$tmp/bin/"
+for f in 7z.so 7z.dll; do
+  [ -f "$szdir/$f" ] && cp "$szdir/$f" "$tmp/bin/"
+done
 cp "$so" "$tmp/bin/Codecs/"
 z=$tmp/bin/7z
-"$z" i 2>/dev/null | grep -q ' BLR$' ||
+"$z" i 2>/dev/null | tr -d '\r' | grep -q ' BLR$' ||
   { echo "check-7z: 7z does not list the BLR codec"; exit 1; }
 
 cp "$data"/*.ogg "$data"/*.opus "$data"/*.mp3 "$tmp/in/" 2>/dev/null

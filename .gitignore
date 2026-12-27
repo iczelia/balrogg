@@ -63,6 +63,8 @@ conftest.*
 /balrogg.dll
 /libbalrogg.so
 /libbalrogg.dll
+/libbalrogg.dll.a
+/libbalrogg.dylib
 /tests/t_api
 /tests/t_api.exe
 /tests/t_frame

@@ -12,10 +12,11 @@ normally followed by a general-purpose method such as LZMA2.
 7z x out.7z
 ```
 
-The codec works with 7-Zip 23 or later and 7-Zip-zstd. Put it in a `Codecs` folder
-next to `7z.so` or `7z.dll`, and put BLR first in the chain. In the 7-Zip window, enter
-`0=BLR 1=LZMA2` under Parameters. The codec is also needed to extract the
-archives.
+GitHub Releases has the codec for Windows (`balrogg-7z-win-*.dll`) and Linux
+(`balrogg-7z-linux-*.so`, glibc 2.28 or later). It works with 7-Zip 23 or later and
+7-Zip-zstd. Put it in a `Codecs` folder next to `7z.so` or `7z.dll`; the standalone
+`7zz` does not load codecs. Put BLR first in the chain. In the 7-Zip window, enter
+`0=BLR 1=LZMA2` under Parameters. The codec is also needed to extract the archives.
 
 | | |
 | --- | --- |
