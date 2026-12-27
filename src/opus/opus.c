@@ -56,6 +56,7 @@ static void opus_enter(void);
 #include "opus/op.c"
 #include "opus/frame.c"
 #include "opus/stream.c"
+#include "opus/rep.c"
 #include "opus/pack.c"
 
 static void orec_init(void * p) {

@@ -1450,6 +1450,65 @@ static void t_opus_lengths(void) {
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
+static void t_opus_repeat(void) {
+  static const char * const NAMES[] = { "celt_st_128k.opus", "surround51.opus" };
+  const char * in = xt_tmp("rep.opus"), * arc = xt_tmp("rep.blr");
+  const char * out = xt_tmp("rep.out"), * log = xt_tmp("rep.log");
+  char args[8192];
+  int f, lev;
+  xt_section_begin("cli Opus repeated packets");
+  for (f = 0; f < 2; f++) {
+    const char * one = xt_fixture(xt_data, NAMES[f]);
+    sz n, at, got, single;
+    u8 * b = slurp(one, &n);
+    u8 * body = xcalloc(1, 2 * 65025);
+    obuf o = { NULL, 0, 0 };
+    ogg_page p;
+    u32 seq = 0;
+    int pass, k = 0;
+    for (pass = 0; pass < 4; pass++)
+      for (at = 0; at < n && (got = ogg_parse(&p, b + at, n - at)) != 0; at += got) {
+        sz to = 0;
+        int i;
+        if (p.seq < 2 && pass) continue;
+        memcpy(body, b + at + OGG_HDRMIN + p.nseg, p.blen);
+        Fi(p.np,
+          if (pass == 2 && p.seq >= 2 && k++ % 3 == 1 && p.plen[i] > 32)
+            body[to + p.plen[i] / 2] ^= 0x10;
+          to += p.plen[i]);
+        p.seq = seq++;  p.type = (u8) (p.type & ~4);
+        ob_page(&o, &p, body);
+      }
+    CHECK(k > 16, "%s: %d packets", NAMES[f], k);
+    spew(in, o.b, o.n);  xfree(o.b);  xfree(body);  xfree(b);
+    for (lev = 17; lev <= 20; lev += 3) {
+      sprintf(args, "-%d e \"%s\" \"%s\"", lev, one, arc);
+      CHECK(xt_run(args, log) == 0, "%s encodes at -%d", NAMES[f], lev);
+      xfree(slurp(arc, &single));
+      sprintf(args, "-%d -f e \"%s\" \"%s\"", lev, in, arc);
+      CHECK(xt_run(args, log) == 0, "repeated %s encodes at -%d", NAMES[f], lev);
+      sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+      CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
+            "repeated %s is lossless at -%d", NAMES[f], lev);
+      b = slurp(arc, &n);
+      CHECK(n < 2 * single, "repeated %s at -%d: %lu bytes, once %lu", NAMES[f],
+            lev, (unsigned long) n, (unsigned long) single);
+      for (at = 64; at < n; at += n / 48 + 1) {
+        int rc;
+        b[at] ^= 0x55;
+        spew(arc, b, n);
+        rc = xt_run(args, log);
+        CHECK(rc == BLR_EXIT_OK || rc == BLR_EXIT_REFUSED,
+              "%s archive at -%d, byte %lu flipped: exit %d", NAMES[f], lev,
+              (unsigned long) at, rc);
+        b[at] ^= 0x55;
+      }
+      xfree(b);
+    }
+  }
+  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+}
+
 static void t_levels(void) {
   static const char * const NAMES[] = {
     "lowbr.ogg", "sweep.ogg", "chain3.ogg", "vibrato.ogg",
@@ -2216,6 +2275,7 @@ void xt_run_cli(void) {
   t_archive_version();
   t_codec_choices();
   t_opus_lengths();
+  t_opus_repeat();
   t_levels();
   t_verify();
   t_matroska();

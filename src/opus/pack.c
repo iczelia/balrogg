@@ -103,6 +103,10 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
     for (i = 2; i < s.npk; i++) {
       int at = 0, k, len = s.pk[i].len;
       packet_read(input, s.pk + i, packet);
+      if (om_top && rp_code(om_top, packet, &len, s.nstreams, &cs)) {
+        blr_progress_update(s.pk[i].off + (sz) s.pk[i].len);
+        continue;
+      }
       Fk(s.nstreams,
         unsigned char toc;
         const unsigned char * frames[48];
@@ -140,6 +144,7 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         }
         if (orec_lost) { rc = OM_RETRY;  goto done; }
         at += used);
+      if (om_top) rp_push(om_top, packet, len);
       if (om_stat && e.len > 1UL << 16) e.len = 1;
       blr_progress_update(s.pk[i].off + (sz) s.pk[i].len);
     }
@@ -389,6 +394,11 @@ int opus_unpack(const char * in, const char * out) {
     for (i = 2; i < s.npk; i++) {
       int at = 0, k;
       FATAL_UNLESS(!rc_dec_spent(&d), "%s: truncated Opus archive", in);
+      if (om_top && rp_code(om_top, packet, &at, s.nstreams, &cs)) {
+        page_packet(&w, packet, (sz) at);
+        blr_progress_update(MIN(d.pos, d.len));
+        continue;
+      }
       Fk(s.nstreams,
         unsigned char toc;
         const unsigned char * frames[48];
@@ -424,6 +434,7 @@ int opus_unpack(const char * in, const char * out) {
         FATAL_UNLESS(L <= OPUS_MAXPKT - at - 2 * !last,
                      "opus: invalid packet length");
         at += last ? L : ms_join(sub, L, packet + at));
+      if (om_top) rp_push(om_top, packet, at);
       page_packet(&w, packet, (sz) at);
       blr_progress_update(MIN(d.pos, d.len));
     }

@@ -100,6 +100,7 @@ void om_frame(u8 * buf, const u8 * mir, u32 n) {
   int diff = 0, prev = 0, last = FH_N;
   u32 lo = 0, hi = 0, i, span = 0;
   okey cls = (okey) gap_cls << 16;
+  if (om_top && om_top->sink) return;
   if (om_mode != OM_DEC) {
     while (lo < n && buf[lo] == mir[lo]) lo++;
     if (lo < n) {

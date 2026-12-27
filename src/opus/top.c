@@ -42,11 +42,11 @@
 #define TX_WS    13
 #define TX_XS    2
 #define TX_ONE   (1 << TX_WS)
-#define TX_NW    16384
+#define TX_NW    11264
 #define TX_W_SP2 8192
 #define TX_W_SP3 9216
 #define TX_W_FM  512
-#define TX_NA    16384
+#define TX_NA    8192
 #define TX_AN    33
 #define TX_LW    24
 #define TX_ESC   16
@@ -104,6 +104,20 @@
 #define TX_SG_H  (3 * 6 * 2 * 2)
 #define TX_SG_V  (27 * 2)
 #define TX_SG_N  8
+#define TX_X_SG  6
+#define TX_X_N   8
+#define TX_X_CL  256
+#define TX_X_PMIN 16
+#define TX_X_RT  128
+#define TX_X_C_SG 96
+#define TX_X_C_CO 128
+#define TX_X_C_FI 160
+#define TX_X_C_FZ 176
+#define TX_X_C_TH 180
+#define TX_X_C_GN 200
+#define TX_X_W0  8192
+#define TX_X_W1  6000
+#define TX_X_W2  3000
 
 static const u8 TX_EB[TX_PB + 1] = {
   0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100
@@ -113,7 +127,7 @@ typedef struct {
   int LM, trans, intra, spread, trim, C, flen, cb, inten, dual;
   int pf, pfo, pfp, pfg, pft, nskip;
   int qi[2][TX_PB], fv[2][TX_PB], fn[2][TX_PB], fz[2][TX_PB];
-  i32 en[2][TX_PB], eo[2][TX_PB];
+  i32 en[2][TX_PB], eo[2][TX_PB], ce[2][TX_PB];
   int tfb[TX_PB], tf[TX_PB], dyn[TX_PB];
   u8 dest[TX_PB];
   int dynfs;
@@ -123,28 +137,45 @@ typedef struct {
   int kband[4][TX_PB];
 } tx_fr;
 
+typedef struct {
+  tx_fr F[4];
+  int fi, lastfs, tfcur;
+  i32 prev[2], Eold[2][TX_PB], Es[2][TX_PB], vol[2][TX_PB];
+  short gv[4][OREC_S_COUNT][TX_PB];
+} tx_hs;
+
 typedef struct { u16 p1;  u8 s, l, r, id; } tx_tn;
 
 typedef struct { u8 tb, nh, nd, nws, fm, a2; } tx_var;
 
-static const tx_var TX_VAR[TX_NVAR] = {
-  { TX_TB - 1, 1, 0, 2, 0, 0 }, { TX_TB, 2, 2, 2, 0, 0 }, { TX_TB, 3, 2, 2, 1, 0 },
-  { TX_TB, 4, 2, 2, 1, 1 }, { TX_TB, 7, 4, 3, 1, 1 }
-};
+#define TX_V0 { TX_TB - 1, 1, 0, 2, 0, 0 }
+#define TX_V1 { TX_TB, 2, 2, 2, 0, 0 }
+#define TX_V2 { TX_TB, 3, 2, 2, 1, 0 }
+#define TX_V3 { TX_TB, 4, 2, 2, 1, 1 }
+#define TX_V4 { TX_TB, 7, 4, 3, 1, 1 }
 
-typedef struct {
+static const tx_var TX_VAR[TX_NVAR] = { TX_V0, TX_V1, TX_V2, TX_V3, TX_V4 };
+
+struct tx_pv;
+typedef struct tx_st {
   blr_map map;
   u32 * t;
   int tb;
   i32 * LV;
   u32 X2[256];
   tx_tn ** pc;
-  tx_fr F[4];
-  int fi, lastfs, tfcur, lastsite[128], sitehist[128];
+  tx_hs * h;
+  struct tx_rep * rp;
+  const tx_hs * rh;
+  const tx_fr * r;
+  rc_enc * re;
+  rc_dec * rd;
+  int sink, rn, rk, rj, xb, xc, xt, xs, xh;
+  u32 xp[TX_X_CL], xq[TX_X_N * 256], xr[TX_X_N * 32];
+  i16 xw[TX_X_N * 4][TX_SG_N];
+  int lastsite[128], sitehist[128];
   int sklast[4][OREC_S_SILK_SIGN + 1], skhist[4][OREC_S_SILK_SIGN + 1];
-  i32 prev[2], Eold[2][TX_PB], Es[2][TX_PB], vol[2][TX_PB];
   short ths[TX_PB][5][64];
-  int hist[8];
   i16 conf[TX_CMAX + 1], rt[256], st[4096];
   u16 rcp[TX_VK + 1];
   uint64_t rq[TX_RQ];
@@ -161,7 +192,8 @@ typedef struct {
   int lastsg, lastsgd;
   u16 sm[TX_T_N * TX_NH][TX_HN][TX_HP];
   i32 l2t[130];
-  int nh, nd, nws, fm, a2;
+  void (* node)(struct tx_st *, struct tx_pv *, int, int, int, int, int, int, int,
+                int *, int);
 } tx_st;
 
 typedef struct { tx_st * om_top; } ost_141;
@@ -181,12 +213,12 @@ typedef struct {
   int nc, nd, ty, wf, xn, ni;
 } tx_in;
 
-typedef struct {
+typedef struct tx_pv {
   int b, role, W, base, N, K, B, LM, prole, pavail, hp, ok, at;
   int ag, dg, tr, hf;
   u32 pp[TX_UN + 2], px[TX_UN + 2];
-  u32 pf0[TX_UN + 2], pf1[TX_UN + 2];
-  const signed char * yp, * yx;
+  u32 pf0[TX_UN + 2], pf1[TX_UN + 2], pr[TX_UN + 2];
+  const signed char * yp, * yx, * yr;
 } tx_pv;
 
 static INLINE uint64_t tx_k(uint64_t a, uint64_t b) {
@@ -201,8 +233,10 @@ static INLINE uint64_t tx_k(uint64_t a, uint64_t b) {
 
 #define TXK(g, id, f) ((g) | (uint64_t) (id) << 16 | (uint64_t) (f) << 20)
 
-#define TX_CUR(z)    (&(z)->F[(z)->fi & 3])
-#define TX_PRV(z, k) (&(z)->F[((z)->fi - (k)) & 3])
+#define TX_CUR(z)    (&(z)->h->F[(z)->h->fi & 3])
+#define TX_PRV(z, k) (&(z)->h->F[((z)->h->fi - (k)) & 3])
+
+static void rp_free(struct tx_rep * r);
 
 static int tx_qb(int v, int lim) { return CLAMP(v, -lim, lim); }
 static int tx_lb(int v) { return v > 1 ? (int) blr_ilog((u32) v) - 1 : 0; }
@@ -279,45 +313,11 @@ static void tx_tables(tx_st * z) {
   z->l2t[129] = 1 << 21;
 }
 
-static tx_st * tx_new(int var) {
-  tx_st * z = xcalloc(1, sizeof *z);
-  const tx_var * v = TX_VAR + CLAMP(var, 0, TX_NVAR - 1);
-  int i, j;
-  cm_prepare();
-  z->tb = v->tb;
-  z->nh = v->nh;  z->nd = v->nd;  z->nws = v->nws;  z->fm = v->fm;  z->a2 = v->a2;
-  bm_alloc_huge(&z->map, ((sz) 1 << z->tb) * sizeof *z->t);
-  z->t = (u32 *) (void *) z->map.p;
-  Fi(TX_CMAX + 1,
-    z->conf[i] = (i16) (MIN(i, TX_CONF) * 256 / TX_CONF);
-    z->rec[i] = (u16) (TX_RECN / (2 * MIN(i, TX_NMAX) + 3)));
-  Fi(4096, z->st[i] = cm_str16[i * 16 + 8]);
-  Fi(TX_VK, z->rcp[i + 1] = (u16) (65535 / (i + 1)));
-  for (i = 1; i < TX_RQ; i++)
-    z->rq[i] = (((uint64_t) 1 << 32) + (uint64_t) i - 1) / (uint64_t) i;
-  Fi(256, z->rt[i] = (i16) (TX_RT0 + TX_RT1 * TX_RTH / (TX_RTH + i)));
-  Fi(TX_NW,
-    Fj(TX_NH, z->w[i][2 + 2 * j] = TX_W_C;  z->w[i][3 + 2 * j] = TX_W_H);
-    z->w[i][0] = TX_ONE;  z->w[i][1] = 0);
-  Fi(TX_NA,
-    Fj(TX_AN, z->ap[i][j] = z->ap2[i][j] = cm_squash16[CLAMP(j * 128, 0, 4095)]));
-  Fi(TX_T_N * TX_NH,
-    int k;
-    Fj(TX_HN, Fk(TX_HP, z->sm[i][j][k] = cm_squash16[k * 512 + 256])));
-  Fi(TX_SG_W, z->sgw[i][0] = z->sgw[i][1] = TX_SG_W0;
-              z->sgw[i][3] = z->sgw[i][4] = z->sgw[i][5] = TX_SG_W1);
-  Fi(TX_SG_V, z->sgv[i][0] = z->sgv[i][1] = TX_SG_W0;
-              z->sgv[i][3] = z->sgv[i][4] = z->sgv[i][5] = TX_SG_W1);
-  z->lastfs = -1;
-  Fi(TX_PB, Fj(5, int k;  Fk(64, z->ths[i][j][k] = -1)));
-  tx_tables(z);
-  return z;
-}
-
 static void tx_free(tx_st * z) {
   sz i;
   if (!z) return;
   Fi((sz) TX_VN * TX_VK, xfree(z->pc[i]));
+  rp_free(z->rp);  xfree(z->h);
   bm_free(&z->map);  xfree(z->pc);  xfree(z->LV);  xfree(z);
 }
 
@@ -396,31 +396,78 @@ static INLINE void tx_apu(u16 * a, int lo, int wt, int bit) {
   a[lo + 1] = (u16) (a[lo + 1] + ((g - a[lo + 1]) * wt >> TX_AR));
 }
 
+static INLINE i16 tx_sin(u32 v) {
+  return (i16) (v & TX_CMAX ? cm_str16[v >> 16] * (int) MIN(v & TX_CMAX, 32) >> 5
+                            : 0);
+}
+
+static INLINE void tx_ref(tx_st * z, int bit, int ty, int cls, int b) {
+  z->xb = bit;  z->xt = ty;  z->xc = cls;  z->xs = b;
+}
+
+static INLINE int tx_fbit(const tx_st * z, u32 p0, int bit) {
+  if (z->rd) return rc_dec_bit_raw(z->rd, p0);
+  rc_enc_bit_raw(z->re, p0, bit);
+  return bit;
+}
+
+static NOINLINE int tx_rcode(tx_st * z, u32 pf, int bit) {
+  u32 * c[3];
+  i16 x[TX_SG_N], * w = z->xw[z->xt * 4 + (z->xh & 3)];
+  int i, s, e, hit;
+  c[0] = z->xp + z->xc;
+  c[1] = z->xq + (z->xt << 8 | (z->xh & 255));
+  c[2] = z->xr + (z->xt << 5 | z->xs);
+  memset(x, 0, sizeof x);
+  x[0] = cm_str16[pf];
+  Fi(3, x[i + 1] = (i16) (z->xb ? tx_sin(*c[i]) : -tx_sin(*c[i])));
+  s = CLAMP(sk_dot(x, w, TX_SG_N) >> TX_SG_SH, -2047, 2047);
+  pf = cm_squash16[s + 2048];
+  pf = CLAMP(pf, TX_X_PMIN, 65536 - TX_X_PMIN);
+  PROF(prof_sym(om_comp, bit ? 65536 - pf : 0, bit ? 65536 : 65536 - pf,
+                65536));
+  bit = tx_fbit(z, 65536 - pf, bit);
+  e = (((bit << 16) - (int) pf) >> 1) * TX_X_RT >> 8;
+  sk_train(x, w, CLAMP(e, -32767, 32767), TX_SG_N);
+  hit = bit == z->xb;
+  Fi(3, *c[i] = tx_upd(*c[i], TX_HALF, hit, z->rec, TX_NMAX));
+  z->xh = (z->xh << 1 | hit) & 255;
+  z->xb = -1;
+  return bit;
+}
+
+static INLINE int tx_bit(tx_st * z, u32 pf, int bit) {
+  if (UNLIKELY(z->xb >= 0)) return tx_rcode(z, pf, bit);
+  PROF(prof_sym(om_comp, bit ? 65536 - pf : 0, bit ? 65536 : 65536 - pf,
+                65536));
+  return tx_fbit(z, 65536 - pf, bit);
+}
+
 static INLINE int tx_code(tx_st * z, tx_in * q, u32 p1, const int * ws, int nws,
                           u32 ar, u32 ar2, int bit) {
   u16 * ap = z->ap[ar & (TX_NA - 1)], * ap2 = z->ap2[ar2 & (TX_NA - 1)];
   int pst, i, sw[TX_NWS], wl[TX_NWS], s = 0, lo, wt, lo2, wt2, e;
   u32 pm, pa, pc, pf, fm = 0;
-  int pb;
+  int pb, nc = q->nc, nd = q->nd, ni = q->ni;
   Fi(nws, PREFETCH(z->w[ws[i]]));
   PREFETCH(ap);  PREFETCH(ap + TX_AN - 1);
   if (ar2) { PREFETCH(ap2);  PREFETCH(ap2 + TX_AN - 1); }
   p1 = CLAMP(p1, TX_PMIN, 65536 - TX_PMIN);
   pst = cm_str16[p1];
   pb = (pst + 2048) >> 9;
-  Fi(q->nc,
+  Fi(nc,
     u32 v = *q->c[i], n = v & TX_NMAX;
     q->x[2 + 2 * i] = (i16) (n ? (z->st[v >> 20] - pst) * z->conf[n] >>
                                  (8 - TX_XS) : 0);
     fm |= (u32) (n != 0) << i;
     q->m[i] = z->sm[q->ty * TX_NH + i][v >> 8 & (TX_HN - 1)] + pb;
     q->x[3 + 2 * i] = (i16) ((z->st[*q->m[i] >> 4] - pst) * (1 << TX_XS)));
-  Fi(q->nd, q->x[2 + 2 * q->nc + i] = tx_cin(z, *q->d[i], pst, z->conf));
+  Fi(nd, q->x[2 + 2 * nc + i] = tx_cin(z, *q->d[i], pst, z->conf));
   q->x[0] = (i16) (pst * (1 << TX_XS));  q->x[1] = 256 << TX_XS;
   Fi(nws, wl[i] = ws[i]);
   if (q->wf >= 0) wl[nws++] = q->wf + (int) (fm & (TX_W_FM - 1));
   Fi(nws,
-    sw[i] = tx_cl(sk_dot(q->x, z->w[wl[i]], q->ni) >> (TX_WS + TX_XS));
+    sw[i] = tx_cl(sk_dot(q->x, z->w[wl[i]], ni) >> (TX_WS + TX_XS));
     s += sw[i]);
   s = nws == 2 ? s >> 1 : nws == 4 ? s >> 2 : s / nws;
   pm = cm_squash16[s + 2048];
@@ -428,21 +475,19 @@ static INLINE int tx_code(tx_st * z, tx_in * q, u32 p1, const int * ws, int nws,
   pc = ar2 ? tx_apm(ap2, s, &lo2, &wt2) : pa;
   pf = (pm * 2 + pa + pc) >> 2;
   pf = CLAMP(pf, TX_PFMIN, 65536 - TX_PFMIN);
-  PROF(prof_sym(om_comp, bit ? 65536 - pf : 0, bit ? 65536 : 65536 - pf,
-                65536));
-  bit = om_fbit(65536 - pf, bit);
+  bit = tx_bit(z, pf, bit);
   Fi(nws,
     i16 * w = z->w[wl[i]];
     u8 * wn = z->wn + wl[i];
     e = (((bit << 16) - (int) cm_squash16[sw[i] + 2048]) >> 1) * z->rt[*wn] >> 8;
-    sk_train(q->x, w, CLAMP(e, -32767, 32767), q->ni);
+    sk_train(q->x, w, CLAMP(e, -32767, 32767), ni);
     if (*wn < 255) ++*wn);
   tx_apu(ap, lo, wt, bit);
   if (ar2) tx_apu(ap2, lo2, wt2, bit);
-  Fi(q->nc,
+  Fi(nc,
     *q->m[i] = (u16) (*q->m[i] + (((bit ? 65535 : 0) - *q->m[i]) >> TX_SMR));
     *q->c[i] = tx_nupd(z, *q->c[i], p1, bit));
-  Fi(q->nd, *q->d[i] = tx_upd(*q->d[i], p1, bit, z->rec, TX_NMAX));
+  Fi(nd, *q->d[i] = tx_upd(*q->d[i], p1, bit, z->rec, TX_NMAX));
   return bit;
 }
 
@@ -462,20 +507,26 @@ static INLINE void tx_bind(tx_in * q, const tx_cx * c) {
 static void tx_frame(tx_st * z) {
   tx_fr * f;
   int i, j;
-  if ((int) orec_fstart == z->lastfs) return;
-  z->lastfs = (int) orec_fstart;
+  if ((int) orec_fstart == z->h->lastfs) return;
+  z->h->lastfs = (int) orec_fstart;
   f = TX_CUR(z);
   Fj(2, Fi(TX_PB,
-    i32 d = ABS(z->Eold[j][i] - f->eo[j][i]);
-    z->vol[j][i] += (d - z->vol[j][i]) >> TX_VSR));
-  z->fi++;
+    i32 d = ABS(z->h->Eold[j][i] - f->eo[j][i]);
+    z->h->vol[j][i] += (d - z->h->vol[j][i]) >> TX_VSR));
+  z->h->fi++;
   f = TX_CUR(z);
   memset(f, 0, sizeof *f);
+  if (z->sink) memset(z->h->gv[z->h->fi & 3], -1, sizeof z->h->gv[0]);
+  else if (z->rn) {
+    z->rj = (z->rh->fi - z->rn + 1 + z->rk) & 3;
+    z->r = z->rk < z->rn ? z->rh->F + z->rj : NULL;
+    z->rk++;
+  }
   f->C = orec_C;  f->flen = orec_flen;  f->LM = TX_PRV(z, 1)->LM;
-  memcpy(f->eo, z->Eold, sizeof z->Eold);
-  memcpy(f->en, z->Eold, sizeof z->Eold);
-  z->prev[0] = z->prev[1] = 0;  z->tfcur = 0;
-  Fj(2, Fi(TX_PB, z->Es[j][i] += (z->Eold[j][i] - z->Es[j][i]) >> TX_ESR));
+  memcpy(f->eo, z->h->Eold, sizeof z->h->Eold);
+  memcpy(f->en, z->h->Eold, sizeof z->h->Eold);
+  z->h->prev[0] = z->h->prev[1] = 0;  z->h->tfcur = 0;
+  Fj(2, Fi(TX_PB, z->h->Es[j][i] += (z->h->Eold[j][i] - z->h->Es[j][i]) >> TX_ESR));
 }
 
 static int tx_bandn(const tx_fr * f, int b) {
@@ -517,8 +568,8 @@ static int tx_bk9(int x) {
 static i32 tx_cpred(const tx_st * z, int b, int c) {
   static const i32 PC[4] = { 29440, 26112, 21248, 16384 };
   i32 coef = TX_CUR(z)->intra ? 0 : PC[orec_LM & 3];
-  i32 o = MAX(-9 * (1 << TX_EQ), z->Eold[c][b]);
-  return (i32) ((int64_t) coef * o >> 15) + z->prev[c];
+  i32 o = MAX(-9 * (1 << TX_EQ), z->h->Eold[c][b]);
+  return (i32) ((int64_t) coef * o >> 15) + z->h->prev[c];
 }
 
 static void tx_cupd(tx_st * z, int b, int c, int qi) {
@@ -529,11 +580,11 @@ static void tx_cupd(tx_st * z, int b, int c, int qi) {
   i32 e = tx_cpred(z, b, c) + q;
   e = CLAMP(e, -(1 << 24), 1 << 24);
   f->qi[c][b] = qi;
-  f->en[c][b] = e;
-  z->prev[c] += q - (i32) ((int64_t) beta * q >> 15);
-  z->prev[c] = CLAMP(z->prev[c], -(1 << 24), 1 << 24);
-  z->Eold[c][b] = e;
-  if (f->C == 1) { f->en[1][b] = e;  z->Eold[1][b] = e; }
+  f->en[c][b] = f->ce[c][b] = e;
+  z->h->prev[c] += q - (i32) ((int64_t) beta * q >> 15);
+  z->h->prev[c] = CLAMP(z->h->prev[c], -(1 << 24), 1 << 24);
+  z->h->Eold[c][b] = e;
+  if (f->C == 1) { f->en[1][b] = f->ce[1][b] = e;  z->h->Eold[1][b] = e; }
 }
 
 static INLINE i16 tx_num(int64_t d, int64_t wd) {
@@ -566,14 +617,14 @@ static INLINE u32 tx_p16(u32 a, u32 t) {
 
 static void tx_epred(tx_st * z, int b, int c, int fine, i32 * P) {
   tx_fr * f = TX_CUR(z), * p2 = TX_PRV(z, 2);
-  const i32 * eo = f->eo[c], * en = f->en[c], * es = z->Es[c];
+  const i32 * eo = f->eo[c], * en = f->en[c], * es = z->h->Es[c];
   int s0 = orec_bstart, bm = b - (b > s0);
   i32 d1 = b > s0 ? en[b - 1] - eo[b - 1] : 0;
   P[0] = eo[b];  P[1] = es[b];  P[2] = eo[b] + d1;
   P[3] = b > s0 ? es[b] + en[b - 1] - es[b - 1] : es[b];
   if (c) {
     P[4] = eo[b] + f->en[0][b] - f->eo[0][b];
-    P[5] = f->en[0][b] + es[b] - z->Es[0][b];
+    P[5] = f->en[0][b] + es[b] - z->h->Es[0][b];
   } else {
     P[4] = b > s0 + 1 ? eo[b] + (d1 + en[b - 2] - eo[b - 2]) / 2 : P[2];
     P[5] = p2->en[c][b];
@@ -590,6 +641,7 @@ static int tx_coarse(tx_st * z, oprec * op, int b, int c, int dec) {
   tx_fr * f = TX_CUR(z), * p = TX_PRV(z, 1);
   u32 cum[2 * TX_LW + 2];
   int v = dec ? 0 : op->v, T, t, dir, step = 0, bit, i, lm = orec_LM & 3;
+  int re = 0, rq = INT_MAX;
   i32 pred = tx_cpred(z, b, c), P[TX_NP];
   int r0 = tx_fq(f->eo[c][b] - pred, 1 << TX_EQ, 6);
   int pq0 = tx_qb(p->qi[c][b], 4), pb1 = b ? tx_qb(f->qi[c][b - 1], 4) : 9;
@@ -635,6 +687,10 @@ static int tx_coarse(tx_st * z, oprec * op, int b, int c, int dec) {
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_CO;
   q.xn = 2 + 2 * TX_NH;  q.ni = (q.xn + TX_NP + 7) & ~7;
   t = T;  dir = 0;
+  if (z->r && z->r->LM == lm) {
+    rq = z->r->qi[c][b];
+    re = tx_fq((int64_t) z->r->ce[c][b] - pred, 1 << TX_EQ, 60);
+  }
   for (;;) {
     int dc = !dir ? 0 : dir > 0 ? 1 : 2;
     int nd = !dir ? 0 : dir > 0 ? 1 + MIN(step, 2) : 4 + MIN(step, 2);
@@ -668,6 +724,9 @@ static int tx_coarse(tx_st * z, oprec * op, int b, int c, int dec) {
     Fi(x.nh, q.c[i] = x.bk[i] + sl);
     Fi(y.nh, q.c[x.nh + i] = y.bk[i] + sl);
     q.nc = x.nh + y.nh;  q.nd = 0;
+    if (rq != INT_MAX)
+      tx_ref(z, dir < 0 ? re < t : re >= t, TX_T_CO, TX_X_C_CO +
+             ((re == rq) * 2 + (dir != 0)) * 4 + MIN(ABS(re - t), 3), b);
     bit = tx_code2(z, &q, p1, TX_W_CO0 + (dc * 4 + MIN(step, 3)) * 2 + c,
                    TX_W_CO1 + b * 3 + dc, (u32) TK4(0xC3, dc, bn[2], bn[1]),
                    dec ? 0 : want);
@@ -698,6 +757,7 @@ static int tx_fine(tx_st * z, oprec * op, int b, int c, int dec) {
   int s0 = orec_bstart, lfx = p->fn[c][b] == nb ? p->fv[c][b] : 256;
   const i32 * eo = f->eo[c], * en = f->en[c];
   i32 P[TX_NP], base = en[b] - (1 << (TX_EQ - 1));
+  int rv = -1, rx = 0;
   tx_cx x;
   tx_in q;
   tx_epred(z, b, c, 1, P);
@@ -705,10 +765,16 @@ static int tx_fine(tx_st * z, oprec * op, int b, int c, int dec) {
     int n = 0, j;
     for (j = b - 1; j >= s0 && j >= b - 3; j--) { sum += ABS(en[j] - eo[j]);  n++; }
     if (c) { sum += 2 * ABS(f->en[0][b] - f->eo[0][b]);  n += 2; }
-    vq = tx_vq(z->vol[c][b]);  cq = tx_vq(n ? sum / n : z->vol[c][b]); }
+    vq = tx_vq(z->h->vol[c][b]);  cq = tx_vq(n ? sum / n : z->h->vol[c][b]); }
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_FI;
   q.xn = 2 + 2 * 6;  q.ni = (q.xn + TX_NP + 7) & ~7;
   nm = MIN(nb, TX_FMOD);
+  if (z->r && z->r->LM == (orec_LM & 3)) {
+    int64_t e = (int64_t) z->r->en[c][b] - base;
+    rx = z->r->fn[c][b] == nb && z->r->ce[c][b] == en[b];
+    rv = rx ? z->r->fv[c][b]
+            : (int) blr_fdiv(CLAMP(e, 0, (1 << TX_EQ) - 1) << nb, 1 << TX_EQ);
+  }
   Fi(nb,
     int half = 1 << (nb - 1 - i), bn[6], j;
     if (i >= nm) bit = tx_raw(dec ? 0 : v >= lo + half);
@@ -728,6 +794,7 @@ static int tx_fine(tx_st * z, oprec * op, int b, int c, int dec) {
       x.key[5] = TK4(0xF5, i, nb, bn[3] * 16 + bn[5]);
       tx_open(z, &x);
       tx_bind(&q, &x);
+      if (rv >= 0) tx_ref(z, rv >= lo + half, TX_T_FI, TX_X_C_FI + i * 2 + rx, b);
       bit = tx_code2(z, &q, TX_HALF, TX_W_FI0 + i * 2 + c, TX_W_FI1 + b * 4 + i,
                      (u32) TK4(0xF8, i, bn[0], bn[1]), dec ? 0 : v >= lo + half);
     }
@@ -743,17 +810,21 @@ static int tx_final(tx_st * z, oprec * op, int b, int c, int dec) {
   int ov = c ? f->fz[0][b] : 9;
   tx_cx x;
   tx_in q;
-  x.nh = 5;
+  x.nh = 6;
   x.key[0] = TK3(0xE1, b, c);
   x.key[1] = TK3(0xE2, dq, fqb);
   x.key[2] = TK4(0xE3, ov, dq, fqb);
   x.key[3] = TK4(0xE4, p->fz[c][b], dq, b);
   x.key[4] = TK4(0xE5, f->fn[c][b], f->fn[c][b] ? f->fv[c][b] & 7 : 0, fqb);
+  x.key[5] = TK5(0xE7, b, f->fn[c][b], f->fn[c][b] ? f->fv[c][b] & 7 : 0, c);
   tx_open(z, &x);
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_FZ;
   q.xn = 2 + 2 * x.nh;  q.ni = (q.xn + 1 + 7) & ~7;
   q.x[q.xn] = tx_num(e, 2);
   tx_bind(&q, &x);
+  if (z->r && z->r->fz[c][b])
+    tx_ref(z, z->r->fz[c][b] - 1, TX_T_FZ,
+           TX_X_C_FZ + (z->r->fv[c][b] == f->fv[c][b]), b);
   return tx_code2(z, &q, TX_HALF, TX_W_FI0 + 64 + MIN(fqb, 7),
                  TX_W_FI1 + 200 + b * 2 + c, (u32) TK3(0xE6, dq, fqb), v);
 }
@@ -825,8 +896,8 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
   int nth = b ? f->th[b - 1][role][st ? 0 : 1] - 1 : -1;
   int part = !st ? f->th[b][role ^ 1][hp] - 1 : -1;
   int sth = z->ths[b][role][hp];
-  int pq, pq2, nq, aq, ps, os, lrd, tilt, dE, pe = -1, xe = -1;
-  int P[6], w0, w1, r0 = MAX(orec_pvqoff, 0), r1 = r0 + N, r2 = r0 + 2 * N;
+  int pq, pq2, nq, aq, ps, os, lrd, pe = -1, xe = -1;
+  int rq = -1, P[6], w0, w1, r0 = MAX(orec_pvqoff, 0), r1 = r0 + N, r2 = r0 + 2 * N;
   uint64_t g;
   tx_cx x;
   tx_in q;
@@ -836,11 +907,8 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
   pq2 = pth2 < 0 ? -1 : (pth2 * qn + 8192) / 16384;
   nq = nth < 0 ? -1 : (nth * qn + 8192) / 16384;
   aq = part < 0 ? -1 : (part * qn + 8192) / 16384;
-  tilt = b > 0 && b < TX_PB - 1
-       ? tx_fq((int64_t) f->en[0][b + 1] - f->en[0][b - 1], 1 << (TX_EQ - 1), 6) : 9;
   lrd = f->C == 2
       ? tx_fq((int64_t) f->en[0][b] - f->en[1][b], 1 << (TX_EQ - 1), 8) : 99;
-  dE = tx_fq((int64_t) f->en[0][b] - f->eo[0][b], 1 << (TX_EQ - 1), 6);
   if (st) {
     ps = tx_share(tx_mass(p, 1, b, 0, W), tx_mass(p, 0, b, 0, W));
     os = tx_share(tx_mass(p2, 1, b, 0, W), tx_mass(p2, 0, b, 0, W));
@@ -868,7 +936,7 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
   x.key[6] = TK4(g, os, ps, 7);
   x.key[7] = TK4(g, lrd, b, 8);
   x.key[8] = TK5(g, hp, role, b, 9);
-  x.key[9] = TK6(g, tilt, orec_pB, f->trans, dE, 10);
+  x.key[9] = TK4(g, tx_lb(orec_pb / MAX(N, 1)), N, 10);
   tx_open(z, &x);
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_TH;
   q.xn = 2 + 2 * x.nh;  q.ni = (q.xn + 6 + 7) & ~7;
@@ -876,6 +944,9 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
                    (qn < 16 ? 0 : qn < 64 ? 1 : qn < 200 ? 2 : 3)) * 9;
   w1 = TX_W_TH1 + (b * 2 + st) * 9;
   lo = 0;  hi = qn;
+  if (z->r && z->r->LM == f->LM && z->r->trans == f->trans)
+    rq = z->r->th[b][role][hp] - 1;
+  if (rq >= 0) rq = (rq * qn + 8192) / 16384;
   while (lo < hi) {
     int mid = lo + (hi - lo + 1) / 2, bit;
     u32 a = tx_thc(mode, qn, hi + 1) - tx_thc(mode, qn, mid);
@@ -884,6 +955,9 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
       int64_t e = P[i] < 0 ? 0 : (int64_t) P[i] * qn - (int64_t) mid * 16384 + 8192;
       q.x[q.xn + i] = P[i] < 0 ? 0 : tx_num(e, (int64_t) 16 * (hi - lo + 1)));
     tx_bind(&q, &x);
+    if (rq >= 0)
+      tx_ref(z, rq >= mid, TX_T_TH,
+             TX_X_C_TH + st * 8 + MIN(tx_lb(2 * ABS(2 * (rq - mid) + 1)), 7), b);
     bit = tx_code2(z, &q, tx_p16(a, t), w0 + MIN(dep, 8), w1 + MIN(dep, 8),
                   (u32) TK4(g, x.node, dep, pq), dec ? 0 : v >= mid);
     if (bit) lo = mid;  else hi = mid - 1;
@@ -947,11 +1021,6 @@ static INLINE int tx_rel(int mid, i32 kq) {
 
 static INLINE int tx_sg3(int v) { return v > 0 ? 1 : v < 0 ? 2 : 0; }
 
-static INLINE i16 tx_sin(u32 v) {
-  return (i16) (v & TX_CMAX ? cm_str16[v >> 16] * (int) MIN(v & TX_CMAX, 32) >> 5
-                            : 0);
-}
-
 static int tx_sign(tx_st * z, tx_pv * g, const int * y, int j, int mg,
                          int neg) {
   int at = g->at + j, o = g->yx ? g->yx[j] : 0, pos = g->base + j;
@@ -996,8 +1065,10 @@ static int tx_sign(tx_st * z, tx_pv * g, const int * y, int j, int mg,
   s = (s0 + s1) >> 1;
   pm = cm_squash16[s + 2048];
   pf = CLAMP(pm, TX_SG_PMIN, 65536 - TX_SG_PMIN);
-  PROF(prof_sym(om_comp, neg ? 65536 - pf : 0, neg ? 65536 : 65536 - pf, 65536));
-  bit = om_fbit(65536 - pf, neg);
+  if (UNLIKELY(g->yr != NULL) && g->yr[j])
+    tx_ref(z, g->yr[j] < 0, TX_X_SG,
+           TX_X_C_SG + (ABS(g->yr[j]) == mg) * 4 + MIN(mg, 4) - 1, g->b);
+  bit = tx_bit(z, pf, neg);
   e = (((bit << 16) - (int) cm_squash16[s0 + 2048]) >> 1) * TX_SG_RT >> 8;
   sk_train(x, z->sgw[wsel], CLAMP(e, -32767, 32767), TX_SG_N);
   e = (((bit << 16) - (int) cm_squash16[s1 + 2048]) >> 1) * TX_SG_RT >> 8;
@@ -1019,12 +1090,17 @@ static int tx_sign(tx_st * z, tx_pv * g, const int * y, int j, int mg,
   return bit;
 }
 
-static void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
-                    int par, int gp, int sk_, int * y, int dec) {
+typedef void (* tx_nodef)(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
+                          int par, int gp, int sk_, int * y, int dec);
+
+static INLINE void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
+                           int par, int gp, int sk_, int * y, int dec,
+                           const tx_var v, tx_nodef self) {
   const tx_tn * tn, * tc;
   int n1, n2, k1 = 0, i, lo, hi, step = 0;
-  int ps, os, nbk, rp, dp, pk, lh, bk, av, ws[TX_NWS];
-  i32 kp, kx, ku, kf, kg;
+  int ps, os, nbk, dp, pk, bk, av, ws[TX_NWS];
+  i32 kp, kx, ku, kf, kg, kr = -1;
+  int rc0 = 0;
   uint64_t gk;
   u32 * dcb, a1k, a2k;
   tx_cx x;
@@ -1050,22 +1126,29 @@ static void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
     tx_fit(&af, &tf);  tx_fit(&ag, &tg);
     kf = g->hf ? tx_khq(z, k, af, tf) : -1;
     kg = g->hf ? tx_khq(z, k, ag, tg) : -1; }
+  if (UNLIKELY(g->yr != NULL) && g->pr[off + n] != g->pr[off]) {
+    int t = (int) (g->pr[off + n] - g->pr[off]);
+    kr = (i32) (((g->pr[off + n1] - g->pr[off]) * (u32) k << 8) / (u32) t);
+    rc0 = ABS(t - k);
+    rc0 = (rc0 < 3 ? rc0 : rc0 < 5 ? 3 : 4) * 16 + MIN(k, 4) - 1;
+  }
   ku = (i32) tx_div(z, ((u32) k * (u32) n1) << 8, (u32) n);
-  nbk = tx_lb(n);  rp = (g->base + off) * 8 / g->W;
-  dp = MIN(6, dep);  pk = par < 0 ? 15 : par;  lh = z->hist[dp];
+  nbk = tx_lb(n);
+  dp = MIN(6, dep);  pk = par < 0 ? 15 : par;
   bk = tx_bk9(k);  av = (kx >= 0) * 2 + (kp >= 0);
   gk = (uint64_t) n | (uint64_t) k << 8;
-  x.nh = z->nh;
+  x.nh = v.nh;
   x.key[0] = TXK(gk, 1, g->b | g->role << 5);
-  x.key[1] = TXK(gk, 9, pk | (sk_ < 0 ? 8 : MIN(7, sk_)) << 4);
+  x.key[1] = TXK(gk, 12, (off ? ABS(y[off - 1]) : 255) |
+                         (off > 1 ? ABS(y[off - 2]) : 255) << 8);
   x.key[2] = TXK(gk, 6, pk | (gp + 1) << 4 | dp << 8);
   x.key[3] = TXK(gk, 2, os);
-  x.key[4] = TXK(gk, 4, dp | rp << 3 | (g->B & 31) << 6);
-  x.key[5] = TXK(gk, 10, lh | dp << 4);
+  x.key[4] = TXK(gk, 9, pk | (sk_ < 0 ? 8 : MIN(7, sk_)) << 4);
+  x.key[5] = TXK(gk, 13, g->K * 8 / g->N);
   x.key[6] = TXK(gk, 11, g->b | g->LM << 5 | (orec_spread & 3) << 7);
   tx_open(z, &x);
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_SP;
-  q.xn = 2 + 2 * x.nh + z->nd;  q.ni = (q.xn + TX_SPX + 7) & ~7;
+  q.xn = 2 + 2 * x.nh + v.nd;  q.ni = (q.xn + TX_SPX + 7) & ~7;
   ws[0] = TX_W_SP0 + ((dp * 4) * 9 + bk) * 4 + av;
   ws[1] = TX_W_SP1 + ((g->b * 4 + g->role) * 8 + MIN(nbk, 7)) * 4;
   ws[2] = TX_W_SP2 + (ps * 16 + os) * 4;
@@ -1075,7 +1158,7 @@ static void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
   lo = 0;  hi = k;
   while (lo < hi) {
     int s = tc->s, bit, sb = MIN(3, step), up, wd = hi - lo;
-    int di, nd = z->nd, wx[TX_NWS], th, rc;
+    int di, nd = v.nd, wx[TX_NWS], th, rc;
     up = (s + 1) * 2 > k;
     tx_bind(&q, &x);
     di = ((dp * 4 + sb) * 11) * 9 * 2;
@@ -1092,10 +1175,12 @@ static void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
     q.x[q.xn + 2] = kg < 0 ? 0 : tx_nr(kg - th, rc);
     q.x[q.xn + 3] = tx_nr(ku - th, rc);
     wx[0] = ws[0] + sb * 36;  wx[1] = ws[1] + sb;  wx[2] = ws[2] + sb;
-    if (z->fm) q.wf = TX_W_SP3 + sb * TX_W_FM;
-    bit = tx_code(z, &q, tc->p1, wx, z->nws,
+    if (v.fm) q.wf = TX_W_SP3 + sb * TX_W_FM;
+    if (UNLIKELY(kr >= 0))
+      tx_ref(z, kr > th, TX_T_SP, rc0 + MIN(ABS(kr - th) >> 8, 3) * 4, g->b);
+    bit = tx_code(z, &q, tc->p1, wx, v.nws,
                   a1k + (u32) tc->id * TX_AK,
-                  z->a2 ? (a2k + (u32) tc->id * TX_AK) | 1 : 0,
+                  v.a2 ? (a2k + (u32) tc->id * TX_AK) | 1 : 0,
                   dec ? 0 : k1 > s);
     if (bit) { lo = s + 1;  tc = tn + tc->r; } else { hi = s;  tc = tn + tc->l; }
     step++;
@@ -1103,9 +1188,62 @@ static void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
   }
   k1 = lo;
   { int sb = (16 * k1 + k) / (2 * k);
-    z->hist[dp] = sb;
-    tx_node(z, g, off, n1, k1, dep + 1, sb, par, -1, y, dec);
-    tx_node(z, g, off + n1, n2, k - k1, dep + 1, sb, par, k1, y, dec); }
+    self(z, g, off, n1, k1, dep + 1, sb, par, -1, y, dec);
+    self(z, g, off + n1, n2, k - k1, dep + 1, sb, par, k1, y, dec); }
+}
+
+#define TX_NODE(i, ...) \
+  static void tx_node##i(tx_st * z, tx_pv * g, int off, int n, int k, int dep, \
+                         int par, int gp, int sk_, int * y, int dec) { \
+    static const tx_var v = __VA_ARGS__; \
+    tx_node(z, g, off, n, k, dep, par, gp, sk_, y, dec, v, tx_node##i); \
+  }
+TX_NODE(0, TX_V0)
+TX_NODE(1, TX_V1)
+TX_NODE(2, TX_V2)
+TX_NODE(3, TX_V3)
+TX_NODE(4, TX_V4)
+
+static const tx_nodef TX_NODES[TX_NVAR] = {
+  tx_node0, tx_node1, tx_node2, tx_node3, tx_node4
+};
+
+static tx_st * tx_new(int var) {
+  tx_st * z = xcalloc(1, sizeof *z);
+  const tx_var * v = TX_VAR + CLAMP(var, 0, TX_NVAR - 1);
+  int i, j;
+  cm_prepare();
+  z->tb = v->tb;  z->node = TX_NODES[v - TX_VAR];
+  bm_alloc_huge(&z->map, ((sz) 1 << z->tb) * sizeof *z->t);
+  z->t = (u32 *) (void *) z->map.p;
+  Fi(TX_CMAX + 1,
+    z->conf[i] = (i16) (MIN(i, TX_CONF) * 256 / TX_CONF);
+    z->rec[i] = (u16) (TX_RECN / (2 * MIN(i, TX_NMAX) + 3)));
+  Fi(4096, z->st[i] = cm_str16[i * 16 + 8]);
+  Fi(TX_VK, z->rcp[i + 1] = (u16) (65535 / (i + 1)));
+  for (i = 1; i < TX_RQ; i++)
+    z->rq[i] = (((uint64_t) 1 << 32) + (uint64_t) i - 1) / (uint64_t) i;
+  Fi(256, z->rt[i] = (i16) (TX_RT0 + TX_RT1 * TX_RTH / (TX_RTH + i)));
+  Fi(TX_NW,
+    Fj(TX_NH, z->w[i][2 + 2 * j] = TX_W_C;  z->w[i][3 + 2 * j] = TX_W_H);
+    z->w[i][0] = TX_ONE;  z->w[i][1] = 0);
+  Fi(TX_NA, Fj(TX_AN, z->ap[i][j] = cm_squash16[CLAMP(j * 128, 0, 4095)]));
+  if (v->a2) memcpy(z->ap2, z->ap, sizeof z->ap);
+  Fi(TX_X_N * 4, z->xw[i][0] = TX_X_W0;  z->xw[i][1] = TX_X_W1;
+                 z->xw[i][2] = z->xw[i][3] = TX_X_W2);
+  z->xb = -1;
+  Fi(TX_T_N * TX_NH,
+    int k;
+    Fj(TX_HN, Fk(TX_HP, z->sm[i][j][k] = cm_squash16[k * 512 + 256])));
+  Fi(TX_SG_W, z->sgw[i][0] = z->sgw[i][1] = TX_SG_W0;
+              z->sgw[i][3] = z->sgw[i][4] = z->sgw[i][5] = TX_SG_W1);
+  Fi(TX_SG_V, z->sgv[i][0] = z->sgv[i][1] = TX_SG_W0;
+              z->sgv[i][3] = z->sgv[i][4] = z->sgv[i][5] = TX_SG_W1);
+  z->h = xcalloc(1, sizeof *z->h);
+  z->h->lastfs = -1;
+  Fi(TX_PB, Fj(5, int k;  Fk(64, z->ths[i][j][k] = -1)));
+  tx_tables(z);
+  return z;
 }
 
 static void tx_pvq(tx_st * z, oprec * op, int b, int dec) {
@@ -1128,13 +1266,17 @@ static void tx_pvq(tx_st * z, oprec * op, int b, int dec) {
   g.ag = g.dg = 0;  g.tr = f->trans & 1;  g.hf = g.ok;
   pf0 = z->pfl[0][g.role * 2 + g.tr] + at;
   pf1 = z->pfl[1][g.role * 2 + g.tr] + at;
+  g.yr = z->r && g.ok && z->r->LM == g.LM && z->r->trans == f->trans &&
+         z->r->hy[g.role][b] ? z->r->y[g.role] + at : NULL;
+  g.pr[0] = 0;
+  if (UNLIKELY(g.yr != NULL)) Fi(N, g.pr[i + 1] = g.pr[i] + (u32) ABS(g.yr[i]));
   g.pp[0] = g.px[0] = g.pf0[0] = g.pf1[0] = 0;
   if (g.hp) Fi(N, g.pp[i + 1] = g.pp[i] + (u32) ABS(g.yp[i]));
   if (g.pavail) Fi(N, g.px[i + 1] = g.px[i] + (u32) ABS(g.yx[i]));
   Fi(N, g.pf0[i + 1] = g.pf0[i] + pf0[i];  g.pf1[i + 1] = g.pf1[i] + pf1[i]);
   if (!g.pf1[N]) g.hf = 0;
   if (!dec) cw_dec(pvq_ut, N, K, (u32) op->v, y);
-  tx_node(z, &g, 0, N, K, 0, -1, -1, -1, y, dec);
+  z->node(z, &g, 0, N, K, 0, -1, -1, -1, y, dec);
   if (dec) op->v = (opus_int32) cw_enc(pvq_ut, N, K, y);
   if (!g.ok) return;
   if (g.pavail) {
@@ -1182,7 +1324,7 @@ static void tx_gen_cx(tx_st * z, tx_cx * x, int site, int b, int c) {
   x->key[6] = TK2(site, 7);
   x->key[7] = TK2(site, 8);
   if (site == OREC_S_CELT_TF) {
-    x->key[6] = TK5(site, b, z->tfcur, f->trans, 7);
+    x->key[6] = TK5(site, b, z->h->tfcur, f->trans, 7);
     x->key[7] = TK5(site, b, tx_fq(f->en[0][b] - f->eo[0][b], 1 << TX_EQ, 4),
                     f->trans, 9);
   } else if (site == OREC_S_CELT_DYNALLOC) {
@@ -1233,8 +1375,14 @@ static void tx_silk_cx(tx_st * z, tx_cx * x, int site, uint64_t tab) {
   x->key[7] = TK4(st, sc, pos, 8);
 }
 
+static int tx_gb(int site, int b) {
+  return site == OREC_S_CELT_TF || site == OREC_S_CELT_SKIP ||
+         (site >= OREC_S_CELT_THETA && site <= OREC_S_CELT_SIDE_SIGN) ? b : 0;
+}
+
 static int tx_gen(tx_st * z, oprec * op, int b, int c, int dec) {
   int site = op->site & 127, v = dec ? 0 : op->v, w0, w1, bit, dep = 0, i;
+  int rv = -1;
   u32 cum[66], n = 0, lo, hi;
   uint64_t tab = 0;
   tx_cx x;
@@ -1279,6 +1427,9 @@ static int tx_gen(tx_st * z, oprec * op, int b, int c, int dec) {
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_GN;
   q.xn = 2 + 2 * x.nh;  q.ni = (q.xn + 0 + 7) & ~7;
   w0 = TX_W_GN0 + site;
+  if (z->r && site >= OREC_S_CELT_SILENCE && site <= OREC_S_CELT_FINALISE)
+    rv = site == OREC_S_CELT_DYNALLOC ? TX_CUR(z)->dyn[b] < z->r->dyn[b]
+                                      : z->rh->gv[z->rj][site][tx_gb(site, b)];
   lo = 0;  hi = n - 1;
   while (lo < hi) {
     u32 s, p1;
@@ -1298,6 +1449,9 @@ static int tx_gen(tx_st * z, oprec * op, int b, int c, int dec) {
     }
     w1 = TX_W_GN1 + ((site * 8 + MIN(dep, 7)) & 2047);
     tx_bind(&q, &x);
+    if (rv >= 0)
+      tx_ref(z, rv > (int) s, TX_T_GN, TX_X_C_GN + (site - OREC_S_CELT_SILENCE),
+             b);
     bit = tx_code2(z, &q, p1, w0, w1, (u32) TK4(0x6E, site, x.node, dep),
                   dec ? 0 : (u32) v > s);
     if (bit) lo = s + 1;  else hi = s;
@@ -1319,79 +1473,117 @@ static void tx_note(tx_st * z, int site, int v) {
                                    (unsigned) (v & 15));
 }
 
-static void tx_op(tx_st * z, oprec * op, int dec) {
-  int b = CLAMP(orec_band, 0, TX_PB - 1), c = orec_ch & 1, v = 0;
-  tx_fr * f;
-  tx_frame(z);
-  f = TX_CUR(z);
+static void tx_put(tx_st * z, const oprec * op, int b, int c, int v) {
+  tx_fr * f = TX_CUR(z);
   switch (op->site) {
   case OREC_S_CELT_COARSE: case OREC_S_CELT_COARSE_SMALL:
   case OREC_S_CELT_COARSE_BIT:
-    f->LM = orec_LM & 3;
-    v = tx_coarse(z, op, b, c, dec);
     if (op->kind == OP_ICDF) tx_cupd(z, b, c, (v >> 1) ^ -(v & 1));
     else if (op->kind == OP_LOGP) tx_cupd(z, b, c, -v);
     else tx_cupd(z, b, c, v);
     break;
   case OREC_S_CELT_FINE:
-    if (op->kind != OP_BITS || op->ftb < 1 || op->ftb > 8) {
-      v = tx_gen(z, op, b, c, dec);
-      break;
-    }
-    v = tx_fine(z, op, b, c, dec);
+    if (op->kind != OP_BITS || op->ftb < 1 || op->ftb > 8) break;
     f->en[c][b] += (((2 * v + 1) << TX_EQ) >> (op->ftb + 1)) - (1 << (TX_EQ - 1));
-    z->Eold[c][b] = f->en[c][b];
-    if (f->C == 1) { f->en[1][b] = f->en[0][b];  z->Eold[1][b] = f->en[0][b]; }
+    z->h->Eold[c][b] = f->en[c][b];
+    if (f->C == 1) { f->en[1][b] = f->en[0][b];  z->h->Eold[1][b] = f->en[0][b]; }
     f->fv[c][b] = v;  f->fn[c][b] = (int) op->ftb;
     break;
   case OREC_S_CELT_FINALISE:
-    if (op->kind != OP_BITS || op->ftb != 1) {
-      v = tx_gen(z, op, b, c, dec);
-      break;
-    }
-    v = tx_final(z, op, b, c, dec);
+    if (op->kind != OP_BITS || op->ftb != 1) break;
     f->en[c][b] += (i32) blr_fdiv((2 * v - 1) * (1 << TX_EQ),
                                  (int64_t) 1 << ((orec_fq[b] & 15) + 2));
-    z->Eold[c][b] = f->en[c][b];
-    if (f->C == 1) { f->en[1][b] = f->en[0][b];  z->Eold[1][b] = f->en[0][b]; }
+    z->h->Eold[c][b] = f->en[c][b];
+    if (f->C == 1) { f->en[1][b] = f->en[0][b];  z->h->Eold[1][b] = f->en[0][b]; }
     f->fz[c][b] = 1 + v;
     break;
-  case OREC_S_CELT_THETA:
-    if (op->kind != OP_THETA) { v = tx_gen(z, op, b, c, dec);  break; }
-    v = tx_theta(z, op, b, dec);
-    break;
-  case OREC_S_CELT_PVQ:
-    if (orec_pvqN < 1 || orec_pvqN > TX_UN || orec_pvqK < 1 ||
-        orec_pvqK >= TX_VK || op->kind != OP_UINT ||
-        op->nsym != cw_V(pvq_ut, orec_pvqN, orec_pvqK)) {
-      v = tx_gen(z, op, b, c, dec);
-      break;
+  case OREC_S_CELT_PF_FLAG: f->pf = v;  break;
+  case OREC_S_CELT_PF_OCTAVE: f->pfo = v;  break;
+  case OREC_S_CELT_PF_PITCH: f->pfp = v;  break;
+  case OREC_S_CELT_PF_GAIN: f->pfg = v;  break;
+  case OREC_S_CELT_PF_TAPSET: f->pft = v;  break;
+  case OREC_S_CELT_TRANSIENT: f->trans = v;  break;
+  case OREC_S_CELT_INTRA: f->intra = v;  f->LM = orec_LM & 3;  break;
+  case OREC_S_CELT_TF:
+    f->tfb[b] = v;  z->h->tfcur ^= v;  f->tf[b] = z->h->tfcur;  break;
+  case OREC_S_CELT_SPREAD: f->spread = v;  break;
+  case OREC_S_CELT_DYNALLOC: if (v) f->dyn[b]++;  break;
+  case OREC_S_CELT_TRIM: f->trim = v;  break;
+  case OREC_S_CELT_SKIP: f->nskip++;  f->cb = b + 1;  break;
+  case OREC_S_CELT_INTENSITY: f->inten = v;  break;
+  case OREC_S_CELT_DUAL: f->dual = v;  break;
+  default: break;
+  }
+}
+
+static int tx_pvq_ok(const oprec * op) {
+  return orec_pvqN >= 1 && orec_pvqN <= TX_UN && orec_pvqK >= 1 &&
+         orec_pvqK < TX_VK && op->kind == OP_UINT &&
+         op->nsym == cw_V(pvq_ut, orec_pvqN, orec_pvqK);
+}
+
+static void tx_see(tx_st * z, const oprec * op) {
+  int b = CLAMP(orec_band, 0, TX_PB - 1), c = orec_ch & 1, i;
+  tx_fr * f;
+  tx_frame(z);
+  f = TX_CUR(z);  f->LM = orec_LM & 3;
+  if (op->site == OREC_S_CELT_PVQ) {
+    int y[TX_UN + 8], base = MAX(orec_pvqoff, 0), N = orec_pvqN;
+    int role = orec_pvqrole & 3, at = (TX_EB[b] << f->LM) + base;
+    if (tx_pvq_ok(op) && base + N <= tx_bandn(f, b) && at + N <= TX_PBIN) {
+      cw_dec(pvq_ut, N, orec_pvqK, (u32) op->v, y);
+      Fi(N, f->y[role][at + i] = (signed char) CLAMP(y[i], -127, 127));
+      f->hy[role][b] = 1;  f->kband[role][b] += orec_pvqK;
     }
-    tx_pvq(z, op, b, dec);
     orec_pvqK = 0;
     return;
+  }
+  if (op->site == OREC_S_CELT_THETA && op->kind == OP_THETA && op->nsym > 1) {
+    int st = orec_thst & 1, qn = (int) op->nsym - 1;
+    int hp = st ? 0 : tx_heap(orec_pdep, orec_pvqoff, tx_bandn(f, b));
+    f->th[b][st ? 4 : orec_pvqrole & 3][hp] = (short) (1 + op->v * 16384 / qn);
+  }
+  tx_put(z, op, b, c, op->v);
+  if (op->site < OREC_S_COUNT)
+    z->h->gv[z->h->fi & 3][op->site][tx_gb(op->site, b)] = (short) op->v;
+}
+
+static void tx_op(tx_st * z, oprec * op, int dec) {
+  int b = CLAMP(orec_band, 0, TX_PB - 1), c = orec_ch & 1, v = 0;
+  if (UNLIKELY(z->sink)) { tx_see(z, op);  return; }
+  tx_frame(z);
+  switch (op->site) {
+  case OREC_S_CELT_COARSE: case OREC_S_CELT_COARSE_SMALL:
+  case OREC_S_CELT_COARSE_BIT:
+    TX_CUR(z)->LM = orec_LM & 3;
+    v = tx_coarse(z, op, b, c, dec);
+    break;
+  case OREC_S_CELT_FINE:
+    if (op->kind != OP_BITS || op->ftb < 1 || op->ftb > 8)
+      v = tx_gen(z, op, b, c, dec);
+    else v = tx_fine(z, op, b, c, dec);
+    break;
+  case OREC_S_CELT_FINALISE:
+    if (op->kind != OP_BITS || op->ftb != 1) v = tx_gen(z, op, b, c, dec);
+    else v = tx_final(z, op, b, c, dec);
+    break;
+  case OREC_S_CELT_THETA:
+    if (op->kind != OP_THETA) v = tx_gen(z, op, b, c, dec);
+    else v = tx_theta(z, op, b, dec);
+    break;
+  case OREC_S_CELT_PVQ:
+    if (tx_pvq_ok(op)) {
+      tx_pvq(z, op, b, dec);
+      orec_pvqK = 0;
+      return;
+    }
+    v = tx_gen(z, op, b, c, dec);
+    break;
   default:
     v = tx_gen(z, op, b, c, dec);
-    switch (op->site) {
-    case OREC_S_CELT_PF_FLAG: f->pf = v;  break;
-    case OREC_S_CELT_PF_OCTAVE: f->pfo = v;  break;
-    case OREC_S_CELT_PF_PITCH: f->pfp = v;  break;
-    case OREC_S_CELT_PF_GAIN: f->pfg = v;  break;
-    case OREC_S_CELT_PF_TAPSET: f->pft = v;  break;
-    case OREC_S_CELT_TRANSIENT: f->trans = v;  break;
-    case OREC_S_CELT_INTRA: f->intra = v;  f->LM = orec_LM & 3;  break;
-    case OREC_S_CELT_TF:
-      f->tfb[b] = v;  z->tfcur ^= v;  f->tf[b] = z->tfcur;  break;
-    case OREC_S_CELT_SPREAD: f->spread = v;  break;
-    case OREC_S_CELT_DYNALLOC: if (v) f->dyn[b]++;  break;
-    case OREC_S_CELT_TRIM: f->trim = v;  break;
-    case OREC_S_CELT_SKIP: f->nskip++;  f->cb = b + 1;  break;
-    case OREC_S_CELT_INTENSITY: f->inten = v;  break;
-    case OREC_S_CELT_DUAL: f->dual = v;  break;
-    default: break;
-    }
     break;
   }
+  tx_put(z, op, b, c, v);
   tx_note(z, op->site, v);
   op->v = v;
 }
