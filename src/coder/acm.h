@@ -68,7 +68,7 @@ void acm_train16_avx2(i16 * w, const i16 * x, int n, int e);
 void vba_lsacc_avx2(int64_t * a, int64_t * b, int64_t * te, int64_t * tx,
                     const i32 * r, const i32 * x0, const i32 * e);
 void vba_lspred_avx2(const int64_t * a, const int64_t * b, i32 * w,
-                     const i32 * r, i32 * out);
+                     const i32 * r, i32 * out, int sweeps);
 #endif
 
 static INLINE acm_h acm_hash(acm_h a, acm_h b) {

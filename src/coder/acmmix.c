@@ -125,7 +125,7 @@ static __m256i srav(__m256i x, __m256i n) {
 }
 
 void vba_lspred_avx2(const int64_t * a, const int64_t * b, i32 * w,
-                     const i32 * r, i32 * out) {
+                     const i32 * r, i32 * out, int sweeps) {
   __m256i H[VBA_NR][VBA_NR], L[VBA_NR][VBA_NR], D[VBA_NR], B[VBA_NR],
           W[VBA_NR], lam, shv, lo18 = _mm256_set1_epi64x(0x3FFFF);
   int64_t tr[VBA_LSL], md[VBA_LSL], sh[VBA_LSL], nv[VBA_LSL], dv[VBA_LSL],
@@ -160,7 +160,7 @@ void vba_lspred_avx2(const int64_t * a, const int64_t * b, i32 * w,
     B[i] = _mm256_slli_epi64(srav(_mm256_loadu_si256(
       (const __m256i *) (const void *) (b + i * VBA_LSL)), shv), 14);
     W[i] = ld4(w + i * VBA_LSL));
-  Fk(2,
+  Fk(sweeps,
     Fi(VBA_NR,
       __m256i hs = _mm256_setzero_si256(), ls = _mm256_setzero_si256(), num;
       Fj(VBA_NR,

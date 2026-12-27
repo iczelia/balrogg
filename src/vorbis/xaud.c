@@ -105,6 +105,7 @@ static void xa_payload(io * z, u32 mode) {
     u32 * yc = y + k * VB_MAXPOST, classes[VB_MAXPART];
     int u = 0;
     if (f->lsp) {
+      m->lsp = 1;
       nz[k] = (u8) (u = lsp_code(z, fno, k));
       vbx_used(m, k, fno, u, xa_level(v, f, fno, k));
       continue;

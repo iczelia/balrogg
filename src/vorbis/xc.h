@@ -107,6 +107,7 @@
 #define XO_LS    0x02
 #define XO_LSLO  0x04
 #define XO_LEAN  0x08
+#define XO_LSA   0x10
 
 typedef struct {
   u32 id, nv, dim, mm, rs;
@@ -179,6 +180,9 @@ extern const vbx_kern vbx_kern_scalar;
 #if defined(HAVE_SSE2)
 extern const vbx_kern vbx_kern_sse2;
 #endif
+#if defined(HAVE_AVX2)
+extern const vbx_kern vbx_kern_avx2;
+#endif
 
 struct vbx {
   rc_enc * e;  rc_dec * d;
@@ -225,7 +229,7 @@ struct vbx {
   i16 s1[2][XC_CH][XC_LW], s2[2][XC_CH][XC_LW];
   i32 pc[XC_CH][XC_BIN];
   i16 el[2][XC_CH][XC_BIN];
-  int lsn, lsw[2], snc;
+  int lsn, lsw[2], lsk[2], snc, lsa, tq, lsp, giv;
   xfr f[XC_NF];
   u32 hl[64][2], hh[4];
   int hs[3], hx[XC_CH];

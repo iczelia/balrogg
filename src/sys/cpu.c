@@ -85,8 +85,9 @@ static const char * bad_simd;
 static char bad_value[64];
 
 static void decide(void) {
-  const char * e = getenv("BLR_SIMD");
+  const char * e;
   if (decided) return;
+  e = getenv("BLR_SIMD");
   use_sse2 = probe_sse2();
   use_avx2 = probe_avx2();
   use_crc = has_crc = probe_crc();

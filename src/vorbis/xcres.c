@@ -12,11 +12,23 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize ("peel-loops")
+#endif
+
 #include "vorbis/xc.h"
 
-#if defined(BLR_CM_SSE2)
+#if defined(BLR_CM_AVX2)
+#include <immintrin.h>
+#define XK(n) n##_avx2
+#define LD4(p) _mm256_loadu_si256((const __m256i *) (const void *) (p))
+#define SD4(p, v) _mm256_storeu_si256((__m256i *) (void *) (p), v)
+#elif defined(BLR_CM_SSE2)
 #include <emmintrin.h>
 #define XK(n) n##_sse2
+#endif
+#if defined(BLR_CM_AVX2) || defined(BLR_CM_SSE2)
+#define XK_VEC
 #define LD(p) _mm_loadu_si128((const __m128i *) (const void *) (p))
 #define SD(p, v) _mm_storeu_si128((__m128i *) (void *) (p), v)
 #else
@@ -37,7 +49,17 @@ static const u32 CFN[4] = { 0, 21845, 43690, 65536 };
 
 static INLINE i32 dot(const i16 * a, const i16 * b, int n) {
   int i;
-#if defined(BLR_CM_SSE2)
+#if defined(BLR_CM_AVX2)
+  __m256i y = _mm256_setzero_si256();
+  __m128i x;
+  for (i = 0; i + 16 <= n; i += 16)
+    y = _mm256_add_epi32(y, _mm256_madd_epi16(LD4(a + i), LD4(b + i)));
+  x = _mm_add_epi32(_mm256_castsi256_si128(y), _mm256_extracti128_si256(y, 1));
+  if (i < n) x = _mm_add_epi32(x, _mm_madd_epi16(LD(a + i), LD(b + i)));
+  x = _mm_add_epi32(x, _mm_shuffle_epi32(x, 0x4E));
+  x = _mm_add_epi32(x, _mm_shuffle_epi32(x, 0xB1));
+  return _mm_cvtsi128_si32(x);
+#elif defined(BLR_CM_SSE2)
   __m128i x = _mm_setzero_si128();
   for (i = 0; i < n; i += 8)
     x = _mm_add_epi32(x, _mm_madd_epi16(LD(a + i), LD(b + i)));
@@ -53,7 +75,20 @@ static INLINE i32 dot(const i16 * a, const i16 * b, int n) {
 
 static INLINE void train(i16 * w, const i16 * x, int e, int n) {
   int i;
-#if defined(BLR_CM_SSE2)
+#if defined(BLR_CM_AVX2)
+  const __m256i ee = _mm256_set1_epi16((short) e), one = _mm256_set1_epi16(1);
+  for (i = 0; i + 16 <= n; i += 16) {
+    __m256i s = _mm256_slli_epi16(LD4(x + i), 4),
+            d = _mm256_adds_epi16(_mm256_mulhi_epi16(s, ee), one);
+    SD4(w + i, _mm256_adds_epi16(LD4(w + i), _mm256_srai_epi16(d, 1)));
+  }
+  if (i < n) {
+    __m128i s = _mm_slli_epi16(LD(x + i), 4),
+            d = _mm_adds_epi16(_mm_mulhi_epi16(s, _mm256_castsi256_si128(ee)),
+                               _mm256_castsi256_si128(one));
+    SD(w + i, _mm_adds_epi16(LD(w + i), _mm_srai_epi16(d, 1)));
+  }
+#elif defined(BLR_CM_SSE2)
   __m128i ee = _mm_set1_epi16((short) e), one = _mm_set1_epi16(1);
   for (i = 0; i < n; i += 8) {
     __m128i s = _mm_slli_epi16(LD(x + i), 4),
@@ -145,7 +180,7 @@ static INLINE int sbit(vbx * m, int bit, int prior, const u32 * cx, int nc,
 
 static INLINE int sad(const u8 * a, const u8 * b) {
   int i;
-#if defined(BLR_CM_SSE2)
+#if defined(XK_VEC)
   __m128i s = _mm_setzero_si128();
   for (i = 0; i < XK_SG; i += 16)
     s = _mm_add_epi64(s, _mm_sad_epu8(LD(a + i), LD(b + i)));
@@ -158,7 +193,7 @@ static INLINE int sad(const u8 * a, const u8 * b) {
 }
 
 static INLINE int far(const u16 * a, const u16 * b) {
-#if defined(BLR_CM_SSE2)
+#if defined(XK_VEC)
   __m128i x = LD(a), y = LD(b),
           d = _mm_or_si128(_mm_subs_epu16(x, y), _mm_subs_epu16(y, x));
   d = _mm_madd_epi16(d, _mm_set1_epi16(1));
@@ -252,7 +287,7 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
     if (gl >= 0) {
       const int gf = MAX(gl, B->ld - XC_GFL);
       sq = (gl - B->ld + 224) >> 6;  sq = CLAMP(sq, 0, 7);
-      if (m->snc == XC_SNC) giv = vbx_iv[MIN(gf, XC_GLN - 1)];
+      if (m->giv) giv = vbx_iv[MIN(gf, XC_GLN - 1)];
     }
   }
   if (xa) {

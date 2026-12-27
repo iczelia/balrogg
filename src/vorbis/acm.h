@@ -24,7 +24,7 @@ typedef struct {
           te[VBA_LSL], tx[VBA_LSL];
   i32 w[VBA_NR][VBA_LSL];
 } vba_lsq;
-void vba_lspred(vba_lsq * s, const i32 (*r)[VBA_LSL], i32 * out);
+void vba_lspred(vba_lsq * s, const i32 (*r)[VBA_LSL], i32 * out, int sweeps);
 void vba_lsacc(int64_t (*a)[VBA_LSL], int64_t (*b)[VBA_LSL], int64_t * te,
                int64_t * tx, const i32 (*r)[VBA_LSL], const i32 * x0,
                const i32 * e);

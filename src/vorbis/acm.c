@@ -336,7 +336,7 @@ static lsq * lsrow(vba * m, int c) {
   return m->ls[m->bf][c];
 }
 
-static void lspred_c(lsq * s, const i32 (*r)[LSL], i32 * out) {
+static void lspred_c(lsq * s, const i32 (*r)[LSL], i32 * out, int sweeps) {
   int64_t A[LSL][NR][NR], B[LSL][NR], W[LSL][NR], lam[LSL];
   int j, b, k, i, nl = 0, ix[LSL];
   Fi(LSL,
@@ -356,7 +356,7 @@ static void lspred_c(lsq * s, const i32 (*r)[LSL], i32 * out) {
         A[nl][j][b] = A[nl][b][j] = s->a[k][i] >> sh);
     Fj(NR, B[nl][j] = (s->b[j][i] >> sh) * 16384;  W[nl][j] = s->w[j][i]);
     ix[nl++] = i);
-  Fk(2,
+  Fk(sweeps,
     Fj(NR,
       Fi(nl,
         const int64_t * Ar = A[i][j], * Wl = W[i];
@@ -394,11 +394,13 @@ static void lsacc_c(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
   }
 }
 
-void vba_lspred(vba_lsq * s, const i32 (*r)[LSL], i32 * out) {
+void vba_lspred(vba_lsq * s, const i32 (*r)[LSL], i32 * out, int sweeps) {
 #if defined(HAVE_AVX2)
-  if (blr_cpu_avx2()) { vba_lspred_avx2(s->a[0], s->b[0], s->w[0], r[0], out);  return; }
+  if (blr_cpu_avx2()) {
+    vba_lspred_avx2(s->a[0], s->b[0], s->w[0], r[0], out, sweeps);  return;
+  }
 #endif
-  lspred_c(s, r, out);
+  lspred_c(s, r, out, sweeps);
 }
 
 void vba_lsacc(int64_t (*a)[LSL], int64_t (*b)[LSL], int64_t * te,
@@ -421,7 +423,7 @@ void vba_ready(vba * m) {
       if (j % LSL == LSL - 1) {
         if (F->used[i])
           vba_lspred(s + j / LSL, (const i32 (*)[LSL]) m->rg[i][j / LSL],
-                     m->pc[i] + j + 1 - LSL);
+                     m->pc[i] + j + 1 - LSL, 2);
         else memset(m->pc[i] + j + 1 - LSL, 0, LSL * sizeof (i32));
       }));
   m->pcok = 1;

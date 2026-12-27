@@ -89,7 +89,7 @@ noinst_LIBRARIES =
 BLR_ISA =
 BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xcres.c
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
-                   src/it/s16.c src/flac/model.c src/mp3/l12m.c
+                   src/it/s16.c src/flac/model.c src/mp3/l12m.c src/vorbis/xcres.c
 if BLR_SSE2
 noinst_LIBRARIES += libisa_sse2.a
 libisa_sse2_a_SOURCES  = $(BLR_SSE2_SOURCES)

@@ -38,6 +38,10 @@
 #define XB_ALL   ((uint64_t) 1 << 32)
 #define XB_ONE   33
 #define XB_DIG   24
+#define XT_ONE   256
+#define XT_ON    248
+#define XT_OFF   320
+#define XT_WARM  8
 #define XC_GL0   512
 #define XC_ELS   2
 #define XC_TTS   2
@@ -259,12 +263,15 @@ vbx * vbx_new(int opt) {
                            (XL_HALF + (int) i * XL_STEP);
     m->rr[i] = (u16) (XR_RATE * g / XL_ONE);
     m->rs[i] = (u16) (XS_RATE * g / XL_ONE));
-  m->snc = opt & XO_LEAN ? XC_SNL : XC_SNC;
-  m->lsn = opt & XO_LS ? XC_BIN : opt & XO_LSLO ? XC_LSLO : 0;
+  m->lsn = opt & XO_LS ? XC_BIN : opt & (XO_LSLO | XO_LSA) ? XC_LSLO : 0;
+  m->lsa = !(opt & XO_LSA);  m->tq = XT_ONE * 16;
   if (m->lsn) m->rg = xcalloc((sz) XC_CH * m->lsn * XC_NR, sizeof *m->rg);
   m->k = &vbx_kern_scalar;
 #if defined(HAVE_SSE2)
   if (blr_cpu_sse2()) m->k = &vbx_kern_sse2;
+#endif
+#if defined(HAVE_AVX2)
+  if (blr_cpu_avx2()) m->k = &vbx_kern_avx2;
 #endif
   bm_alloc_huge(&m->mem, M_ALL + (opt & XO_KNN ? M_KNN : 0));
   m->t = carve(m, &at, M_T);  m->w = carve(m, &at, M_W);
@@ -604,7 +611,7 @@ static const u8 * xk_blob(const vbx * m, int i) {
 void vbx_frame(vbx * m, int bf, u32 n, u32 nch) {
   xfr * F;
   int i, j;
-  m->bf = bf;
+  m->bf = bf;  m->lsp = 0;
   F = m->f + m->ci;
   F->valid = 1;
   m->nch = (int) MIN(nch, XC_CH);
@@ -906,9 +913,23 @@ static void xl_regs(const vbx * m, int c, int j, int fl, i32 * r) {
   Fk(XC_NR, r[k * XC_LSL] = (i32) vb_clip24(v[k]));
 }
 
+static void xl_pred(const vba_lsq * s, const i32 * r, i32 * out) {
+  int i, j;
+  Fj(XC_LSL,
+    int64_t o = 0, mx = 0, tr = 0;
+    Fi(XC_NR,
+      const int64_t v = r[i * XC_LSL + j];
+      tr += s->a[i * (i + 3) / 2][j];
+      o += v * s->w[i][j];  mx = MAX(mx, ABS(v)));
+    o >>= 14;
+    out[j] = tr > 0 ? (i32) CLAMP(o, -3 * mx, 3 * mx) : 0);
+}
+
 static int xl_lim(const vbx * m, int n) {
-  const int l = m->lsw[m->bf] < XC_LSWARM ? MIN(m->lsn, XC_LSLO) : m->lsn;
-  return MIN(n, l);
+  const int w = m->lsw[m->bf];
+  if (m->opt & XO_LSA)
+    return m->lsa && w >= XT_WARM ? MIN(n, m->lsn) : 0;
+  return MIN(n, w < XC_LSWARM ? MIN(m->lsn, XC_LSLO) : m->lsn);
 }
 
 static INLINE int64_t scl(const xfr * X, const xfr * F, int c, int j) {
@@ -918,12 +939,15 @@ static INLINE int64_t scl(const xfr * X, const xfr * F, int c, int j) {
 void vbx_ready(vbx * m) {
   const xfr * F = m->f + m->ci, * P = m->f + m->pi[m->bf],
             * P2 = m->f + m->p2[m->bf];
-  const int n = F->n, ln = xl_lim(m, n);
+  const int n = F->n, ln = xl_lim(m, n), full = !(m->opt & XO_LSA),
+            sw = full && m->tq < XT_ON * 16 ? 2 : 1;
   int i, j, k;
   Fi(XC_CH,
     m->oc[i] = m->role[i] ? m->partner[i] : i > 0 ? i - 1
              : m->nch > 1 ? 1 : -1);
   m->pcok = P->valid && P2->valid && P->n == n && P2->n == n;
+  m->giv = ln || !(m->opt & XO_LEAN);
+  m->snc = m->giv || m->lsp ? XC_SNC : XC_SNL;
   m->any = 0;
   Fi(m->nch, m->any |= m->used[i]);
   if (m->ring && m->any) {
@@ -950,8 +974,10 @@ void vbx_ready(vbx * m) {
       const int t = j % XC_LSL, j0 = j - t;
       xl_regs(m, i, j, F->flo[i][j], b + t);
       if (t != XC_LSL - 1) continue;
-      if (F->used[i])
-        vba_lspred(s + j / XC_LSL, (const i32 (*)[XC_LSL]) b, m->pc[i] + j0);
+      if (F->used[i] && (full || !((m->lsk[m->bf] + j / XC_LSL) & 1)))
+        vba_lspred(s + j / XC_LSL, (const i32 (*)[XC_LSL]) b, m->pc[i] + j0,
+                   sw);
+      else if (F->used[i]) xl_pred(s + j / XC_LSL, b, m->pc[i] + j0);
       else memset(m->pc[i] + j0, 0, XC_LSL * sizeof **m->pc);
       Fk(XC_LSL,
         const int64_t te = s[j / XC_LSL].te[k], tx = s[j / XC_LSL].tx[k];
@@ -1272,11 +1298,30 @@ void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym) {
                           (uint64_t) XK_CRSYM * nsym, XK_CRMAX);
 }
 
+static void xl_tone(vbx * m, const xfr * F) {
+  const int n = MIN(F->n, XC_LSLO);
+  int64_t a = 0, e = 0;
+  int i, j;
+  Fi(m->nch,
+    const i32 * x = F->lr[i], * p = m->pu[i];
+    if (!m->used[i]) continue;
+    Fj(n, a += ABS((int64_t) x[j]);  e += ABS((int64_t) x[j] - p[j])));
+  a >>= 8;
+  if (!a) return;
+  e /= a;
+  m->tq += (int) MIN(e, 4 * XT_ONE) - m->tq / 16;
+  if (!(m->opt & XO_LSA)) return;
+  if (!m->lsa && m->tq < XT_ON * 16) {
+    m->lsa = 1;
+    m->lsw[0] = m->lsw[1] = 0;
+  } else if (m->lsa && m->tq > XT_OFF * 16) m->lsa = 0;
+}
+
 void vbx_frame_end(vbx * m) {
   xfr * F = m->f + m->ci, * P = m->f + m->pi[m->bf],
       * P2 = m->f + m->p2[m->bf];
-  const int bf = m->bf, n = F->n, old = m->p3[bf], la = MIN(n, m->lsn),
-            ln = xl_lim(m, n);
+  const int bf = m->bf, n = F->n, old = m->p3[bf],
+            la = m->lsa ? MIN(n, m->lsn) : 0, ln = xl_lim(m, n);
   int i, j;
   Fi(m->nch,
     if (m->role[i] != 2)
@@ -1302,7 +1347,9 @@ void vbx_frame_end(vbx * m) {
         vba_lsacc(s->a, s->b, s->te, s->tx, (const i32 (*)[XC_LSL]) b, x0, e);
       });
     if (m->lsw[bf] < XC_LSWARM) m->lsw[bf]++;
+    m->lsk[bf]++;
   }
+  if (m->pcok) xl_tone(m, F);
   if (m->pcok)
     Fi(m->nch,
       i16 * el = m->el[bf][i];
