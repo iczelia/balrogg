@@ -290,6 +290,7 @@ enum {
 #define VB_T2_ZC2  0x80
 #define VB_T4_XC   0x01
 #define VB_T4_OPT  0xFE
+#define VB_T4_ACMS 0x02
 
 #define VB_DPN     14
 #define VB_DPSZ    ((sz) AR_NRES * VB_DPN * AR_NCH * AR_MAXIDX)

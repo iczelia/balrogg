@@ -23,13 +23,16 @@
 int vb_nconfig(void);
 int vb_config(int i);
 int vb_config_acm(int n);
+int vb_config_new(int n);
 int vb_config_tune(int n, vb_tune * t);
 
-enum { VC_MONO, VC_MONO_HI, VC_MULTI, VC_MULTI_HI, VC_MULTI_X, VC_SURR, VC_N };
+enum { VC_MONO, VC_MONO_HI, VC_MULTI, VC_MULTI_HI, VC_MULTI_X, VC_SURR,
+       VC_ALT, VC_ALTR, VC_ALTW, VC_N };
 int vb_classify(const char * in);
 int vb_level_cfg(int level, int cls);
 
 void vb_pack(const char * in, const char * out, int cfg);
+void vb_pack_level(const char * in, const char * out, const int * cfg);
 void vb_unpack(const char * in, const char * out);
 void vb_sec_enc(ogg_demux * d, int i, archive * a, const int * cfg,
                 const char * in);

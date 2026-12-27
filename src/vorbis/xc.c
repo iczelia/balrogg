@@ -1310,12 +1310,16 @@ static void xl_tone(vbx * m, const xfr * F) {
   if (!a) return;
   e /= a;
   m->tq += (int) MIN(e, 4 * XT_ONE) - m->tq / 16;
+  m->tfr++;
+  m->ttn += m->tq < XT_ON * 16;
   if (!(m->opt & XO_LSA)) return;
   if (!m->lsa && m->tq < XT_ON * 16) {
     m->lsa = 1;
     m->lsw[0] = m->lsw[1] = 0;
   } else if (m->lsa && m->tq > XT_OFF * 16) m->lsa = 0;
 }
+
+int vbx_tonal(const vbx * m) { return m->ttn > m->tfr / 2; }
 
 void vbx_frame_end(vbx * m) {
   xfr * F = m->f + m->ci, * P = m->f + m->pi[m->bf],

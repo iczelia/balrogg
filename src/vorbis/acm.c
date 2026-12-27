@@ -22,6 +22,8 @@
 #define NA    (NR * (NR + 1) / 2)
 #define MM_N  (1u << 24)
 #define MM_HB 22
+#define MMS_LB 16
+#define MMS_HB 15
 #define MM_MIN 8
 #define TBUDGET ((sz) 64 << 20)
 
@@ -91,6 +93,7 @@ struct vba {
   i32 pc[NCH][NBIN];
   i32 rg[NCH][NBIN / LSL][NR][LSL];
   int pcok;
+  int mmhb;  u32 mmk;
   signed char * mmb;  u32 * mmt;  u32 mmn, mmp, mml;  uint64_t mmh;
   u32 hl[64][2];  acm_h hh[4];
   sz tbl;
@@ -141,8 +144,10 @@ vba * vba_new(int prof, int zset, int pt) {
   Fi(D_N,
     int e = (int) (VPT[pt].eng >> 2 * i & 3);
     if (e) acm_class(m->q, i, e, 0));
-  m->mmb = xcalloc(MM_N, 1);
-  m->mmt = xcalloc((sz) 1 << MM_HB, sizeof *m->mmt);
+  m->mmhb = prof & ACM_SMALL ? MMS_HB : MM_HB;
+  m->mmk = (prof & ACM_SMALL ? 1u << MMS_LB : MM_N) - 1;
+  m->mmb = xcalloc((sz) m->mmk + 1, 1);
+  m->mmt = xcalloc((sz) 1 << m->mmhb, sizeof *m->mmt);
   m->ci = 6;  m->pi[0] = 0;  m->pi[1] = 1;  m->p2[0] = 2;  m->p2[1] = 3;
   m->p3[0] = 4;  m->p3[1] = 5;
   m->lastbf = -1;
@@ -781,17 +786,17 @@ static int gst(int64_t num, int64_t den) {
 }
 
 static void mm_put(vba * m, int d) {
-  if (m->mml && m->mmp != m->mmn && m->mmb[m->mmp & (MM_N - 1)] == d) {
+  if (m->mml && m->mmp != m->mmn && m->mmb[m->mmp & m->mmk] == d) {
     m->mml++;  m->mmp++;
   }
   else m->mml = 0;
-  m->mmb[m->mmn & (MM_N - 1)] = (signed char) d;
+  m->mmb[m->mmn & m->mmk] = (signed char) d;
   m->mmn++;
   m->mmh = (m->mmh * 32 + (uint64_t) (d + 64)) &
            ((((uint64_t) 1) << (5 * MM_MIN)) - 1);
   if (m->mmn >= MM_MIN) {
-    u32 h = (u32) (PH2(m->mmh, 0x77) >> (64 - MM_HB));
-    if (!m->mml && m->mmt[h] && m->mmn - m->mmt[h] < MM_N - 1) {
+    u32 h = (u32) (PH2(m->mmh, 0x77) >> (64 - m->mmhb));
+    if (!m->mml && m->mmt[h] && m->mmn - m->mmt[h] < m->mmk) {
       m->mmp = m->mmt[h];  m->mml = 1;
     }
     m->mmt[h] = m->mmn;
@@ -884,7 +889,7 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
   fl = F->flo[ch][c];
   en = ABS(d1) + ABS(d2) + ABS(dx);
   en = MIN(en, 7);
-  mexp = m->mml ? m->mmb[m->mmp & (MM_N - 1)] : 99;
+  mexp = m->mml ? m->mmb[m->mmp & m->mmk] : 99;
   mlq = m->mml == 0 ? 0 : m->mml < 16 ? 1 : m->mml < 32 ? 2 : 3;
   qx = lq(F->rec[och][c], del, 6);
   qs = m->cxm >> 19 & 1 && P->valid && (int) c < P->n

@@ -229,7 +229,7 @@ struct vbx {
   i16 s1[2][XC_CH][XC_LW], s2[2][XC_CH][XC_LW];
   i32 pc[XC_CH][XC_BIN];
   i16 el[2][XC_CH][XC_BIN];
-  int lsn, lsw[2], lsk[2], snc, lsa, tq, lsp, giv;
+  int lsn, lsw[2], lsk[2], snc, lsa, tq, tfr, ttn, lsp, giv;
   xfr f[XC_NF];
   u32 hl[64][2], hh[4];
   int hs[3], hx[XC_CH];
@@ -337,6 +337,7 @@ void vbx_hook(vbx * m, xtree * fn, void * ctx);
 void vbx_note(vbx * m, const vb_book * b, u32 ch, u32 c, i32 d);
 void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym);
 void vbx_frame_end(vbx * m);
+int vbx_tonal(const vbx * m);
 
 u32 vbx_field(vbx * m, int k, u32 r);
 u32 vbx_tbits(vbx * m, int slot, int dep, u32 v);

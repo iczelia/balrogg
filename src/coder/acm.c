@@ -21,6 +21,9 @@
 #define MROWS   16384
 #define LTBITS  21
 #define LMROWS  4096
+#define STBITS  18
+#define SMROWS  1024
+#define SAROWS  (1 << 13)
 #define NIN     (3 + 3 * ACM_NCX)
 #define NIN16   128
 #define AROWS   (1 << 16)
@@ -34,6 +37,8 @@
 #else
 #define PREFETCH(p) ((void) (p))
 #endif
+
+#define SMP0(b) ((u16) (acm_squash(((int) (b) - 8) * 256 + 128) << 4))
 
 typedef struct { u16 chk, n, p, q;  u8 st; } slot;
 
@@ -50,7 +55,7 @@ struct acm {
   acm_coder code;  void * cctx;
   int lrmin, lr2, apw, flim, conf;
   int lite;
-  int w16;
+  int w16, small;
   u8 eng[ACM_NTY], cap[ACM_NTY];
   acm_dec d;
 };
@@ -127,7 +132,13 @@ sz acm_bytes(void) {
          (sz) MROWS * (4 * sizeof (i32) + sizeof (u32));
 }
 
-static sz mrows(const acm * q) { return q->lite ? LMROWS : MROWS; }
+static sz mrows(const acm * q) {
+  return q->small ? SMROWS : q->lite ? LMROWS : MROWS;
+}
+
+static sz arows(const acm * q) {
+  return q->small ? SAROWS : q->lite ? LAROWS : AROWS;
+}
 
 static i32 * w2new(sz mr, sz ns) {
   i32 * w = xmalloc(mr * (ACM_NSEL + 2) * sizeof *w);
@@ -145,7 +156,8 @@ acm * acm_new(int prof) {
   acm_prepare();
   memset(q, 0, sizeof *q);
   q->w16 = (prof & ACM_W16) != 0;  apms = (prof & ACM_APMS) != 0;
-  prof &= ~(ACM_W16 | ACM_APMS);
+  q->small = (prof & ACM_SMALL) != 0;
+  prof &= ~(ACM_W16 | ACM_APMS | ACM_SMALL);
   if (prof == ACM_OPUS || prof == ACM_OPUSG) {
     q->lrmin = 262;  q->lr2 = 131;  q->apw = 20;  q->flim = 40;  q->conf = 0;
     if (prof == ACM_OPUSG) { q->apw = 50;  q->conf = GATEN; }
@@ -157,14 +169,14 @@ acm * acm_new(int prof) {
     if (prof == ACM_VLITE) { q->lrmin = 264;  q->lr2 = 208;  q->apw = 100; }
   }
   q->lite = prof == ACM_VLITE;
-  tb = (sz) 1 << (q->lite ? LTBITS : TBITS);
-  mr = q->lite ? LMROWS : MROWS;  ar = q->lite ? LAROWS : AROWS;
+  tb = (sz) 1 << (q->small ? STBITS : q->lite ? LTBITS : TBITS);
+  mr = mrows(q);  ar = arows(q);
   if (!apms) {
     bm_alloc_huge(&q->tmap, tb * sizeof (slot));
     q->t = (slot *) (void *) q->tmap.p;
     q->sm = xcalloc(2 * smn(), sizeof *q->sm);
-    Fi(smn(),
-      q->sm[2 * i] = (u16) (acm_squash(((int) (i & 15) - 8) * 256 + 128) << 4));
+    if (!q->small)
+      Fi(smn(), q->sm[2 * i] = SMP0(i & 15));
     if (q->w16) {
       bm_alloc_huge(&q->wmap, (sz) ACM_NSEL * mr * NIN16 * sizeof *q->h1);
       q->h1 = (i16 *) (void *) q->wmap.p;
@@ -249,7 +261,7 @@ static INLINE u16 adapt(u16 p, int bit, u32 r) {
 
 static INLINE int bit_k(acm * q, int bit, u32 p1, acm_h node, const int nsel,
                         const int nin, const int tbits, const sz mrows,
-                        const sz arows, const int w16) {
+                        const sz arows, const int w16, const int small) {
   acm_dec * d = &q->d;
   const int ncx = q->cap[d->ty] && d->ncx > q->cap[d->ty] ? q->cap[d->ty]
                                                           : d->ncx;
@@ -300,6 +312,7 @@ static INLINE int bit_k(acm * q, int bit, u32 p1, acm_h node, const int nsel,
       PREFETCH(q->w1 + r1[j] * NIN + 2 + nin * ncx);
     });
   Fi(ncx,
+    if (small && !*smp[i]) *smp[i] = SMP0(pb);
     x[nx++] = acm_str[*smp[i] >> 4];
     x[nx++] = xp[i];
     if (nin > 2) x[nx++] = xq[i]);
@@ -356,7 +369,7 @@ static INLINE int bit_k(acm * q, int bit, u32 p1, acm_h node, const int nsel,
 
 static int apm_bit(acm * q, int bit, u32 p1, acm_h node) {
   acm_dec * d = &q->d;
-  sz mr = mrows(q), ar = q->lite ? LAROWS : AROWS, r;
+  sz mr = mrows(q), ar = arows(q), r;
   int x[3], lo[3], wa[3], pa[3], j, pm, p, e;
   u16 * at[3];
   i32 * w;
@@ -385,6 +398,8 @@ static int apm_bit(acm * q, int bit, u32 p1, acm_h node) {
 }
 
 int acm_bit(acm * q, int bit, u32 p1, acm_h node) {
+  if (q->small)
+    return bit_k(q, bit, p1, node, ACM_NSEL, 3, STBITS, SMROWS, SAROWS, 1, 1);
   switch (q->eng[q->d.ty]) {
   case ACM_EPRI:
     p1 = p1 < 8 ? 8 : p1 > 65528 ? 65528 : p1;
@@ -393,13 +408,13 @@ int acm_bit(acm * q, int bit, u32 p1, acm_h node) {
   case ACM_ELITE:
     if (!q->lite)
       return q->w16
-        ? bit_k(q, bit, p1, node, ACM_NLSEL, 2, TBITS, MROWS, AROWS, 1)
-        : bit_k(q, bit, p1, node, ACM_NLSEL, 2, TBITS, MROWS, AROWS, 0);
+        ? bit_k(q, bit, p1, node, ACM_NLSEL, 2, TBITS, MROWS, AROWS, 1, 0)
+        : bit_k(q, bit, p1, node, ACM_NLSEL, 2, TBITS, MROWS, AROWS, 0, 0);
   }
   return q->lite
-    ? bit_k(q, bit, p1, node, ACM_NLSEL, 2, LTBITS, LMROWS, LAROWS, 0)
-    : q->w16 ? bit_k(q, bit, p1, node, ACM_NSEL, 3, TBITS, MROWS, AROWS, 1)
-             : bit_k(q, bit, p1, node, ACM_NSEL, 3, TBITS, MROWS, AROWS, 0);
+    ? bit_k(q, bit, p1, node, ACM_NLSEL, 2, LTBITS, LMROWS, LAROWS, 0, 0)
+    : q->w16 ? bit_k(q, bit, p1, node, ACM_NSEL, 3, TBITS, MROWS, AROWS, 1, 0)
+             : bit_k(q, bit, p1, node, ACM_NSEL, 3, TBITS, MROWS, AROWS, 0, 0);
 }
 
 u32 acm_qtree(acm * q, u32 v, const uint64_t * pmf, u32 n, acm_h base,

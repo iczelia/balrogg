@@ -28,7 +28,7 @@ int ogg_pack_all(const char * in, const char * out, const ogg_cfgs * c,
   ogg_demux_close(&d);  bf_close(raw);
   if (!k) k = probe;
   if (k & OGG_OPUS) return opus_pack_mix(in, out, c->opus, c);
-  vb_pack(in, out, c->vorbis[vb_classify(in)]);
+  vb_pack_level(in, out, c->vorbis);
   return BLR_EXIT_OK;
 }
 

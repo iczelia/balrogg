@@ -13,6 +13,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
 #include "vorbis/vorbis.h"
+#include "vorbis/xc.h"
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
 #include "fmt/oggsec.h"
@@ -183,6 +184,12 @@ static int hdrrun(const pg_t * pg, const lnk_t * l, sz * off, sz * len) {
 
 #define VC_HIRATE 64000
 #define VC_XRATE 112000
+#define VC_LRATE 24000
+#define VC_ALTMIN 768
+#define VC_ALTLO 32768
+#define VC_ALTSZ 65536
+#define VC_ALTTN 114688
+#define VC_ALTMX 262144
 
 static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
                      const lnk_t * l, blr_file * input) {
@@ -261,10 +268,10 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
   rc_enc_free(&et);  rc_enc_free(&em);  rc_enc_free(&eb);
 }
 
-static void enc_links(blr_file * input, const char * in, int cfg,
-                      archive * s) {
+static int enc_links(blr_file * input, const char * in, int cfg,
+                     archive * s) {
   vb_tune tu;
-  int lev;
+  int lev, tonal;
   sz len = input->len;
   u8 * page = xmalloc(PAGE_BYTES);
   pg_t * pg = NULL;
@@ -377,32 +384,39 @@ static void enc_links(blr_file * input, const char * in, int cfg,
   rc_enc_finish(&e0);
 
   xfree(recl);  xfree(keepl);
+  tonal = v.xc && vbx_tonal(v.xc);
   rc_enc_free(&e0);  mdl_free(&lrep);  mdl_free(&hrep);
   vb_free(&v);  ogg_hdr_free(&h);
   xfree(lk);  xfree(pg);
+  return tonal;
 }
 
 static archive pack_once(blr_file * input, const char * in, int cfg,
-                         const ogg_demux * dx, blr_file * output) {
+                         const ogg_demux * dx, blr_file * output,
+                         int * tonal) {
   archive a;
   arc_init(&a, 0, cfg - VB_CFG0);  a.gaps = dx->gaps.n != 0;
   a.ext = (u8) ogg_demux_ext(dx);  a.size = dx->raw->len;
   arc_begin(&a, output);
-  enc_links(input, in, cfg, &a);
+  *tonal = enc_links(input, in, cfg, &a);
   if (dx->gaps.n) ogg_gaps_enc(&dx->gaps, dx->raw, arc_newstream(&a));
   if (a.ext) ogg_demux_enc(dx, arc_newstream(&a));
   arc_finish(&a);
   return a;
 }
 
-static int class_at(blr_file * f, sz at) {
+enum { VK_STD, VK_LOW, VK_MANY };
+
+static int class_at(blr_file * f, sz at, int * kind) {
   u8 h[30];
   i32 nominal;
   int ch;
+  *kind = VK_STD;
   if (f->len < at || f->len - at < sizeof h) return VC_MULTI;
   bf_read(f, at, h, sizeof h);
   if (memcmp(h, "\001vorbis", 7)) return VC_MULTI;
   ch = h[11];
+  *kind = ch > 2 ? VK_MANY : rd32le(h + 12) < VC_LRATE ? VK_LOW : VK_STD;
   nominal = (i32) rd32le(h + 20);
   if (ch == 7 || ch == 8) return VC_SURR;
   if (ch > 1 && nominal >= (i32) VC_XRATE * ch) return VC_MULTI_X;
@@ -415,7 +429,8 @@ void vb_sec_enc(ogg_demux * d, int i, archive * a, const int * cfg,
   u8 * page = xmalloc(PAGE_BYTES);
   ogg_page p;
   sz n0 = a->n, got = ogg_read(q->view, 0, &p, page);
-  int c = cfg[got ? class_at(q->view, OGG_HDRMIN + (sz) p.nseg) : VC_MULTI];
+  int kind, c = cfg[got ? class_at(q->view, OGG_HDRMIN + (sz) p.nseg, &kind)
+                        : VC_MULTI];
   xfree(page);
   FATAL_UNLESS(cfg_find(c) != NULL && c - VB_CFG0 >= 0 && c - VB_CFG0 < 256,
                "%s: no Vorbis configuration %d", in, c);
@@ -424,29 +439,80 @@ void vb_sec_enc(ogg_demux * d, int i, archive * a, const int * cfg,
   q->narc = a->n - n0;
 }
 
+static int first_class(blr_file * f, int * kind) {
+  sz at = 0;
+  *kind = VK_STD;
+  return ogg_probe(f, &at) == OGG_VORBIS ? class_at(f, at, kind) : VC_MULTI;
+}
+
 int vb_classify(const char * in) {
   blr_file * f = bf_open(in, 0);
-  sz at = 0;
-  int k = ogg_probe(f, &at), c = k == OGG_VORBIS ? class_at(f, at) : VC_MULTI;
+  int kind, c = first_class(f, &kind);
   bf_close(f);
   return c;
 }
 
-void vb_pack(const char * in, const char * out, int cfg) {
-  blr_file * raw = bf_open(in, 0), * output;
+static sz pack_heap(blr_file * input, const char * in, int cfg,
+                    const ogg_demux * dx, blr_file ** out, int * tonal) {
+  archive a;
+  sz n;
+  *out = bf_heap();
+  a = pack_once(input, in, cfg, dx, *out, tonal);
+  n = arc_size(&a);
+  arc_free(&a);
+  return n;
+}
+
+static int alt_try(const int * cfg, sz len, sz n, int kind, int tonal) {
+  const int wide = kind == VK_MANY || (tonal && len < VC_ALTTN);
+  if (kind == VK_LOW && len < VC_ALTLO) return n >= VC_ALTMIN;
+  if (len >= VC_ALTSZ && !wide) return 0;
+  return n >= VC_ALTMIN && n < len * (sz) cfg[wide ? VC_ALTW : VC_ALTR] / 100;
+}
+
+static void pack_best(blr_file * input, const char * in, int c,
+                      const int * cfg, int kind, const ogg_demux * dx,
+                      blr_file * output) {
+  blr_file * a, * b;
+  int tonal;
+  sz na = pack_heap(input, in, c, dx, &a, &tonal), nb;
+  if (alt_try(cfg, input->len, na, kind, tonal)) {
+    nb = pack_heap(input, in, cfg[VC_ALT], dx, &b, &tonal);
+    bf_copy(output, nb < na ? b : a, 0, MIN(na, nb));
+    bf_close(b);
+  } else bf_copy(output, a, 0, na);
+  bf_close(a);
+}
+
+void vb_pack_level(const char * in, const char * out, const int * cfg) {
+  blr_file * raw = bf_open(in, 0), * output, * view;
   ogg_demux dx;
   archive a;
+  sz len;
+  int c, kind, tonal;
 
   FATAL_UNLESS(!ogg_demux_open(&dx, raw, OGG_VORBIS, OGG_VORBIS),
                "%s: no complete Vorbis stream", in);
+  view = dx.sec[0].view;  len = view->len;
+  c = cfg[first_class(raw, &kind)];
   output = bf_open(out, 1);
-  blr_progress_begin(in, "encoding", dx.sec[0].view->len);
-  a = pack_once(dx.sec[0].view, in, cfg, &dx, output);
-  bf_resize(output, arc_size(&a));
-  arc_free(&a);
+  blr_progress_begin(in, "encoding", len);
+  if (vb_config_new(c) && cfg[VC_ALT] != c && len < VC_ALTMX)
+    pack_best(view, in, c, cfg, kind, &dx, output);
+  else {
+    a = pack_once(view, in, c, &dx, output, &tonal);
+    bf_resize(output, arc_size(&a));
+    arc_free(&a);
+  }
   ogg_demux_close(&dx);
   bf_close(raw);  bf_close(output);
   blr_progress_end();
+}
+
+void vb_pack(const char * in, const char * out, int cfg) {
+  int i, c[VC_N];
+  Fi(VC_N, c[i] = cfg);
+  vb_pack_level(in, out, c);
 }
 
 typedef struct { sz off, len;  int setup, npk; } run_t;

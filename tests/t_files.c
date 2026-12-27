@@ -254,6 +254,28 @@ static void t_configs(void) {
   xt_unlink(arc);  xt_unlink(out);
 }
 
+static void t_smaller(void) {
+  static const char * const VB[] = {
+    "tone_stereo.ogg", "surround51.ogg", "sweep.ogg", "chain3.ogg", "tiny.ogg"
+  };
+  const char * arc = xt_tmp("alt.blr"), * out = xt_tmp("alt.out");
+  int i, j, lv;
+  xt_section_begin("smaller of two archives");
+  Fi(5,
+    const char * in = xt_fixture(xt_data, VB[i]);
+    for (lv = 17; lv <= 20; lv++) {
+      int c[VC_N];
+      long n;
+      Fj(VC_N, c[j] = vb_level_cfg(lv, j));
+      vb_pack(in, arc, c[vb_classify(in)]);  n = xt_file_size(arc);
+      vb_pack_level(in, arc, c);  vb_unpack(arc, out);
+      CHECK(xt_same_file(in, out), "%s: not lossless at level %d", VB[i], lv);
+      CHECK(xt_file_size(arc) <= n, "%s: %ld bytes at level %d, %ld with one "
+            "configuration", VB[i], (long) xt_file_size(arc), lv, n);
+    });
+  xt_unlink(arc);  xt_unlink(out);
+}
+
 static void t_classes(void) {
   static const struct { const char * name;  int k; } OC[] = {
     { "silk_speech_12k.opus", OC_SILK }, { "silk_mono_16k.opus", OC_SILK },
@@ -791,6 +813,7 @@ void xt_run_files(void) {
   t_no_eos();
   t_acm();
   t_configs();
+  t_smaller();
   t_classes();
   t_mp3();
   t_mp3_damage();
