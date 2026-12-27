@@ -43,6 +43,8 @@ typedef int64_t i64;
 #define OREG 28
 #define ORC 2
 #define ODMIN ((i64) 1 << 22)
+#define RHI 5
+#define RHD 4
 #define GSD 8
 #define GK 4
 #define GV 4
@@ -113,11 +115,13 @@ typedef struct {
   int nc, n, c0, fill, k;
   i64 * cv[3];
   knd kd[3];
+  i64 e00, e01;
+  int rho;
 } grp;
 
 struct fl_mdl {
   fl_cfg c;
-  int nch, ng, bps, avx;
+  int nch, ng, bps, bh, avx;
   chs ch[FL_MAXCH];
   grp g[FL_MAXCH];
   u32 * t1, * t2, gs[3][64], gp[2][2], gm[GMJ][GML], vs[KLOW][VN][VN],
@@ -281,7 +285,7 @@ static void chol(fl_mdl * m, int n, int nb, i64 (*b)[NK], i32 (*w)[NK],
 
 static void ols_block(fl_mdl * m, grp * gp) {
   int n = gp->n, n1 = n + 1, nc = gp->nc, B = 1 << m->c.ob, lam = m->c.ol,
-      ysh = MAX(m->bps - YB, 0), sc[2] = { 0, 0 }, c, d, i, j, k, t;
+      ysh = m->bh, sc[2] = { 0, 0 }, c, d, i, j, k, t;
   i64 (*T)[NO + 1] = m->T, (*A)[NK] = m->A, b[2][NK], rd[NK] = { 0 }, rg[2], u;
   i32 (*hb)[OBMAX + NO + 1] = m->hb, w[2][NK];
   Fk(nc,
@@ -523,6 +527,7 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
   fl_mdl * m = xcalloc(1, sizeof *m);
   int i, j, k, g = 0;
   m->c = *c;  m->nch = nch;  m->bps = bps;
+  m->bh = MAX(bps - YB, 0);
   for (k = 0; k < nch; g++) {
     grp * gp = m->g + g;
     gp->nc = 1 + (PAIRS[nch] >> k & 1);
@@ -716,6 +721,15 @@ static INLINE void peak(chs * s, i64 y) {
   }
 }
 
+static INLINE void condition(grp * gp, i64 a, i64 b) {
+  a = cl64(a, 1 << 28);  b = cl64(b, 1 << 28);
+  gp->e00 += (a * a) >> 8;  gp->e01 += (a * b) >> 8;
+  if (!(gp->k & ((1 << RHI) - 1))) {
+    gp->rho = (int) cl64(gp->e01 / ((gp->e00 >> 12) + 1), 1 << 14);
+    gp->e00 -= gp->e00 >> RHD;  gp->e01 -= gp->e01 >> RHD;
+  }
+}
+
 static INLINE i64 pick(const knd * g, i64 p, i64 ph, i64 pz, int hon) {
   i64 lo = g->e[0] * XQ;
   if (hon && g->e[1] * XM < lo) { p = ph;  lo = g->e[1] * XM; }
@@ -734,7 +748,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
   grp * gp = m->g + gi;
   fl_hint hint[2];
   chs * s0 = m->ch + gp->c0;
-  i64 p1[2], pb[2], qs[2][NS], y[2], ef = 0;
+  i64 p1[2], pb[2], qs[2][NS], y[2], ef = 0, cd = 0;
   int nc = gp->nc, n = gp->n, lm = 0, c, i, j;
   Fi(nc, hint[i] = hin[i]);
   if (!(gp->k & 255)) Fi(nc, level(s0 + i, m->bps));
@@ -751,17 +765,23 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     lm = MAX(lm, s->lr);
   }
   for (c = 0; c < nc; c++) {
+    i64 x0 = v[0] * (i64) 256;
     knd * g = gp->kd + (c ? 1 + md : 0);
     i32 xs[GN], es;
-    i64 base = c && md ? pb[0] - pb[1] : pb[c], p, cor = 0, q, ph = 0, pz = 0,
+    i64 base = pb[c], p, cor = 0, q, ph = 0, pz = 0,
         x8, lim = (i64) 1 << (bps[c] + 7), lo, hi;
     int hon = 0;
     if (hint[c].on & FL_HREL) {
       hint[c].on &= ~FL_HREL;  hint[c].v = v[0] - hint[c].v;
     }
+    if (c) {
+      cd = ((x0 - p1[0]) * gp->rho) >> 12;
+      base += cd;
+      if (md) base = x0 - base;
+    }
     if (g->lr != lm) gscale(g, lm);
     xs[0] = hint[c].on ? SC(hint[c].v * 256 - base) : 0;
-    Fj(NS, xs[1 + j] = SC(c && md ? qs[0][j] - qs[1][j] : qs[c][j]));
+    Fj(NS, xs[1 + j] = SC(c && md ? -qs[1][j] : qs[c][j]));
     xs[1 + NS] = c ? SC(ef) : 0;
     Fj(g->n, cor += (i64) g->w[j] * xs[j]);
     p = cl64(base + (((cor >> 16) * ((i64) 1 << lm)) >> 11), lim);
@@ -787,10 +807,13 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     }
   }
   y[0] = v[0];
-  if (nc == 2) y[1] = md ? (i64) v[0] - v[1] : v[1];
+  if (nc == 2) {
+    y[1] = md ? (i64) v[0] - v[1] : v[1];
+    condition(gp, (y[0] * 256 - p1[0]) >> m->bh, (y[1] * 256 - p1[1]) >> m->bh);
+  }
   for (c = 0; c < nc; c++) {
     chs * s = s0 + c;
-    i64 e = y[c] * 256 - p1[c], ae = ABS(e), zt = ZT * s->zl + ZB;
+    i64 e = y[c] * 256 - p1[c] - (c ? cd : 0), ae = ABS(e), zt = ZT * s->zl + ZB;
     int u;
     s->pos = (s->pos + HN - 1) & (HN - 1);
     s->hx[s->pos] = s->hx[s->pos + HN] = (i32) y[c];
