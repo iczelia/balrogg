@@ -22,16 +22,22 @@ typedef struct {
   int nstreams, ncoupled;
 } ostream;
 
+static int head_family(int f) { return f <= 3 || f == 255; }
+
 static int head_streams(const u8 * h, int n, ostream * s) {
+  const int f = h[18];
   s->channels = h[9];
-  if (!h[18]) {
+  if (!f) {
     s->nstreams = 1;  s->ncoupled = s->channels - 1;
     return s->channels >= 1 && s->channels <= 2 ? 0 : -1;
   }
-  if ((h[18] != 1 && h[18] != 255) || n < 21 + s->channels ||
-      s->channels < 1 || (h[18] == 1 && s->channels > 8))
+  if (!head_family(f) || n < 21 || s->channels < 1 ||
+      (f == 1 && s->channels > 8))
     return -1;
   s->nstreams = h[19];  s->ncoupled = h[20];
+  if (n < 21 + (f == 3 ? 2 * s->channels * (s->nstreams + s->ncoupled)
+                       : s->channels))
+    return -1;
   return s->nstreams >= 1 && s->ncoupled <= s->nstreams &&
          s->nstreams + s->ncoupled <= 255 ? 0 : -1;
 }
@@ -103,8 +109,8 @@ static OpusDecoder ** decs_open(const ostream * s) {
   OpusDecoder ** d = xcalloc((sz) s->nstreams, sizeof *d);
   int k;
   Fk(s->nstreams,
-    d[k] = opus_decoder_create(s->nstreams == 1 ? s->channels
-                               : k < s->ncoupled ? 2 : 1);
+    d[k] = opus_decoder_create(s->nstreams == 1 && s->channels <= 2
+                               ? s->channels : k < s->ncoupled ? 2 : 1);
     if (!d[k]) {
       while (k--) opus_decoder_destroy(d[k]);
       xfree(d);  return NULL;
@@ -314,8 +320,8 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
   if (s->pk[0].len < 19) {
     blr_say("truncated OpusHead");  return 1;
   }
-  if (head_streams(head, (int) MIN((sz) s->pk[0].len, sizeof head), s)) {
-    if (head[18] && head[18] != 1 && head[18] != 255)
+  if (head_streams(head, s->pk[0].len, s)) {
+    if (!head_family(head[18]))
       blr_say("unsupported channel mapping family %d",
               head[18]);
     else

@@ -318,6 +318,7 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
     blr_progress_update(MIN(d.pos, d.len));
   }
   FATAL_UNLESS(!cont, "%s: a link ends inside a packet", in);
+  FATAL_UNLESS(rc_dec_exact(&d), "%s: corrupt Speex archive", in);
   bf_dropcache(d.file);
   rc_dec_free(&d);  sp_close(c);
   xfree(c);  xfree(page);  xfree(jb);

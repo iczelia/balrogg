@@ -67,6 +67,10 @@ static void zr_finish(void) {
   zr_file = NULL;  zr_n = 0;  zr_acc = 0;
 }
 
+static int zr_whole(void) {
+  return zr_pos + 1 == zr_len && !zr_acc && !bf_get(zr_file, zr_off + zr_pos);
+}
+
 static INLINE u32 zraw(u32 v, int n) {
   if (n <= 0) return 0;
   PROF(prof_sym(om_comp, 0, 1, 1UL << n));

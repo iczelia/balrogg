@@ -186,8 +186,10 @@ static int oc_len(okey key, int esc, int n) {
   int v = MIN(n, esc);
   om_int(key, esc + 1, 192, 28, 16384, &v);
   if (v == esc) {
-    u32 extra = om_mode == OM_DEC ? 0 : (u32) (n - esc);
-    p_uniform(&extra, OPUS_MAXPKT - esc + 1);
+    opus_int64 extra = om_mode == OM_DEC ? 0 : (opus_int64) n - esc;
+    resid(key | 0x40000, &extra);
+    FATAL_UNLESS(extra >= 0 && extra <= OPUS_MAXPKT - esc,
+                 "opus: invalid length");
     v += (int) extra;
   }
   return v;

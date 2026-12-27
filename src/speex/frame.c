@@ -20,10 +20,10 @@
 #define T_LEN   16
 #define T_ID    48
 #define T_MSG   64
-#define T_DTX   2112
-#define T_FG    2160
-#define T_HIGH  2672
-#define T_BYTE  5552
+#define T_DTX   (T_MSG + 16 * 256)
+#define T_FG    (T_DTX + 48)
+#define T_HIGH  (T_FG + 512)
+#define T_BYTE  (T_HIGH + 2880)
 #define T_LAG   (T_BYTE + 65536)
 #define T_SIDE  (T_LAG + 16384)
 #define T_N     (T_SIDE + 57668)
@@ -36,7 +36,7 @@
 #define Q(r) ((i32) ((r) * 256))
 
 static u8 sx_lgt[SX_LOGN];
-static u16 sx_rsq[SX_RSQN + 1], sx_p2[SX_LOGN];
+static u16 sx_rsq[SX_RSQN + 2], sx_p2[SX_LOGN];
 static i16 sx_lcos[SX_COSN];
 
 static i32 lg2(uint64_t v) {

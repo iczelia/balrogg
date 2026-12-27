@@ -449,6 +449,10 @@ int opus_unpack(const char * in, const char * out) {
     blr_say("%s: no Opus stream", in);
     goto done;
   }
+  if (!rc_dec_exact(&d) || (oz_on && !zr_whole())) {
+    blr_say("%s: corrupt Opus archive", in);
+    goto done;
+  }
   om_free();  opa_free(om_acm);  om_acm = NULL;
   tx_free(om_top);  om_top = NULL;
   ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, w.output, in);
