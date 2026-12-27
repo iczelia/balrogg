@@ -60,8 +60,12 @@ int arc_is_flac(const u8 * h, sz n) {
   return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KFLAC;
 }
 
+int arc_is_theora(const u8 * h, sz n) {
+  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KTHEO;
+}
+
 int arc_is_nest(const u8 * h, sz n) {
-  return arc_is_mkv(h, n) || arc_is_mkv_piece(h, n);
+  return arc_is_mkv(h, n) || arc_is_mkv_piece(h, n) || arc_is_theora(h, n);
 }
 
 int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
@@ -70,7 +74,7 @@ int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
   if (arc_is_mp3(h, n)) at = ARC_MP3HDR;
   else if (arc_is_mod(h, n) || arc_is_it(h, n) || arc_is_s3m(h, n) ||
            arc_is_xm(h, n) || arc_is_mkv(h, n) || arc_is_mkv_piece(h, n) ||
-           arc_is_flac(h, n))
+           arc_is_flac(h, n) || arc_is_theora(h, n))
     at = ARC_MODHDR;
   else at = ARC_HDRLEN + ARC_LENLEN;
   if (n < at + ARC_SUMLEN) return 0;

@@ -1,12 +1,12 @@
 # balrogg
 
-balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, MP1, MP2, MP3 and FLAC
-files, MOD, IT, S3M and XM modules, and Vorbis or Opus audio in Matroska and
-WebM files.
+balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, Ogg Theora, MP1, MP2, MP3
+and FLAC files, MOD, IT, S3M and XM modules, and Vorbis or Opus audio in
+Matroska and WebM files.
 
 Archives are typically 10-25% smaller than `.ogg` files, 9-15% smaller than
 `.opus` files, 25-40% smaller than `.mp2` files, 17-29% smaller than `.mp3`
-files and 8-15% smaller than `.flac` files.
+files, 8-15% smaller than `.flac` files and 13-26% smaller than Theora files.
 
 Releases are not backwards or forwards compatible until v2.0 is reached.
 

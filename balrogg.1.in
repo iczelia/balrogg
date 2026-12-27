@@ -44,7 +44,7 @@ balrogg \- lossless audio recompressor
 .B balrogg
 losslessly recompresses Ogg Vorbis and Opus files, MP3 files (MPEG-1, 2
 and 2.5 Layer III), MP1 and MP2 files (MPEG-1 and 2 Layer I and II),
-native and Ogg FLAC files,
+native and Ogg FLAC files, Theora video in Ogg files,
 MOD modules (ProTracker and compatible 31-sample
 modules, and 15-sample Soundtracker modules), Impulse Tracker IT modules,
 Scream Tracker 3 S3M modules and FastTracker 2 XM modules. It also
@@ -173,8 +173,9 @@ device. MOD, IT, S3M and XM modules larger than 1 GiB are stored. Output to a
 pipe or a device is checked while it is written. After a checksum mismatch, the
 exit status is 1 but the wrong data is already written.
 .PP
-All Vorbis and Opus streams in an Ogg file are recompressed. Other streams,
-data between pages and pages with bad checksums are kept but not recompressed.
+All Vorbis, Opus and Theora streams in an Ogg file are recompressed. Other
+streams, data between pages and pages with bad checksums are kept but not
+recompressed.
 The first page must start in the first 64 KiB of the file, or in the first
 64 KiB after an ID3v2 tag. Truncated files are accepted unless they end inside
 the codec headers.
@@ -186,6 +187,8 @@ between pages to a pipe or a device.
 FLAC frames that have more than 24 bits per sample or cannot be rebuilt exactly
 are kept but not recompressed. In an Ogg FLAC file with several streams, only
 the first is recompressed.
+.PP
+The audio tracks of a file with Theora video are held in memory.
 .PP
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.

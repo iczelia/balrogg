@@ -58,8 +58,10 @@ BLR_MOD = src/mod/mod.c src/mod/lay.c src/mod/code.c src/mod/patfast.c \
 BLR_IT_PARTS = src/it/st.c src/it/pt.c src/it/xm.c
 BLR_IT = src/it/it.c src/it/lay.c src/it/code.c src/it/s16.c src/it/itz.c
 BLR_FLAC = src/flac/flac.c src/flac/frame.c src/flac/side.c src/flac/model.c src/flac/cfg.c
+BLR_THEORA = src/theora/theora.c src/theora/frame.c src/theora/pic.c \
+  src/theora/model.c src/theora/code.c src/theora/known.c
 BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) \
-  $(BLR_FLAC) $(BLR_OPUS_PARSE)
+  $(BLR_FLAC) $(BLR_THEORA) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
 BLR_SOURCES += src/sys/win32.c
 endif
@@ -79,6 +81,8 @@ noinst_HEADERS = \
   src/mp3/zmodel.h src/mp3/znames.h src/mp3/zrc.h src/mp3/ztab.h src/mp3/zvec.h \
   src/mod/mod.h src/mod/mi.h src/mod/lstm.h src/it/it.h src/it/ii.h src/it/itz.h \
   src/flac/flac.h src/flac/fl.h src/flac/fm.h src/flac/side.h \
+  src/theora/theora.h src/theora/th.h src/theora/pic.h src/theora/model.h \
+  src/theora/mi.h src/theora/known.h \
   src/opus/parse/opusdec.h src/opus/parse/celt.h src/opus/parse/silk.h src/opus/parse/arch.h \
   src/opus/parse/opus_types.h src/opus/parse/opus_defines.h src/opus/parse/os_support.h \
   src/opus/parse/ecintrin.h src/opus/parse/entcode.h src/opus/parse/entdec.h \
@@ -89,7 +93,8 @@ noinst_LIBRARIES =
 BLR_ISA =
 BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xcres.c
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
-                   src/it/s16.c src/flac/model.c src/mp3/l12m.c src/vorbis/xcres.c
+                   src/it/s16.c src/flac/model.c src/mp3/l12m.c src/vorbis/xcres.c \
+                   src/theora/code.c
 if BLR_SSE2
 noinst_LIBRARIES += libisa_sse2.a
 libisa_sse2_a_SOURCES  = $(BLR_SSE2_SOURCES)

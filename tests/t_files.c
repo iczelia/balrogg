@@ -21,6 +21,9 @@
 #include "mp3/l12.h"
 #include "mp3/l12m.h"
 #include "flac/flac.h"
+#include "theora/theora.h"
+#include "theora/th.h"
+#include "dispatch.h"
 
 static const int VB_ENDS[2] = { 126, 142 };
 
@@ -806,6 +809,234 @@ static void t_flac_damage(void) {
   xfree(t);  xfree(a);  xfree(b);
 }
 
+typedef struct { int enc, lev;  const char * in, * out; } code_job;
+
+static void code_quiet(void * ctx, const char * msg) { (void) ctx;  (void) msg; }
+
+static int code_body(void * p) {
+  code_job * j = p;
+  return blr_code(j->enc, j->in, j->out, j->lev, 0);
+}
+
+static int code_run(int enc, const char * in, const char * out, int lev) {
+  code_job j;
+  blr_op o;
+  int rc;
+  j.enc = enc;  j.in = in;  j.out = out;  j.lev = lev;
+  blr_op_init(&o, 0);
+  o.say = code_quiet;
+  rc = blr_op_run(&o, code_body, &j);
+  blr_op_free(&o);
+  return rc;
+}
+
+static void theora_rt(const char * in, const char * name, int lev, long * size) {
+  const char * arc = xt_tmp("t.blr"), * out = xt_tmp("t.out");
+  int r = code_run(1, in, arc, lev);
+  if (size) *size = 0;
+  CHECK(!r && theora_is_archive(arc) && !code_run(0, arc, out, lev) &&
+        xt_same_file(in, out), "%s: not lossless at -%d", name, lev);
+  if (size) *size = xt_file_size(arc);
+  xt_unlink(arc);  xt_unlink(out);
+}
+
+static void t_theora(void) {
+  char ** files = xt_files(".ogv"), ** p;
+  long sum[21], in = 0, n;
+  int i;
+  xt_section_begin("theora round trip");
+  if (!*files) CHECK(0, "no .ogv fixtures: is BLR_TEST_DATA set?");
+  Fi(21, sum[i] = 0);
+  for (p = files; *p; p++) {
+    CHECK(theora_sniff(*p), "%s: not taken for Theora", xt_basename(*p));
+    for (i = 1; i <= 20; i++) {
+      theora_rt(*p, xt_basename(*p), i, &n);
+      CHECK(n < xt_file_size(*p) * 3 / 4, "%s: %ld bytes at -%d, input %ld",
+            xt_basename(*p), n, i, xt_file_size(*p));
+      sum[i] += n;
+    }
+    in += xt_file_size(*p);
+  }
+  xt_files_free(files);
+  xt_section_begin("theora effort scale");
+  CHECK(sum[20] < sum[8] && sum[8] < sum[1] && sum[1] < in,
+        "Theora: %ld bytes at -1, %ld at -8, %ld at -20, input %ld", sum[1],
+        sum[8], sum[20], in);
+}
+
+static void t_theora_damage(void) {
+  static const char * const FX[3] = { "th_vorbis.ogv", "th_422.ogv", "th_444.ogv" };
+  static const char * const WHAT[] = {
+    "a cut file", "flipped bytes", "flipped bytes, valid checksums",
+    "junk between pages", "a file twice", "a page less", "a page twice",
+    "a picture of 1048560 pixels", "a setup packet of zeros"
+  };
+  const char * in = xt_tmp("dmg.ogv");
+  int i, j, k;
+  xt_rng r;
+  xt_section_begin("theora damaged input");
+  xt_seed(&r, 21);
+  Fi(3,
+    sz na, n;
+    u8 * a = slurp(xt_fixture(xt_data, FX[i]), &na), * t = xmalloc(2 * na + 8192);
+    for (k = 0; k < 9; k++) for (j = 0; j < 6; j++) {
+      ogg_page p;
+      sz at = 0, len = 0, pick = 1 + xt_next(&r, 6), q = 0;
+      memcpy(t, a, na);  n = na;
+      while (q < pick && (len = ogg_parse(&p, a + at, na - at)) != 0 &&
+             at + len < na) { at += len;  q++; }
+      len = ogg_parse(&p, a + at, na - at);
+      switch (k) {
+      case 0: n = 100 + xt_next(&r, (u32) na - 100);  break;
+      case 1:
+        for (q = 0; q <= (sz) j * 4; q++)
+          t[400 + xt_next(&r, (u32) na - 400)] ^= (u8) (1 + xt_next(&r, 255));
+        break;
+      case 2: {
+        sz b = at + OGG_HDRMIN + (sz) p.nseg;
+        if (p.blen) {
+          t[b + xt_next(&r, (u32) p.blen)] ^= (u8) (1 + xt_next(&r, 255));
+          t[b + xt_next(&r, (u32) p.blen)] ^= (u8) (1 + xt_next(&r, 255));
+        }
+        ogg_crc_set(t + at, len);
+        break; }
+      case 3:
+        memcpy(t + at + 777, a + at, na - at);  n += 777;
+        for (q = 0; q < 777; q++) t[at + q] = (u8) xt_next(&r, 256);
+        break;
+      case 4: memcpy(t + na, a, na);  n = 2 * na;  break;
+      case 5: memmove(t + at, a + at + len, na - at - len);  n -= len;  break;
+      case 6: memcpy(t + at + len, a + at, na - at);  n += len;  break;
+      case 7:
+        len = ogg_parse(&p, t, na);
+        t[28 + 10] = 0xFF;  t[28 + 11] = 0xFF;
+        if (j & 1) { t[28 + 12] = 0xFF;  t[28 + 13] = 0xFF; }
+        ogg_crc_set(t, len);
+        break;
+      case 8:
+        memset(t + at + OGG_HDRMIN + p.nseg + 7, 0, p.blen > 7 ? p.blen - 7 : 0);
+        ogg_crc_set(t + at, len);
+        break;
+      }
+      spew(in, t, n);
+      theora_rt(in, WHAT[k], j & 1 ? 20 : j & 2 ? 8 : 1, NULL);
+    }
+    xfree(t);  xfree(a));
+  xt_unlink(in);
+}
+
+static void t_theora_archives(void) {
+  static const int LEV[4] = { 1, 5, 12, 20 };
+  const char * in = xt_fixture(xt_data, "th_vorbis.ogv");
+  const char * arc = xt_tmp("t.blr"), * bad = xt_tmp("tb.blr"), * out = xt_tmp("t.out");
+  int i, j;
+  xt_rng r;
+  xt_section_begin("theora damaged archives");
+  xt_seed(&r, 22);
+  Fi(4,
+    sz n;
+    u8 * a;
+    if (code_run(1, in, arc, LEV[i])) { CHECK(0, "th_vorbis.ogv encodes");  continue; }
+    a = slurp(arc, &n);
+    for (j = 0; j < 40; j++) {
+      sz at = xt_next(&r, (u32) n), k = j % 5 ? n : at;
+      u8 was = a[at];
+      int rc;
+      if (j % 5) a[at] ^= (u8) (1 + xt_next(&r, 255));
+      spew(bad, a, k);
+      a[at] = was;
+      xt_unlink(out);
+      rc = code_run(0, bad, out, 1);
+      CHECK(rc == BLR_EXIT_REFUSED || (!rc && xt_same_file(in, out)),
+            "damage at %lu, level -%d: exit %d", (unsigned long) at, LEV[i], rc);
+    }
+    xfree(a));
+  xt_unlink(arc);  xt_unlink(bad);  xt_unlink(out);
+}
+
+static sz page_put(u8 * o, const u8 * b, sz n, u32 seq, uint64_t gran) {
+  sz at = 0, len = 0;
+  int more = 1;
+  while (more) {
+    u8 * h = o + len;
+    int k = 0;
+    sz bl = 0;
+    while (k < 255 && more) {
+      sz l = MIN(n - at - bl, 255);
+      h[OGG_HDRMIN + k++] = (u8) l;  bl += l;  more = l == 255;
+    }
+    memset(h, 0, OGG_HDRMIN);
+    memcpy(h, "OggS", 4);  h[5] = at > 0;
+    wr64le(h + 6, more ? ~(uint64_t) 0 : gran);
+    wr32le(h + 14, 7);  wr32le(h + 18, seq++);  h[26] = (u8) k;
+    memcpy(h + OGG_HDRMIN + k, b + at, bl);
+    ogg_crc_set(h, OGG_HDRMIN + (sz) k + bl);
+    at += bl;  len += OGG_HDRMIN + (sz) k + bl;
+  }
+  return len;
+}
+
+static void t_theora_splits(void) {
+  const char * in = xt_tmp("split.ogv");
+  sz na, at = 0, len, nh = 0, n, k;
+  u8 * a = slurp(xt_fixture(xt_data, "th_420.ogv"), &na), * b = xmalloc(na), * o;
+  ogg_page p;
+  th_setup s;
+  th_frame f;
+  int i;
+  xt_section_begin("theora picture with many end-of-block runs");
+  a[38] = 0;  a[39] = 160;  a[40] = 0;  a[41] = 70;
+  while ((len = ogg_parse(&p, a + at, na - at)) != 0 && !(p.glo | p.ghi)) {
+    memcpy(b + nh, a + at + OGG_HDRMIN + p.nseg, p.blen);  nh += p.blen;  at += len;
+  }
+  for (k = 0; k + 7 < nh && memcmp(b + k, "\202theora", 7);) k++;
+  memset(&s, 0, sizeof s);
+  CHECK(at && th_ident(&s, b, 42) && th_tables(&s, b + k, nh - k) &&
+        th_geom(&s, (sz) 1 << 20) && s.nf == 67200, "the headers parse");
+  if (s.nf != 67200) { th_setup_free(&s);  xfree(a);  xfree(b);  return; }
+  ogg_crc_set(a, OGG_HDRMIN + 1 + 42);
+  th_frame_init(&f, &s);
+  f.nq = 1;  f.q[0] = 20;  f.ncod = s.nf;  f.nsplit = s.nf - 1;
+  f.split = xgrow(f.split, &f.caps, (sz) s.nf, sizeof *f.split, 64);
+  memset(f.cod, 1, (sz) s.nf);
+  Fi(s.nf, f.split[i] = (u32) i + 1;  f.head[i] = -1);
+  k = 0;
+  Fi(16 * s.nsb, if (s.hil[i] >= 0) f.list[k++] = s.hil[i]);
+  n = th_write(&f, &s);
+  o = xmalloc(at + 4 * (n + n / 128 + 4096));
+  memcpy(o, a, at);
+  Fi(3, at += page_put(o + at, f.out, n, 100u * (u32) (i + 1),
+                       (uint64_t) (i + 1) << s.shift));
+  CHECK(n && th_parse(&f, &s, f.out, n) && f.nsplit == s.nf - 1,
+        "a picture with %d runs parses", f.nsplit);
+  spew(in, o, at);
+  theora_rt(in, "many runs", 1, NULL);
+  theora_rt(in, "many runs", 5, NULL);
+  xt_unlink(in);
+  th_frame_free(&f);  th_setup_free(&s);
+  xfree(a);  xfree(b);  xfree(o);
+}
+
+static void t_theora_nested(void) {
+  const char * arc = xt_tmp("n.blr"), * out = xt_tmp("n.out");
+  sz n, k, i, h = ARC_MODHDR + ARC_SUMLEN + 1;
+  u8 * a, * b;
+  xt_section_begin("theora archive in a theora archive");
+  CHECK(!code_run(1, xt_fixture(xt_data, "th_420.ogv"), arc, 1), "it encodes");
+  a = slurp(arc, &n);
+  k = 20000;
+  b = xmalloc(k * (h + 8) + n);
+  Fi(k,
+    memcpy(b + i * (h + 8), a, h);
+    b[i * (h + 8) + h - 1] = 1;
+    wr64le(b + i * (h + 8) + h, (k - 1 - i) * (h + 8) + n));
+  memcpy(b + k * (h + 8), a, n);
+  spew(arc, b, k * (h + 8) + n);
+  CHECK(code_run(0, arc, out, 1) == BLR_EXIT_REFUSED, "it is refused");
+  xt_unlink(arc);  xt_unlink(out);
+  xfree(a);  xfree(b);
+}
+
 void xt_run_files(void) {
   t_vorbis();
   t_opus();
@@ -826,4 +1057,9 @@ void xt_run_files(void) {
   t_l12_cli();
   t_flac();
   t_flac_damage();
+  t_theora();
+  t_theora_damage();
+  t_theora_archives();
+  t_theora_splits();
+  t_theora_nested();
 }

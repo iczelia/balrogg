@@ -19,7 +19,7 @@
 enum {
   F_READ = -2, F_BAD = -1, F_UNKNOWN = 0, F_VORBIS = 1, F_OPUS = 2, F_MP3 = 3,
   F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7, F_MKV = 8, F_FLAC = 9,
-  F_MP2 = 10
+  F_MP2 = 10, F_THEORA = 11
 };
 
 int blr_sniff(const char * path);
@@ -38,6 +38,8 @@ int blr_encode_piece(struct blr * h, const void * in, size_t n, uint64_t start,
 #define BLR_VERIFY 1
 #define BLR_OWNOUT 2
 
+int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len);
+int blr_mem_dec(const u8 * in, sz n, int level, u8 ** out, sz * len);
 int blr_code(int enc, const char * in, const char * out, int level,
              unsigned flags);
 

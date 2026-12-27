@@ -36,6 +36,7 @@
 #define ARC_KMKV      0x83
 #define ARC_KMKVP     0x8B
 #define ARC_KFLAC     0x89
+#define ARC_KTHEO     0x91
 #define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
 #define ARC_MODHDR    ARC_MP3HDR
@@ -78,6 +79,7 @@ int arc_unstore(const char * in, const char * out);
 int arc_is_mkv(const u8 * h, sz n);
 int arc_is_mkv_piece(const u8 * h, sz n);
 int arc_is_flac(const u8 * h, sz n);
+int arc_is_theora(const u8 * h, sz n);
 int arc_is_nest(const u8 * h, sz n);
 
 void arc_init(archive * a, int opus, int cfg);

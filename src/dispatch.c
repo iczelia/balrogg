@@ -27,6 +27,7 @@
 #include "it/it.h"
 #include "fmt/mkv.h"
 #include "flac/flac.h"
+#include "theora/theora.h"
 
 static int peek(const char * path, u8 * b, int max) {
   return bf_peek(path, b, (sz) max, NULL);
@@ -66,7 +67,8 @@ int blr_sniff(const char * path) {
   if (n >= 4 && rd32be(b) == 0x1A45DFA3u)
     return mkv_sniff(b, (sz) n) ? F_MKV : F_UNKNOWN;
   if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4))
-    return flac_kind(b, (sz) n) == FLAC_OGG ? F_FLAC : sniff_ogg(path);
+    return theora_sniff(path) ? F_THEORA
+         : flac_kind(b, (sz) n) == FLAC_OGG ? F_FLAC : sniff_ogg(path);
   if (flac_sniff(path)) return F_FLAC;
   k = it_sniff(path);
   if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
@@ -278,6 +280,46 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
   return BLR_EXIT_OK;
 }
 
+#define MEM_RAW "(Ogg stream)"
+#define MEM_ARC "(Ogg stream archive)"
+
+typedef struct { const u8 * in;  u8 * out;  sz n, cap, len;  int level; } mjob;
+
+static void mem_quiet(void * ctx, const char * msg) { (void) ctx;  (void) msg; }
+
+static int mem_body(void * p) {
+  mjob * j = p;
+  vsave s;
+  blr_vfile * v = vpush(&s, MEM_RAW, j->in, j->n, MEM_ARC);
+  int rc = code_one(1, MEM_RAW, MEM_ARC, j->level);
+  if (!rc && v->len > j->cap) rc = BLR_EXIT_REFUSED;
+  if (!rc) { memcpy(j->out, v->buf, v->len);  j->len = v->len; }
+  vpop(&s);
+  return rc;
+}
+
+int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len) {
+  blr_op * o = blr_cur_op, sub;
+  mjob j;
+  int rc;
+  j.in = in;  j.n = n;  j.level = level;  j.out = out;  j.cap = cap;  j.len = 0;
+  blr_op_init(&sub, !o->cap ? 0 : o->cap > o->used ? o->cap - o->used : 1);
+  sub.say = mem_quiet;  sub.no_mmap = o->no_mmap;
+  rc = blr_op_run(&sub, mem_body, &j);
+  blr_op_free(&sub);
+  *len = j.len;
+  return rc == BLR_EXIT_OK;
+}
+
+int blr_mem_dec(const u8 * in, sz n, int level, u8 ** out, sz * len) {
+  vsave s;
+  blr_vfile * v = vpush(&s, MEM_ARC, in, n, MEM_RAW);
+  int rc = code_one(0, MEM_ARC, MEM_RAW, level);
+  *out = v->buf;  *len = v->len;  v->buf = NULL;
+  vpop(&s);
+  return rc;
+}
+
 typedef struct { u8 * b;  sz cap, n;  uint64_t base;  int eof; } mkv_win;
 
 static int walk_to(mkv_walk * w, blr_file * f, mkv_win * v, uint64_t stop) {
@@ -385,6 +427,7 @@ static int code_one(int enc, const char * in, const char * out, int level) {
     if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
     if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);
     if (flac_is_archive(in)) return flac_unpack(in, out);
+    if (theora_is_archive(in)) return theora_unpack(in, out, level);
     if (blr_is_opus_archive(in)) return opus_unpack(in, out);
     if (l12_is_archive(in)) return l12_unpack(in, out);
     if (mp3_is_archive(in)) return mp3_unpack(in, out);
@@ -427,9 +470,11 @@ static int code_one(int enc, const char * in, const char * out, int level) {
     return mkv_pack(in, out, level);
   case F_FLAC:
     return flac_pack(in, out, flac_level_cfg(level, path_len(in)));
+  case F_THEORA:
+    return theora_pack(in, out, level);
   case F_UNKNOWN:
-    blr_say("%s is not Ogg Vorbis, Ogg Opus, FLAC, MP3, MP2, MP1, MOD, IT, "
-            "S3M, XM or Matroska", in);
+    blr_say("%s is not Ogg Vorbis, Ogg Opus, Ogg Theora, FLAC, MP3, MP2, MP1, "
+            "MOD, IT, S3M, XM or Matroska", in);
     return BLR_EXIT_REFUSED;
   case F_BAD:
     blr_say("cannot open %s", in);

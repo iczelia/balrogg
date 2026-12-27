@@ -68,6 +68,8 @@ static const struct regression {
   { "f02-spliced-streams.flac", "-3", BLR_EXIT_OK, NULL },
   { "f03-spliced-streams.flac", "-1", BLR_EXIT_OK, NULL },
   { "f06-streaminfo-of-1-bit.flac", "-3", BLR_EXIT_OK, NULL },
+  { "t01-packet-not-canonical.ogv", "-1", BLR_EXIT_OK, NULL },
+  { "t01-packet-not-canonical.ogv", "-8", BLR_EXIT_OK, NULL },
   { NULL, NULL, 0, NULL }
 };
 
@@ -642,7 +644,7 @@ static void t_mp3_damaged(void) {
 
 static sz sum_at(const u8 * a, sz n) {
   if (!arc_is(a, n)) return 0;
-  return arc_is_mp3(a, n) || arc_is_flac(a, n) ? ARC_MP3HDR
+  return arc_is_mp3(a, n) || arc_is_flac(a, n) || arc_is_theora(a, n) ? ARC_MP3HDR
        : n > ARC_HDRLEN ? ARC_HDRLEN + ARC_LENLEN : 0;
 }
 
@@ -749,10 +751,10 @@ static void reader_quits(const char * in) {
 static void t_checksum(void) {
   static const char * const FX[] = {
     "tiny.ogg", "chain3.ogg", "silence_st_64k.opus", "lsf22_mono.mp3",
-    "cbr128_tags.mp3", "id3_tags_st.flac", "st_ogg.oga"
+    "cbr128_tags.mp3", "id3_tags_st.flac", "st_ogg.oga", "th_vorbis.ogv"
   };
   static const char * const LEV[] = { "-1", "-8", "-1", "-1", "-4", "-3",
-                                      "-1" };
+                                      "-1", "-5" };
   static const char * const BT[] = { "sumb0.ogg", "sumb1.opus", "sumb2.mp3" };
   char args[8192], copy[3][64], blr[3][64];
   const char * log = xt_tmp("cli.log"), * arc = xt_tmp("cli.blr");
@@ -1568,6 +1570,19 @@ static int rt_kind(const char * in, const char * lev, long * size) {
 }
 
 #define K_OGG(k) ((k) >= 0 && !((k) & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)))
+#define K_THEO(k) ((k) == ARC_KTHEO)
+
+static void disguise(u8 * b, sz n) {
+  sz at = 0, got;
+  ogg_page p;
+  while (at < n && (got = ogg_parse(&p, b + at, n - at)) != 0) {
+    u8 * q = b + at + OGG_HDRMIN + p.nseg;
+    if (p.type & 2 && p.blen > 7 && !memcmp(q + 1, "theora", 6)) {
+      q[1] = 'x';  ogg_crc_set(b + at, got);
+    }
+    at += got;
+  }
+}
 
 static void reserial(u8 * b, sz n, u32 x) {
   sz at = 0, got;
@@ -1848,11 +1863,27 @@ static void t_mixed(void) {
 
   Fi(2,
     k = rt_kind(xt_fixture(xt_data, "theora_vorbis_opus.ogv"), i ? "-8" : "-1",
-                NULL);
+                &sv);
+    CHECK(K_THEO(k), "Theora, Vorbis and Opus from a muxer at %s: kind %d",
+          i ? "-8" : "-1", k);
+    { u8 * c = xmalloc(nt);
+      memcpy(c, tvo, nt);  disguise(c, nt);  spew(in, c, nt);  xfree(c); }
+    k = rt_kind(in, i ? "-8" : "-1", &sm);
     CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && k & ARC_KGAPS,
-          "Theora, Vorbis and Opus from a muxer at %s: kind %d",
-          i ? "-8" : "-1", k));
+          "an unknown stream, Vorbis and Opus from a muxer at %s: kind %d",
+          i ? "-8" : "-1", k);
+    CHECK(sv < sm, "Theora takes %ld bytes, %ld as an unknown stream", sv, sm));
 
+  Fi(nt / 97 + 1,
+    cut = 1 + i * 97;
+    if (cut >= nt) break;
+    spew(in, tvo, cut);
+    k = rt_kind(in, "-4", NULL);
+    if (!K_THEO(k) && !(k == -1 && cut < 100)) bad++);
+  CHECK(!bad, "cut files with Theora, Vorbis and Opus: %d wrong", bad);
+  bad = 0;
+
+  disguise(tvo, nt);
   he = mix_header_end(tvo, nt);
   CHECK(he > 0 && he < nt / 2, "the headers of the muxed fixture end early");
   for (cut = 1; cut < nt; cut += nt / 97 + 1) {
@@ -1906,7 +1937,11 @@ static void t_mux(void) {
   xfree(o.b);
 
   k = rt_kind(xt_fixture(xt_data, "theora_vorbis.ogv"), "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KGAPS, "Theora and Vorbis: kind %d", k);
+  CHECK(K_THEO(k), "Theora and Vorbis: kind %d", k);
+  disguise(tv, nt);
+  spew(in, tv, nt);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_KGAPS, "an unknown stream and Vorbis: kind %d", k);
 
   np = page_list(tv, nt, at, 256);
   o.b = NULL;  o.n = o.cap = 0;
@@ -1915,13 +1950,28 @@ static void t_mux(void) {
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
   CHECK(np > 4 && K_OGG(k) && k & ARC_KGAPS,
-        "Vorbis before Theora: kind %d", k);
+        "Vorbis before an unknown stream: kind %d", k);
   { u8 * c = xmalloc(o.n);
     memcpy(c, o.b, o.n);  ob_put(&o, c, nt);  xfree(c); }
   reserial(o.b + nt, nt, 0x33UL);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
   CHECK(K_OGG(k) && k & ARC_KGAPS, "a chain of two multiplexed links: kind %d", k);
+  xfree(o.b);  xfree(tv);
+
+  tv = slurp(xt_fixture(xt_data, "theora_vorbis.ogv"), &nt);
+  np = page_list(tv, nt, at, 256);
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, tv + at[1], at[2] - at[1]);  ob_put(&o, tv, at[1]);
+  ob_put(&o, tv + at[2], nt - at[2]);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(np > 4 && K_THEO(k), "Vorbis before Theora: kind %d", k);
+  ob_put(&o, tv, nt);
+  reserial(o.b + nt, nt, 0x33UL);
+  spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_THEO(k), "a chain of two links with Theora: kind %d", k);
   xfree(o.b);
 
   { static const u8 fishead[64] = "fishead\0\3\0";
@@ -1958,7 +2008,8 @@ static void t_special(void) {
     { "tiny.ogg", 0 }, { "chain3.ogg", 0 }, { "silence_st_64k.opus", 0 },
     { "cbr128_tags.mp3", 0 }, { "theora_vorbis.ogv", 1 },
     { "vorbis_cut.ogg", 1 }, { "opus_cut.opus", 1 }, { "mux_vv.ogg", 1 },
-    { "mux_vo_chain.ogg", 1 }, { "theora_vorbis_opus.ogv", 1 }
+    { "mux_vo_chain.ogg", 1 }, { "theora_vorbis_opus.ogv", 1 },
+    { "th_420.ogv", 0 }, { "th_flac.ogv", 0 }
   };
   const char * in = xt_tmp("sp.ogg");
   sz i, na, nb;
