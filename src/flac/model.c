@@ -78,6 +78,10 @@ typedef int64_t i64;
 #define ZB 256
 #define KLOW 2
 #define KMAX 30
+#define DRL 2
+#define DRA 1
+#define PKN 3
+#define PKNO ((i64) 1 << 40)
 #define VR 3
 #define VN (2 * VR + 1)
 #define VJ 8
@@ -101,8 +105,8 @@ typedef struct {
 typedef struct {
   nlf f[NS];
   i32 hx[2 * HN], w[NK];
-  int pos, lr, nlow;
-  i64 lev, sum, low, zl;
+  int pos, lr, nlow, npk[2];
+  i64 lev, sum, low, zl, pk[2], lim[2];
 } chs;
 
 typedef struct {
@@ -116,7 +120,7 @@ struct fl_mdl {
   int nch, ng, bps, avx;
   chs ch[FL_MAXCH];
   grp g[FL_MAXCH];
-  u32 * t1, * t2, gs[3][64], gm[GMJ][GML], vs[KLOW][VN][VN],
+  u32 * t1, * t2, gs[3][64], gp[2][2], gm[GMJ][GML], vs[KLOW][VN][VN],
       vt[KLOW][2][VN][VN][VJ];
   i32 vw[KLOW][VJ + 1][NM];
   i64 A[NK][NK], T[NO + 1][NO + 1];
@@ -530,6 +534,7 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
     Fj(gp->nc,
       chs * s = m->ch + k++;
       s->lr = -1;
+      s->pk[0] = s->lim[1] = PKNO;  s->pk[1] = s->lim[0] = -PKNO;
       Fi(NS,
         nlf * f = s->f + i;
         if (!c->nn[i]) continue;
@@ -612,7 +617,7 @@ static INLINE void gacc(knd * g, const i32 * xs, i32 es) {
 }
 
 static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
-                         i32 x, int bps, i64 p) {
+                         i32 x, int bps, i64 p, i64 pmin, i64 pmax) {
   int dec = rc->d != NULL, k, r1, r2, r3, l2, base, set, up = 0, j, kj, b, fr,
       lo = -(1 << (bps - 1 - t)), hi = (1 << (bps - 1 - t)) - 1, v = x >> t;
   u32 d = 0, tt = 0, * t1, * t2, * cs[NM];
@@ -624,6 +629,15 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
   }
   p >>= t;
   pi = p >> 8;  fr = (int) (p & 255);
+  if (UNLIKELY(pi >= pmax >> t || pi <= pmin >> t)) {
+    int top = pi >= pmax >> t;
+    i64 pv = top ? pmax : pmin, u = pv >> t;
+    if (u >= lo && u <= hi &&
+        fl_bit(rc, &m->gp[top][s->v1 == u], !dec && x == pv)) {
+      s->v2 = s->v1;  s->v1 = (int) u;
+      return (i32) pv;
+    }
+  }
   k = CLAMP(ilog64((uint64_t) (s->a1 + 2 * s->a2 + s->a3) >> KSH) - 1, 0,
             KMAX);
   base = (k + 12) * 8;
@@ -683,8 +697,23 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
   s->a1 += (e - s->a1) >> ED1;
   s->a2 += (e - s->a2) >> ED2;
   s->a3 += (e - s->a3) >> ED3;
+  if (UNLIKELY(s->a1 < s->a3 >> DRL)) {
+    s->a3 = MIN(s->a3, (s->a1 + 256) << DRA);
+    s->a2 = MIN(s->a2, s->a3);
+  }
   s->v2 = s->v1;  s->v1 = v;
   return (i32) ((u32) v << t);
+}
+
+static INLINE void peak(chs * s, i64 y) {
+  if (UNLIKELY(y <= s->pk[0])) {
+    s->npk[0] = y < s->pk[0] ? 1 : MIN(s->npk[0] + 1, PKN);
+    s->pk[0] = y;  s->lim[0] = s->npk[0] == PKN ? y : -PKNO;
+  }
+  if (UNLIKELY(y >= s->pk[1])) {
+    s->npk[1] = y > s->pk[1] ? 1 : MIN(s->npk[1] + 1, PKN);
+    s->pk[1] = y;  s->lim[1] = s->npk[1] == PKN ? y : PKNO;
+  }
 }
 
 static INLINE i64 pick(const knd * g, i64 p, i64 ph, i64 pz, int hon) {
@@ -725,7 +754,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     knd * g = gp->kd + (c ? 1 + md : 0);
     i32 xs[GN], es;
     i64 base = c && md ? pb[0] - pb[1] : pb[c], p, cor = 0, q, ph = 0, pz = 0,
-        x8, lim = (i64) 1 << (bps[c] + 7);
+        x8, lim = (i64) 1 << (bps[c] + 7), lo, hi;
     int hon = 0;
     if (hint[c].on & FL_HREL) {
       hint[c].on &= ~FL_HREL;  hint[c].v = v[0] - hint[c].v;
@@ -743,7 +772,9 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
       pz = cl64(base, lim);
       q = pick(g, p, ph, pz, hon);
     }
-    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], q);
+    if (c && md) { lo = v[0] - s0[1].lim[1];  hi = v[0] - s0[1].lim[0]; }
+    else { lo = s0[c].lim[0];  hi = s0[c].lim[1]; }
+    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], q, lo, hi);
     x8 = (i64) v[c] * 256;
     ef = x8 - p;
     if (x) track(g, x8, p, ph, pz, hon);
@@ -763,6 +794,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     int u;
     s->pos = (s->pos + HN - 1) & (HN - 1);
     s->hx[s->pos] = s->hx[s->pos + HN] = (i32) y[c];
+    peak(s, y[c]);
     s->sum += ae;
     s->lev += (ae * 256 - s->lev) >> 10;
     if (x) {
