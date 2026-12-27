@@ -118,9 +118,9 @@ NORETURN void blr_oom(sz n) {
   blr_op * o = blr_cur_op;
   o->oom = 1;
   if (o->cap)
-    FATAL("allocation of %lu bytes exceeds the %lu MiB cap",
-          (unsigned long) n, (unsigned long) (o->cap >> 20));
-  FATAL("out of memory (%lu bytes)", (unsigned long) n);
+    FATAL("allocation of %llu bytes exceeds the %lu MiB cap",
+          (unsigned long long) n, (unsigned long) (o->cap >> 20));
+  FATAL("out of memory (%llu bytes)", (unsigned long long) n);
 }
 
 void * blr_st(int k, sz n, void (* init)(void *)) {

@@ -350,13 +350,15 @@ static void t_flipped(void) {
   const char * in = xt_tmp("flip.ogg"), * arc = xt_tmp("flip.blr");
   const char * bad = xt_tmp("flipbad.blr"), * out = xt_tmp("flip.out");
   const char * log = xt_tmp("flip.log");
-  int i, j;
+  int i, j, ok;
   xt_section_begin("damaged archives of vorbis setups");
   if (!xt_binary) return;
   Fi((int) ARRAY_LEN(RUN),
     make(in, CASES + RUN[i].set, VB_NONE);
     sprintf(args, "-%d e \"%s\" \"%s\"", RUN[i].lev, in, arc);
-    CHECK(xt_run(args, log) == BLR_EXIT_OK, "-%d encodes", RUN[i].lev);
+    ok = xt_run(args, log) == BLR_EXIT_OK;
+    CHECK(ok, "-%d encodes", RUN[i].lev);
+    if (!ok) continue;
     Fj(VG_NFLIP,
       sz n = (sz) xt_file_size(arc), at = n / (VG_NFLIP + 2) * (sz) (j + 1);
       u8 * b = xmalloc(n);
