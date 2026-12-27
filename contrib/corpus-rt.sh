@@ -21,7 +21,7 @@ D=${1:?usage: corpus-rt.sh <dir> [balrogg]}
 BIN=${2:-$(cd "$(dirname "$0")/.." && pwd)/balrogg}
 [ -d "$D" ] || { echo "$D is not a directory" >&2; exit 2; }
 D=$(cd "$D" && pwd)
-T=$(mktemp -d /tmp/blrrt.XXXXXX); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/blrrt.XXXXXX"); trap 'rm -rf "$T"' EXIT
 mkdir "$T/in" "$T/out"
 shopt -s nullglob
 

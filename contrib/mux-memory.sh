@@ -20,7 +20,7 @@ set -eu
 F=${1:?usage: mux-memory.sh <file.ogg> [level] [balrogg]}
 L=${2:-1}
 BIN=${3:-$(cd "$(dirname "$0")/.." && pwd)/balrogg}
-T=$(mktemp -d /tmp/blrmem.XXXXXX); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/blrmem.XXXXXX"); trap 'rm -rf "$T"' EXIT
 
 least() {
   lo=8 hi=8192

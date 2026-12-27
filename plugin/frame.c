@@ -351,7 +351,8 @@ static size_t reserve(blrf * f, const item * it) {
     if (f->fixed) return f->fixed;
     s = 2 * (size_t) it->orig + (size_t) it->orig / 8;
     r = it->need > it->n ? it->need - it->n : 0;
-    return r > s ? r : s;
+    r = MAX(r, s);
+    return MIN(r, f->budget);
   }
   if (f->fixed) r = f->fixed;
   else if (s) {
@@ -725,13 +726,19 @@ static int walk_ogg(blrf * f, uint64_t * end) {
     } else if (k < 0) break;
     if (p[5] & 4) f->wser[k] = f->wser[--f->wopen];
     f->wat += size;
-    if (f->wat - f->wstart > f->candmax) return P_NO;
+    if (f->wat - f->wstart > f->candmax) {
+      if (f->wend == f->wstart) return P_NO;
+      f->wat = f->wend;
+      break;
+    }
+    if (!f->wopen) f->wend = f->wat;
   }
   *end = f->wat;
   return P_YES;
 }
 
 static int walk_mp3(blrf * f, uint64_t * end) {
+  if (f->wat - f->wstart > f->candmax) return P_NO;
   for (;;) {
     size_t at = (size_t) (f->wat - f->base), avail = f->len - at, len, g;
     u32 k = 0;
@@ -745,8 +752,8 @@ static int walk_mp3(blrf * f, uint64_t * end) {
         if (!f->eof) return P_NEED;
         len = avail;
       }
+      if (f->wat + len - f->wstart > f->candmax) break;
       f->wat += len;
-      if (f->wat - f->wstart > f->candmax) return P_NO;
       continue;
     }
     if (avail < 1024 + 4096 && !f->eof) return P_NEED;
@@ -758,17 +765,24 @@ static int walk_mp3(blrf * f, uint64_t * end) {
       if (f->b[at + g] == 0xFF &&
           mpa_run(f->b + at + g, avail - g, f->wkey, 3, &e) >= 3) break;
     }
-    if (g < 1024 && g + 4 <= avail) { f->wat += g;  continue; }
+    if (g < 1024 && g + 4 <= avail &&
+        f->wat + g - f->wstart <= f->candmax) {
+      f->wat += g;  continue;
+    }
     break;
   }
   {
     size_t at = (size_t) (f->wat - f->base), avail = f->len - at;
+    uint64_t room = f->candmax - (f->wat - f->wstart);
     if (avail < 160 && !f->eof) return P_NEED;
     if (avail >= 32 && !memcmp(f->b + at, "APETAGEX", 8)) {
-      size_t tl = rd32l(f->b + at + 12) + 32;
-      if (tl <= avail) { f->wat += tl;  at += tl;  avail -= tl; }
+      uint64_t tl = (uint64_t) rd32l(f->b + at + 12) + 32;
+      if (tl <= avail && tl <= room) {
+        f->wat += tl;  at += (size_t) tl;  avail -= (size_t) tl;  room -= tl;
+      }
     }
-    if (avail >= 128 && !memcmp(f->b + at, "TAG", 3)) f->wat += 128;
+    if (avail >= 128 && room >= 128 && !memcmp(f->b + at, "TAG", 3))
+      f->wat += 128;
   }
   *end = f->wat;
   return P_YES;
@@ -871,7 +885,7 @@ static int probe(blrf * f, uint64_t * end, int * kind) {
       r = page_at(p, avail, &n);
       if (r < 0) return f->eof ? P_NO : P_NEED;
       if (!r || !(p[5] & 2) || !ogg_codec(p, n)) return P_NO;
-      f->wkind = k;  f->wstart = f->wat = f->pos;  f->wopen = 0;
+      f->wkind = k;  f->wstart = f->wat = f->wend = f->pos;  f->wopen = 0;
       f->wkey = ogg_codec(p, n);
       f->okind = f->wkey == 2 ? K_OPUS : f->wkey == 3 ? K_SPEEX : K_VORBIS;
     }

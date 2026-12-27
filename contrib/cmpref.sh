@@ -23,7 +23,7 @@ shift 2
 [ $# -gt 0 ] || { echo "usage: cmpref.sh <reference balrogg> <new balrogg> <dir>..." >&2; exit 2; }
 LEVELS=${LEVELS:-1 8 16}
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
-T=$(mktemp -d /tmp/blrcmp.XXXXXX); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d "${TMPDIR:-/tmp}/blrcmp.XXXXXX"); trap 'rm -rf "$T"' EXIT
 
 k=0
 for d in "$@"; do

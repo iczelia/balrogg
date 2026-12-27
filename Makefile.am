@@ -238,7 +238,10 @@ AM_TESTS_ENVIRONMENT = \
                  || echo '$(abs_top_srcdir)/tests/regress'`; export BLR_TEST_REGRESS; \
   BLR_TEST_LEVEL="$${BLR_TEST_LEVEL-quick}";          export BLR_TEST_LEVEL; \
   BLR_TEST_CORPUS="$${BLR_TEST_CORPUS-}";             export BLR_TEST_CORPUS; \
-  BLR_TEST_TRACE="$${BLR_TEST_TRACE-0}";              export BLR_TEST_TRACE;
+  BLR_TEST_TRACE="$${BLR_TEST_TRACE-0}";              export BLR_TEST_TRACE; \
+  ASAN_OPTIONS="abort_on_error=1$${ASAN_OPTIONS:+:$$ASAN_OPTIONS}"; export ASAN_OPTIONS; \
+  UBSAN_OPTIONS="halt_on_error=1:abort_on_error=1$${UBSAN_OPTIONS:+:$$UBSAN_OPTIONS}"; \
+                                                      export UBSAN_OPTIONS;
 
 BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 

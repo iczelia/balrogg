@@ -10,7 +10,7 @@ nm=${NM:-nm}
 exe=${1:-./balrogg.exe}
 config=${2:-./config.h}
 symbols=${3:-$exe}
-tmp=${TMPDIR:-/tmp}/balrogg-pe-$$
+tmp=`mktemp "${TMPDIR:-/tmp}/balrogg-pe-XXXXXX"`
 trap 'rm -f "$tmp" "$tmp.k32"' EXIT HUP INT TERM
 
 "$objdump" -p "$exe" >"$tmp"
