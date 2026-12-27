@@ -27,23 +27,14 @@
 #define XC_LW    (XC_BIN + 2 * XC_PAD)
 #define XC_Z0    (-192)
 #define XC_NC    5
-#define XC_NI    40
+#define XC_LI    32
 #define XC_NM    2
-#define XC_NS    3
-#define XC_TB    14
-#define XC_NSEL  8192
 #define XC_APR   33
 #define XC_AP0   2048
-#define XC_AP1   16384
-#define XC_SGB   14
-#define XC_SGN   2048
+#define XC_AP1   4096
 #define XC_SAP   1024
 #define XC_SG2   1152
-#define XC_SNI   40
 #define XC_SNC   15
-#define XC_SNL   8
-#define XC_SN0   (XC_SNC + 1)
-#define XC_SDL   4
 #define XC_LSL   VBA_LSL
 #define XC_NR    VBA_NR
 #define XC_NF    7
@@ -53,11 +44,8 @@
 #define XC_NOGG  9
 #define XC_LSLO  256
 #define XC_LSWARM 48
-#define XC_SBK   30
 #define XC_OC    12
-#define XC_ON    24
 #define XC_OV    8
-#define XC_OB    16
 #define XC_OSEL  1024
 #define XC_NPART 1024
 #define XC_PPAD  8
@@ -73,25 +61,23 @@
 #define XL_HALF  100
 #define XR_RATE  18
 #define XS_RATE  80
-#define XO_RATE  40
+#define XO_RATE  32
 #define XC_CLIM  250
 #define XC_OLIM  127
-#define XC_SLIM  255
 #define XC_HR0   128
 #define XC_NOHQ  12
 #define XC_HQSEL 7
 #define XK_HMAX  8192
+#define XK_RINGL 21
 #define XK_RINGB 22
-#define XK_RING  ((u32) 1 << XK_RINGB)
 #define XK_SG    64
 #define XK_CG    8
-#define XK_BOUND 0x8000
 #define XK_KR    8
 #define XK_FKR   4
 #define XK_FIN   64
-#define XK_CRMAX (1 << 18)
-#define XK_CRPK  1024
-#define XK_CRSYM 256
+#define XK_CRMAX 200000
+#define XK_CRPK  2048
+#define XK_CRSYM 128
 #define XK_NONE  (-256)
 #define XK_REBASE (1 << 30)
 
@@ -103,17 +89,36 @@
 #define XP_END   32767
 #define XP_YES   32766
 
-#define XO_KNN   0x01
-#define XO_LS    0x02
-#define XO_LSLO  0x04
-#define XO_LEAN  0x08
-#define XO_LSA   0x10
+#define XO_LS    0x01
+#define XO_LSLO  0x02
+#define XO_LSA   0x04
+#define XO_FAST  0x08
+
+#define XL_NS    4096
+#define XL_ROWS  9216
+#define XL_SNC   5
+#define XL_SNF   10
+#define XL_SROWS 1472
+#define XL_ROW3  256
+#define XL_TBL   16
+#define XL_TBF   18
+#define XL_OBL   14
+#define XL_OBF   16
+#define XL_SBF   14
+#define XL_PAGE  262144
+#define XL_SZK   6
+#define XL_SSH   10
+#define XL_ONC   8
+#define XL_ONV   6
+#define XL_OLH   512
+#define XL_SLK   8
 
 typedef struct {
   u32 id, nv, dim, mm, rs;
   u32 pw[25], roff[25];
   i16 * rec;
   uint64_t * cum;
+  i16 * pri;
   int64_t del;
   uint64_t rdel;
   int ld;
@@ -124,6 +129,7 @@ typedef struct {
   u32 pw[25];
   uint64_t * m[25];
   u16 * nc[25];
+  i16 * pr[25];
 } xres;
 
 typedef struct {
@@ -152,13 +158,29 @@ typedef struct {
 } xpart;
 
 typedef struct {
-  int valid, n;
+  int valid, n, pn;
   u8 used[XC_CH];
   u8 flo[XC_CH][XC_BIN];
   i32 lr[XC_CH][XC_BIN];
 } xfr;
 
 typedef struct { u32 off;  u16 n, np;  u8 kind, nch; } xkept;
+
+typedef struct { u32 sh, ag, nz; } xsgn;
+
+typedef struct {
+  i16 * cu, * sc;
+  i32 * acc;
+  i8 * q8;
+  const i16 * co, * so, * fx, * rm, * pq;
+  const u8 * flo;
+  const i8 * kb;
+  const i32 * xa, * pc, * po, * ao;
+  const i16 * pl, * plo, * ps, * pso, * s1, * s2, * gl;
+  const u8 * gg;
+  int c, kz, ot, oj;
+  u32 cb, base, sh, ag, nz;
+} xrow;
 
 typedef struct {
   u32 ent, nv, ms[XB_MAG], mn[XB_MAG];
@@ -168,37 +190,64 @@ typedef struct {
 
 typedef struct vbx vbx;
 
-typedef struct vbx_kern {
+typedef struct {
+  const i16 * pr;
+  u32 h[XL_ONC], r0, r1, ra;
+  int v[XL_ONV], node;
+} xask;
+
+typedef struct { int n, d[XK_KR], at[XK_KR]; } xhits;
+
+typedef struct { int lo, hi, kind;  u8 * fc, * cc;  u16 * id; } xpast;
+
+typedef struct vbx_lkern {
   void (*part)(vbx * m, const vb_book * b, xpart * g, u32 * sym, u32 cnt,
                u32 p0, u32 step, u32 adv);
-  int (*obit)(vbx * m, int bit, u32 node, int prior, int s1, int s2, int s3);
-  int (*find)(vbx * m, const u8 * sg, const u8 * sc, int prefer, int K,
-              int * ref, int * sco);
-} vbx_kern;
+  u32 (*sym)(vbx * m, u32 val, u32 n, const xask * a);
+  int (*flag)(vbx * m, int bit, u32 node, const xask * a);
+  void (*find)(vbx * m, const xpast * s, int both, int first, int K,
+               xhits * h);
+  void (*past)(const i16 * sc, const u8 * flo, i16 * fa, i16 * fx, int n);
+  int (*like)(const i8 * a, const i8 * b, int n);
+  u32 (*mass)(const i32 * a, int n);
+} vbx_lkern;
 
-extern const vbx_kern vbx_kern_scalar;
+extern const i16 vbx_wr[2][42][48], vbx_w3[32][48], vbx_ws[2][22][32],
+                 vbx_wo[128][16];
+
+extern const vbx_lkern vbx_lkern_scalar;
 #if defined(HAVE_SSE2)
-extern const vbx_kern vbx_kern_sse2;
+extern const vbx_lkern vbx_lkern_sse2;
 #endif
 #if defined(HAVE_AVX2)
-extern const vbx_kern vbx_kern_avx2;
+extern const vbx_lkern vbx_lkern_avx2;
 #endif
 
 struct vbx {
   rc_enc * e;  rc_dec * d;
   xtree * tree;
   void * tz;
-  u16 wn[XC_NM * XC_NSEL], wsn[XC_SGN], rr[XL_N], rs[XL_N];
-  const vbx_kern * k;
-  blr_map mem;
+  u16 wn[XL_ROWS], wsn[XL_SROWS], rr[XL_N], rs[XL_N];
+  const vbx_lkern * lk;
+  xsgn sr[XC_CH], sn[XC_CH];
+  int fast, kxn, chi, lfb, full, have, zf;
+  i16 * wx;
+  i8 kx[XC_CH][XC_LW];
+  i16 nul[XC_LW];
+  blr_map mem, mem2;
+  void (*get)(blr_map * p, sz n);
+  u32 rsz;
+  int szk;
   int opt, bf, nch, n, pcok, hr;
-  u8 * ring, * sig, * sic;
-  u16 * hd, * cg, * cgc;
+  u8 * ring, * sig;
   xkept * hp;
   u8 ksg[2 * XK_SG];
-  u16 kcg[2 * XK_CG];
+  u8 kcs[16];
+  xpast kp[2];
+  u16 * lf;
+  xask qa;
   u32 head;
-  int nh, hlo, fstop, credit, rlast, cand, kind, any, rmw;
+  int nh, hlo, credit, rlast, cand, kind, any, rmw;
   int kn, kcur, kref[XK_KR], kh[XK_KR], kbn[XK_KR];
   int fkn, fnp[XK_FKR], chit[XC_CH], fhit;
   const u8 * fkc[XK_FKR], * rfin;
@@ -208,36 +257,36 @@ struct vbx {
   u32 nbk;
   sz tbl;
   xpkt p;
-  u32 * t;
+  u32 * t[XC_NC + 1], * sg[XL_SNF], * ot[XL_ONC];
+  int ts, gs, os;
+  i16 * w3;
+  u16 w3n[XL_ROW3];
   i16 * w;
-  i32 wf[4][XC_NM + 1];
-  u16 * ap[3];
-  u32 * sg;
+  u16 * ap[2];
   i16 * ws;
-  u32 * ot;
   i16 * ow;
   u16 * oa, * sa;
-  u32 ocx[XC_OC];
-  int onc, opv[XC_OV];
-  i16 onum[XC_OV];
   int wr[XC_CH];
   int role[XC_CH], partner[XC_CH], oc[XC_CH];
   i32 acc[XC_CH][XC_LW];
-  i16 cu[XC_CH][XC_LW], sc[XC_CH][XC_LW], rm[XC_CH][XC_LW];
+  i16 (*cu)[XC_LW], (*pq[2])[XC_LW], cub[3][XC_CH][XC_LW];
+  int cuw[3][XC_CH], cui, pqi[2];
+  i16 sc[XC_CH][XC_LW], rm[XC_CH][XC_LW];
   i16 pl[XC_CH][XC_LW], ps[XC_CH][XC_LW];
-  i16 pq[2][XC_CH][XC_LW], fa[2][XC_CH][XC_LW], fx[2][XC_CH][XC_LW];
+  i16 fa[2][XC_CH][XC_LW], fx[2][XC_CH][XC_LW];
   i16 s1[2][XC_CH][XC_LW], s2[2][XC_CH][XC_LW];
   i32 pc[XC_CH][XC_BIN];
   i16 el[2][XC_CH][XC_BIN];
-  int lsn, lsw[2], lsk[2], snc, lsa, tq, tfr, ttn, lsp, giv;
+  int lsn, lsw[2], lsk[2], lsa, tq;
   xfr f[XC_NF];
   u32 hl[64][2], hh[4];
-  int hs[3], hx[XC_CH];
+  int hx[XC_CH];
   u8 xs[XC_CH][XC_CH];
   signed char xref[XC_CH];
   int ci, pi[2], p2[2], p3[2];
   vba_lsq * ls[2][XC_CH];
   i32 * rg;
+  int64_t ga, gc;
   i32 pu[XC_CH][XC_BIN];
   i16 gl[XC_CH][XC_BIN];
   u8 gg[XC_CH][XC_BIN];
@@ -259,28 +308,23 @@ struct vbx {
 extern i16 vbx_lg[XC_LGN];
 extern u32 vbx_rec[256];
 extern u32 vbx_iv[XC_GLN];
+extern i16 vbx_st[4096];
+extern u16 vbx_cf[256];
+extern i16 vbx_ol[2 * XL_OLH];
 
 #define XC_SQ(s) ((int) cm_squash16[(s) + 2048])
 #define XC_LV(x) ((u32) ((x) - XC_Z0) >> 5)
 #define XC_FLV(x) ((x) * 93 >> 4)
 #define XK_LV(x) ((u32) ((x) - XK_NONE) >> 5)
 
-static INLINE int vbx_code(vbx * m, int bit, u32 p) {
-  if (m->e) rc_enc_bit_raw(m->e, 65536 - p, bit);
-  else bit = rc_dec_bit_raw(m->d, 65536 - p);
-  return bit;
-}
-
 static INLINE u32 vbx_h2(u32 a, u32 b) {
-  u32 h = (a ^ b * 0x9E3779B1u) * 0x85EBCA6Bu;
-  h ^= h >> 15;
-  return h * 0xC2B2AE3Du;
+  const uint64_t h = ((uint64_t) a << 32 | b) * 0xD1342543DE82EF95u;
+  return (u32) (h >> 32 ^ h >> 11);
 }
 
-static INLINE u32 vbx_h3(u32 a, u32 b, u32 c) {
-  u32 h = a * 2654435761u + b * 2246822519u + c * 3266489917u;
-  h ^= h >> 15;  h *= 668265263u;  h ^= h >> 13;  h *= 2246822519u;
-  return h ^ h >> 16;
+static INLINE u32 vbx_mx(u32 x) {
+  x = (x + 0x5851F42Du) * 0xDA942042u + (x >> 3);
+  return x ^ x >> 14;
 }
 
 static INLINE int vbx_lvl(int64_t a) {
@@ -293,32 +337,20 @@ static INLINE int vbx_z(int64_t num, int64_t iv) {
   return (int) CLAMP(z, -2047, 2047);
 }
 
-static INLINE u32 vbx_upc(u32 v, u32 tgt, u32 p0, u32 lim) {
-  u32 n = v & 65535;
-  if (!n) v = p0 << 16;
-  return v + ((tgt - (v >> 16)) * vbx_rec[n] & 0xFFFF0000u) + (n < lim);
-}
-
-static INLINE void vbx_coarse(const u8 * s, u16 * g) {
-  int i, j;
-  Fi(XK_CG,
-    u32 t = 0;
-    Fj(XK_SG / XK_CG, t += s[i * (XK_SG / XK_CG) + j]);
-    g[i] = (u16) t);
-}
-
 static INLINE int vbx_apm(const u16 * t, int s, u32 cx, u32 * idx) {
-  u32 x = (u32) (s + 2048), lo = x >> 7, w = x & 127, i = cx * XC_APR + lo;
-  *idx = i + (w >> 6);
-  return (int) t[i] + (((int) t[i + 1] - (int) t[i]) * (int) w >> 7);
+  const int x = s + 2048, f = x & 127;
+  const u16 * p = t + cx * XC_APR + (x >> 7);
+  *idx = (u32) (p - t) + (f >= 64);
+  return (p[0] * (128 - f) + p[1] * f) >> 7;
 }
 
 static INLINE void vbx_apu(u16 * t, u32 i, int tgt) {
   t[i] = (u16) (t[i] + ((tgt - (int) t[i]) >> 6));
 }
 
-vbx * vbx_new(int opt);
+vbx * vbx_new(int opt, sz len);
 void vbx_free(vbx * m);
+int vbx_tonal(const vbx * m);
 void vbx_bind(vbx * m, rc_enc * e, rc_dec * d);
 void vbx_link(vbx * m);
 void vbx_book_free(void * p);
@@ -337,7 +369,6 @@ void vbx_hook(vbx * m, xtree * fn, void * ctx);
 void vbx_note(vbx * m, const vb_book * b, u32 ch, u32 c, i32 d);
 void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym);
 void vbx_frame_end(vbx * m);
-int vbx_tonal(const vbx * m);
 
 u32 vbx_field(vbx * m, int k, u32 r);
 u32 vbx_tbits(vbx * m, int slot, int dep, u32 v);

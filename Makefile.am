@@ -30,7 +30,7 @@ BLR_CODER = src/coder/rc.c src/coder/model.c src/coder/cm.c src/coder/cmmix.c sr
 BLR_FMT = src/fmt/arc.c src/fmt/cmt.c src/fmt/ogg.c src/fmt/oggsec.c src/fmt/mkv.c
 BLR_FMT_PARTS = src/fmt/demux.c
 BLR_VORBIS = src/vorbis/vb.c src/vorbis/pack.c src/vorbis/acm.c src/vorbis/zc.c src/vorbis/dict.c \
-  src/vorbis/xc.c src/vorbis/xcres.c
+  src/vorbis/xc.c src/vorbis/xlres.c src/vorbis/xctab.c
 BLR_VORBIS_PARTS = src/vorbis/setup.c src/vorbis/tree.c src/vorbis/audio.c src/vorbis/cfg.c \
   src/vorbis/xaud.c
 BLR_OPUS = src/opus/opus.c src/opus/acm.c
@@ -93,9 +93,9 @@ noinst_HEADERS = \
 ##  Kernels for instruction sets beyond the baseline, in libraries so that each has its own flags.
 noinst_LIBRARIES =
 BLR_ISA =
-BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xcres.c src/speex/net.c
+BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xlres.c src/speex/net.c
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
-                   src/it/s16.c src/flac/model.c src/mp3/l12m.c src/vorbis/xcres.c \
+                   src/it/s16.c src/flac/model.c src/mp3/l12m.c src/vorbis/xlres.c \
                    src/theora/code.c src/speex/net.c
 if BLR_SSE2
 noinst_LIBRARIES += libisa_sse2.a

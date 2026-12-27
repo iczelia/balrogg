@@ -50,7 +50,7 @@ rm -f "$OBJ/failed"
 for s in sys/common sys/op sys/map sys/file sys/cpu sys/crc coder/rc \
          coder/model coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg \
          fmt/oggsec fmt/mkv dispatch vorbis/pack vorbis/vb vorbis/acm \
-         vorbis/zc vorbis/dict vorbis/xc vorbis/xcres \
+         vorbis/zc vorbis/dict vorbis/xc vorbis/xlres vorbis/xctab \
          mp3/mp3 mp3/tab mp3/z mp3/l12 mp3/l12f mp3/l12m \
          mod/mod mod/lay mod/code mod/patfast mod/patcm mod/smpfast mod/smpls \
          mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz \
@@ -63,7 +63,7 @@ for s in "$TOP"/src/opus/opus.c "$TOP"/src/opus/acm.c "$TOP"/src/opus/parse/*.c;
   build "$OBJ/op_$(basename "$s" .c).o" "$s"
 done
 if grep -q '^#define HAVE_SSE2' "$BUILD/config.h"; then
-  for s in coder/cmmix vorbis/xcres speex/net; do
+  for s in coder/cmmix vorbis/xlres speex/net; do
     build "$OBJ/$(echo "$s" | tr / _)_sse2.o" -msse2 -DBLR_CM_SSE2 "$TOP/src/$s.c"
   done
 fi
@@ -71,7 +71,7 @@ if grep -q '^#define HAVE_AVX2' "$BUILD/config.h"; then
   build "$OBJ/cmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/cmmix.c"
   build "$OBJ/acmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/acmmix.c"
   for s in mod/smpfast mod/smpls it/s16 flac/model theora/code \
-           mp3/l12m vorbis/xcres speex/net; do
+           mp3/l12m vorbis/xlres speex/net; do
     build "$OBJ/$(echo "$s" | tr / _)_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/$s.c"
   done
 fi

@@ -185,11 +185,14 @@ static int hdrrun(const pg_t * pg, const lnk_t * l, sz * off, sz * len) {
 #define VC_HIRATE 64000
 #define VC_XRATE 112000
 #define VC_LRATE 24000
-#define VC_ALTMIN 768
-#define VC_ALTLO 32768
-#define VC_ALTSZ 65536
-#define VC_ALTTN 114688
+#define VC_SHORT 65536
 #define VC_ALTMX 262144
+#define VC_ALTTN 114688
+#define VC_ALTTP 75
+#define VC_ALTMN 768
+#define VC_ALTMD 4096
+#define VC_ALTLO 12
+#define VC_ALTPC 42
 
 static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
                      const lnk_t * l, blr_file * input) {
@@ -464,24 +467,25 @@ static sz pack_heap(blr_file * input, const char * in, int cfg,
 }
 
 static int alt_try(const int * cfg, sz len, sz n, int kind, int tonal) {
-  const int wide = kind == VK_MANY || (tonal && len < VC_ALTTN);
-  if (kind == VK_LOW && len < VC_ALTLO) return n >= VC_ALTMIN;
-  if (len >= VC_ALTSZ && !wide) return 0;
-  return n >= VC_ALTMIN && n < len * (sz) cfg[wide ? VC_ALTW : VC_ALTR] / 100;
+  if (cfg[VC_MANY] && kind == VK_MANY) return 1;
+  if (len >= VC_SHORT)
+    return cfg[VC_MANY] && tonal && len < VC_ALTTN &&
+           n < len * (sz) VC_ALTTP / 100;
+  return n >= VC_ALTMN &&
+         n < len * (sz) (n < VC_ALTMD ? VC_ALTLO : VC_ALTPC) / 100;
 }
 
 static void pack_best(blr_file * input, const char * in, int c,
                       const int * cfg, int kind, const ogg_demux * dx,
                       blr_file * output) {
-  blr_file * a, * b;
+  blr_file * a, * b = NULL;
   int tonal;
-  sz na = pack_heap(input, in, c, dx, &a, &tonal), nb;
-  if (alt_try(cfg, input->len, na, kind, tonal)) {
+  sz na = pack_heap(input, in, c, dx, &a, &tonal), nb = na;
+  if (alt_try(cfg, input->len, na, kind, tonal))
     nb = pack_heap(input, in, cfg[VC_ALT], dx, &b, &tonal);
-    bf_copy(output, nb < na ? b : a, 0, MIN(na, nb));
-    bf_close(b);
-  } else bf_copy(output, a, 0, na);
+  bf_copy(output, nb < na ? b : a, 0, MIN(na, nb));
   bf_close(a);
+  if (b) bf_close(b);
 }
 
 void vb_pack_level(const char * in, const char * out, const int * cfg) {
@@ -494,10 +498,11 @@ void vb_pack_level(const char * in, const char * out, const int * cfg) {
   FATAL_UNLESS(!ogg_demux_open(&dx, raw, OGG_VORBIS, OGG_VORBIS),
                "%s: no complete Vorbis stream", in);
   view = dx.sec[0].view;  len = view->len;
-  c = cfg[first_class(raw, &kind)];
+  c = first_class(raw, &kind);
+  c = cfg[kind != VK_STD && len < VC_ALTMX && cfg[VC_RARE] ? VC_RARE : c];
   output = bf_open(out, 1);
   blr_progress_begin(in, "encoding", len);
-  if (vb_config_new(c) && cfg[VC_ALT] != c && len < VC_ALTMX)
+  if (cfg[VC_ALT] && (len < VC_SHORT || (cfg[VC_MANY] && len < VC_ALTMX)))
     pack_best(view, in, c, cfg, kind, &dx, output);
   else {
     a = pack_once(view, in, c, &dx, output, &tonal);
@@ -510,8 +515,8 @@ void vb_pack_level(const char * in, const char * out, const int * cfg) {
 }
 
 void vb_pack(const char * in, const char * out, int cfg) {
-  int i, c[VC_N];
-  Fi(VC_N, c[i] = cfg);
+  int i, c[VC_N] = { 0 };
+  Fi(VC_RARE, c[i] = cfg);
   vb_pack_level(in, out, c);
 }
 

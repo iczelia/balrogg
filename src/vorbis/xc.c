@@ -19,15 +19,9 @@
 #define ZN_LO    1
 #define ZN_HI    65535
 #define XE_MAX   65536
-#define XW_SITE  1024
-#define XW_RB    4
-#define XW_SE    3
-#define XW_SQ    10
-#define XW_OT    5
 #define XO_N0    256
 #define XX_MIN   64
 #define XX_TOT   8
-#define XH_NC    7
 #define XH_S1    768
 #define XH_S2    992
 #define XH_S3    768
@@ -42,6 +36,9 @@
 #define XT_ON    248
 #define XT_OFF   320
 #define XT_WARM  8
+#define XG_ON    36
+#define XG_OFF   31
+#define XG_LEN   32
 #define XC_GL0   512
 #define XC_ELS   2
 #define XC_TTS   2
@@ -55,8 +52,8 @@
 #define S_CLMAX  383
 #define XK_SLACK 64
 #define XK_CLS   6
-#define XK_HFAR  200
-#define XK_HNEAR 8
+#define XK_HFAR  50
+#define XK_HNEAR 2
 #define XK_HR_LO 40
 #define XK_HR_MID 128
 #define XK_HR_HI 230
@@ -67,6 +64,9 @@
 i16 vbx_lg[XC_LGN];
 u32 vbx_rec[256];
 u32 vbx_iv[XC_GLN];
+i16 vbx_st[4096];
+u16 vbx_cf[256];
+i16 vbx_ol[2 * XL_OLH];
 static int vbx_done;
 
 static int lg64(u32 v) {
@@ -83,6 +83,12 @@ void vbx_prepare(void) {
   cm_prepare();
   Fi(XC_LGN, vbx_lg[i] = (i16) lg64((u32) i + 1));
   Fi(256, vbx_rec[i] = 131072u / (2 * (u32) i + 3));
+  Fi(2 * XL_OLH,
+    const int d = 2 * (i - XL_OLH) + 1, a = ABS(d),
+              l = MIN(XO_N0 + 2 * vbx_lg[a], 2047);
+    vbx_ol[i] = (i16) (d < 0 ? -l : l));
+  Fi(256, vbx_cf[i] = (u16) (MIN(i, 3) * 256 / 3));
+  Fi(4096, vbx_st[i] = cm_str16[i * 16 + 8]);
   { uint64_t q = (uint64_t) 1 << 31;
     Fi(6, q = blr_isqrt64(q << 32));
     vbx_iv[0] = (u32) 1 << 24;
@@ -106,158 +112,105 @@ static void aprows(u16 * t, sz rows) {
 }
 
 #define M_PAD(n) (((sz) (n) + 63) & ~(sz) 63)
-#define M_T    M_PAD(((sz) XC_NC << (XC_TB + 4)) * sizeof (u32))
-#define M_W    M_PAD((sz) XC_NM * XC_NSEL * XC_NI * sizeof (i16))
+#define M_LN(b) ((sz) 1 << (b) << 2)
+#define M_W    M_PAD((sz) XL_ROWS * XC_LI * sizeof (i16))
+#define M_WX   M_PAD((sz) XL_ROWS * 16 * sizeof (i16))
+#define M_W3   M_PAD((sz) XL_ROW3 * 48 * sizeof (i16))
 #define M_AP0  M_PAD((sz) XC_AP0 * XC_APR * sizeof (u16))
 #define M_AP1  M_PAD((sz) XC_AP1 * XC_APR * sizeof (u16))
-#define M_SG   M_PAD(((sz) XC_SNC << XC_SGB) * sizeof (u32))
-#define M_WS   M_PAD((sz) XC_SGN * XC_SNI * sizeof (i16))
-#define M_OT   M_PAD(((sz) XC_OC << XC_OB) * sizeof (u32))
-#define M_OW   M_PAD((sz) 3 * XC_OSEL * XC_ON * sizeof (i16))
-#define M_OA   M_PAD((sz) XC_OSEL * XC_APR * sizeof (u16))
-#define M_SIG  M_PAD((sz) XK_HMAX * XK_SG)
-#define M_HD   M_PAD((sz) XK_HMAX * sizeof (u16))
-#define M_CG   M_PAD((sz) XK_HMAX * XK_CG * sizeof (u16))
-#define M_HP   M_PAD((sz) XK_HMAX * sizeof (xkept))
-#define M_RING M_PAD((sz) XK_RING + XK_SLACK)
+#define M_WS   M_PAD((sz) XL_SROWS * 32 * sizeof (i16))
 #define M_SA   M_PAD((sz) XC_SAP * XC_APR * sizeof (u16))
-#define M_ALL  (M_T + M_W + M_AP0 + 2 * M_AP1 + M_SG + M_WS + M_OT + M_OW + \
-                M_OA + M_SA)
-#define M_KNN  (2 * M_SIG + M_HD + 2 * M_CG + M_HP + M_RING)
+#define M_OW   M_PAD((sz) 2 * XC_OSEL * 16 * sizeof (i16))
+#define M_OA   M_PAD((sz) XC_OSEL * XC_APR * sizeof (u16))
+#define M_SIG  M_PAD((sz) XK_HMAX * 2 * XK_SG)
+#define M_HP   M_PAD((sz) XK_HMAX * sizeof (xkept))
+#define M_FC   M_PAD((sz) XK_HMAX * 8)
+#define M_ID   M_PAD((sz) XK_HMAX * sizeof (u16))
+#define M_ALL  (M_W + M_AP0 + M_WS + M_OW + M_OA + M_SIG + M_HP + \
+                4 * M_FC + 3 * M_ID)
+#define M_FULL (M_WX + M_W3 + M_AP1 + M_SA)
 
-static const i16 XW_R[2 * XW_RB + 2][XC_NI] = {
-  { 3597, 1474, 4115, 2284, 2854, 2237, 451, -90, 115, -82, -105, -144, 713,
-    868, -309, -14, -132, -474, 186, -129, -218, 259, 606, 561, 593, 1103,
-    779, 1405, 163, 1038, 1537, 1407, 200, 499, 511, 588, -27, 1138, 1041,
-    1106 },
-  { 3925, 1557, 4102, 2641, 2778, 2274, 718, 61, -17, -139, -115, 38, 908,
-    1262, -435, -262, -132, -467, 141, -292, -215, 269, 424, 497, 667, 1189,
-    774, 1449, 284, 978, 1228, 1257, 304, 366, 552, 405, -68, 1117, 1066,
-    642 },
-  { 3956, 1521, 4127, 2632, 2773, 2273, 639, -140, -11, -108, -59, 86, 872,
-    1235, -371, -231, -208, -492, -1, -227, -209, 253, 384, 445, 675, 1171,
-    767, 1396, 345, 974, 1184, 1195, 308, 339, 507, 377, -133, 1177, 1130,
-    491 },
-  { 4107, 1396, 4116, 2705, 2817, 2162, 640, -124, 51, -29, 2, 123, 863,
-    1244, -363, -229, -240, -472, -21, -241, -255, 173, 257, 326, 625, 1101,
-    669, 1322, 345, 926, 1110, 1120, 311, 335, 489, 373, -121, 1106, 1059,
-    364 },
-  { 2503, 2004, 3979, 4208, 2243, 2132, -272, -1474, 111, -5, -25, -84, 1153,
-    1642, -250, 562, -417, -570, 1311, 311, -676, 18, 792, -8, 310, 1742,
-    1655, 2065, 11, 1192, 1891, 1454, 8, 748, 315, 1048, -310, 1107, 514,
-    1593 },
-  { 2481, 2273, 3905, 4420, 2700, 1923, -918, -1540, -132, -185, -174, -271,
-    837, 1198, 227, 1039, -413, -357, 1412, 697, -713, -120, 422, -292, 141,
-    1404, 1409, 1574, -53, 1056, 1681, 1205, 47, 769, 125, 1068, -299, 803,
-    317, 1560 },
-  { 2274, 1774, 3710, 3231, 2632, 2022, -1060, -943, -161, -273, -260, -287,
-    634, 988, 703, 973, -384, -384, 1399, 715, -623, -122, 267, -315, 214,
-    1339, 1277, 1516, -7, 902, 1451, 1031, -3, 592, 143, 959, -264, 735, 162,
-    1422 },
-  { 1800, 1565, 3036, 3180, 2052, 1755, -961, -866, -91, -180, -197, -269,
-    596, 827, 720, 807, -279, -379, 1126, 634, -508, -219, 221, -327, 202,
-    1184, 1077, 1358, -72, 660, 1197, 817, -65, 427, 20, 799, -240, 610, 52,
-    1114 },
-  { 1576, 2070, 4032, 2408, 1656, 1745, 2643, -1140, 171, 86, 50, 57, 1316,
-    2888, -116, 480, -659, -1217, 838, 69, -759, 132, 1001, 797, 727, 2008,
-    264, 2843, 45, 872, 407, 1195, -296, 304, 348, 328, -746, 893, 790, 1371 },
-  { 2229, 1998, 4496, 4036, 2463, 841, 659, -1493, -25, -141, -182, -302,
-    747, 1254, -442, 156, -559, -730, 1649, -79, -337, -49, 316, -304, -140,
-    965, 346, 1133, -197, 802, 260, 1041, -243, 518, 7, 387, -530, 455, 304,
-    1333 }
-};
-
-static const i16 XW_S[XW_SE + XW_SQ][XC_SNI] = {
-  { 7, 2732, 1842, 1063, 1726, 3941, 4101, 1595, 490, 2305, 1729, 1247, 1632,
-    1498, 1581, 1046, -59, -29, 42, 88, 95, 121, -343, 17, 23, -170, -1249,
-    335, 395, -4, 240, -479, -201, 2, -176, -252, 1062, 0, 0, 0 },
-  { 1408, 2546, 1834, 696, 1218, 4447, 3720, 1563, 865, 2167, 1436, 2421,
-    871, 1421, 920, 1053, -21, -31, 16, 36, 92, 70, -134, -163, 561, -164,
-    -1269, 276, 330, -27, -44, -601, 24, 131, -38, -104, 1720, 0, 0, 0 },
-  { 1291, 2577, 1850, 731, 1249, 4462, 3762, 1575, 852, 2183, 1452, 2372,
-    931, 1444, 997, 1026, -36, -39, 25, 79, 71, 71, -152, -196, 397, -205,
-    -1199, 267, 308, 3, 610, -493, -44, 61, -51, -137, 1667, 0, 0, 0 },
-  { 467, 2639, 1724, 1629, 2549, 2934, 3887, 1389, 362, 2157, 2470, 1499,
-    1511, 1270, 1491, 1133, -110, -77, 43, 76, 120, 144, -460, 548, 663,
-    -385, -1291, 281, 404, -21, 182, -591, -87, 129, -97, -150, 484, 0, 0, 0 },
-  { 337, 2702, 1807, 1293, 2106, 3652, 3941, 1534, 587, 2240, 2033, 1440,
-    1557, 1523, 1500, 1074, -78, -51, 46, 85, 110, 134, -348, 111, 293, -296,
-    -1389, 313, 400, -5, 183, -548, -130, 47, -132, -205, 1129, 0, 0, 0 },
-  { 475, 2763, 1768, 1607, 2798, 3763, 3856, 1466, 763, 2198, 2413, 1485,
-    1907, 1894, 1766, 1095, -122, -68, 59, 83, 125, 174, -310, 163, 424,
-    -437, -1785, 370, 516, -14, 54, -709, -61, 58, -117, -191, 1180, 0, 0, 0 },
-  { 518, 2692, 1873, 1394, 2552, 3781, 3766, 1657, 1141, 2260, 2209, 1415,
-    1804, 2021, 1607, 1095, -36, -63, 93, 143, 165, 172, -308, -184, 315,
-    -485, -2017, 334, 385, 39, 46, -637, -177, 49, -177, -314, 2819, 0, 0, 0 },
-  { 486, 2751, 1947, 1412, 2425, 3736, 3825, 1719, 1223, 2284, 2218, 1394,
-    1620, 2141, 1460, 1100, -32, -71, 87, 104, 149, 138, -381, -244, 290,
-    -475, -2051, 322, 433, 63, 51, -545, -137, 81, -127, -240, 2983, 0, 0, 0 },
-  { 444, 2830, 2026, 1430, 2438, 3667, 3853, 1770, 1184, 2357, 2248, 1360,
-    1379, 2084, 1303, 1106, -101, 15, 84, 107, 150, 139, -394, -277, 267,
-    -452, -1926, 313, 371, 23, 130, -573, -127, 39, -56, -234, 2890, 0, 0, 0 },
-  { 389, 2874, 2052, 1482, 2442, 3531, 3855, 1811, 1132, 2361, 2245, 1293,
-    1279, 2051, 1203, 1107, -36, -68, 46, 103, 103, 137, -369, -255, 273,
-    -503, -1881, 293, 415, 8, 127, -534, -135, 100, -134, -113, 2774, 0, 0,
-    0 },
-  { 335, 2904, 2090, 1454, 2448, 3226, 3904, 1867, 971, 2390, 2243, 1230,
-    1199, 1824, 1187, 1114, -72, -117, 43, 51, 124, 152, -354, -263, 297,
-    -530, -1711, 282, 293, -1, 172, -636, -119, 43, -105, -158, 2606, 0, 0,
-    0 },
-  { 130, 2887, 2034, 1492, 2271, 2350, 3772, 1782, 427, 2368, 2169, 1221,
-    982, 986, 1000, 960, -82, -23, 163, 100, 214, 227, -428, -695, 251, -486,
-    -1150, 235, 312, -9, 29, -433, -122, 69, -145, -196, 885, 0, 0, 0 },
-  { 306, 2679, 1686, 1699, 2186, 2376, 3574, 1454, 418, 2164, 2334, 1235,
-    923, 905, 892, 1014, -113, -98, 8, 83, 108, 152, -379, -18, 342, -467,
-    -994, 116, 195, 17, 118, -384, -49, -61, -52, -84, 331, 0, 0, 0 }
-};
-
-static const i16 XW_O[XW_OT + 3][XC_ON] = {
-  { 4000, 1439, 2777, 3654, 866, 2924, 1426, 2193, 325, 1394, 2639, 1516,
-    3058, 3114, 459, 2245, 395, 936, 3477, 0, 40, 0, 0, 0 },
-  { 1360, 755, 566, 2693, 2029, 2732, 85, 619, 1059, 1073, 2094, 106, 3058,
-    -223, 2098, 2245, 378, 2652, 5600, 0, 458, 0, 0, 0 },
-  { 1566, 1118, 1511, 1744, 1913, 2933, 154, 689, 761, 1000, 2313, 1264,
-    3058, 675, 2003, 2087, 296, 2787, 5311, 0, 454, 0, 0, 0 },
-  { 3659, -265, 998, 3508, 2216, 2414, 1036, -102, 1167, 1665, 3671, 1206,
-    1666, 2583, 459, 2245, 395, 936, 3477, 0, 40, 0, 0, 0 },
-  { 3738, 152, 2457, 1434, 351, 3651, 898, 1228, 1785, 1253, 3878, 405, -314,
-    2120, 693, 3582, 1121, 1340, 5908, 0, 40, 0, 0, 0 },
-  { 2457, -295, 2377, 4392, -528, 1413, 1976, 4585, -918, 1721, 1359, 2262,
-    2267, 2203, 459, 2245, 395, 936, 3477, 0, 40, 0, 0, 0 },
-  { 2192, -565, 1820, 3268, -59, 2555, 1397, 2530, 448, 1335, 2416, 1774,
-    2690, 2751, 1441, 2027, 791, 2027, 4988, 0, 374, 0, 0, 0 },
-  { 2780, 182, 1841, 2887, 490, 3179, 1236, 1984, 483, 1219, 2539, 1012,
-    2368, 2344, 801, 1933, 587, 1412, 3573, 0, 139, 0, 0, 0 }
-};
-
-static int xw_r(sz i) {
-  const sz s = i % XC_NSEL, digit = s / XW_SITE & 1;
-  if (i >= XC_NSEL) return (int) (2 * XW_RB + digit);
-  return (int) (digit ? XW_RB + MIN((s & 31) >> 1, XW_RB - 1) : (s & 63) >> 4);
+static int xl_r(sz i) {
+  const int k = (int) (i % XL_NS);
+  if (i >= 2 * XL_NS) return 40 + ((i & 256) != 0);
+  if (i >= XL_NS) return 24 + (k >> 10 & 1) * 8 + (k >> 7 & 7);
+  return k & 1024 ? 8 + (k >> 11) * 8 + MIN((k & 31) >> 1, 7)
+                  : (k >> 11) * 4 + ((k & 63) >> 4);
 }
 
-static int xw_s(sz i) {
-  if (i < XC_SG2) return (int) (i % (64 * XW_SE) / 64);
-  return (int) (XW_SE + MIN((i - XC_SG2) / 32, XW_SQ - 1));
+static int xl_s(sz i) {
+  return (int) (i < XC_SG2 ? i % 192 / 16 : 12 + MIN((i - XC_SG2) / 32, 9));
 }
 
-static int xw_o(sz i) {
-  const sz s = i % XC_OSEL;
-  if (i >= XC_OSEL) return (int) (XW_OT + i / XC_OSEL);
-  return s >= S_CLASS ? XW_OT : (int) MAX(MIN(s >> 4, 7), 3) - 3;
+static void xl_start(vbx * m) {
+  const int f = !m->fast;
+  sz i;
+  Fi(2 * XC_OSEL, memcpy(m->ow + i * 16, vbx_wo[i / 16], sizeof *vbx_wo));
+  Fi(XL_ROWS, memcpy(m->w + i * XC_LI, vbx_wr[f][xl_r(i)], XC_LI * sizeof (i16)));
+  Fi(XL_SROWS, memcpy(m->ws + i * 32, vbx_ws[f][xl_s(i)], sizeof **vbx_ws));
 }
 
-static void * carve(vbx * m, sz * at, sz n) {
-  void * p = m->mem.p + *at;
-  *at += n;
-  return p;
+static void * carve(u8 ** p, sz n) {
+  void * q = *p;
+  *p += n;
+  return q;
 }
 
-vbx * vbx_new(int opt) {
+static void xl_wide(vbx * m) {
+  const int tb = 36 - m->ts, gb = 32 - m->gs;
+  u8 * p;
+  sz i;
+  if (m->mem2.p) return;
+  m->get(&m->mem2, M_LN(tb) + (XL_SNF - XL_SNC) * M_LN(gb) + M_FULL);
+  p = m->mem2.p;
+  m->t[XC_NC] = carve(&p, M_LN(tb));
+  for (i = XL_SNC; i < XL_SNF; i++) m->sg[i] = carve(&p, M_LN(gb));
+  m->wx = carve(&p, M_WX);  m->w3 = carve(&p, M_W3);
+  m->ap[1] = carve(&p, M_AP1);  m->sa = carve(&p, M_SA);
+  Fi(XL_ROWS,
+    memcpy(m->wx + i * 16, vbx_wr[1][xl_r(i)] + XC_LI, 16 * sizeof (i16)));
+  Fi(XL_ROW3,
+    memcpy(m->w3 + i * 48, vbx_w3[(i & ~(sz) 63) / 8 + (i & 31) / 4],
+           sizeof *vbx_w3));
+  aprows(m->ap[1], XC_AP1);  aprows(m->sa, XC_SAP);
+  memset(m->el, 0xFF, sizeof m->el);
+}
+
+static void xl_open(vbx * m) {
+  const int k = m->szk, tb = MIN(12 + k, m->fast ? XL_TBL : XL_TBF),
+            gb = MIN(9 + k, XL_SBF),
+            ob = CLAMP(11 + k, 12, m->fast ? XL_OBL : XL_OBF);
+  u8 * p;
+  sz i;
+  m->ts = 36 - tb;  m->gs = 32 - gb;  m->os = 36 - ob;
+  m->get(&m->mem, XC_NC * M_LN(tb) + XL_SNC * M_LN(gb) + XL_ONC * M_LN(ob) +
+                  M_PAD(m->rsz + XK_SLACK) + M_ALL);
+  p = m->mem.p;
+  Fi(XC_NC, m->t[i] = carve(&p, M_LN(tb)));
+  Fi(XL_ONC, m->ot[i] = carve(&p, M_LN(ob)));
+  Fi(XL_SNC, m->sg[i] = carve(&p, M_LN(gb)));
+  m->w = carve(&p, M_W);  m->ap[0] = carve(&p, M_AP0);
+  m->ws = carve(&p, M_WS);  m->ow = carve(&p, M_OW);
+  m->oa = carve(&p, M_OA);  m->hp = carve(&p, M_HP);
+  m->lf = carve(&p, M_ID);
+  Fi(2,
+    m->kp[i].fc = carve(&p, M_FC);  m->kp[i].cc = carve(&p, M_FC);
+    m->kp[i].id = carve(&p, M_ID));
+  m->sig = carve(&p, M_SIG);  m->ring = carve(&p, M_PAD(m->rsz + XK_SLACK));
+  xl_start(m);
+  aprows(m->ap[0], XC_AP0);  aprows(m->oa, XC_OSEL);
+  m->full = !m->fast;
+  if (m->full) xl_wide(m);
+}
+
+vbx * vbx_new(int opt, sz len) {
   vbx * m = xcalloc(1, sizeof *m);
-  sz i, j, at = 0;
+  sz i, j;
   vbx_prepare();
-  m->opt = opt;
+  m->opt = opt;  m->fast = (opt & XO_FAST) != 0;
+  m->szk = len ? CLAMP((int) blr_ilog64(len) - 12, 0, XL_SZK) : XL_SZK;
+  m->get = m->fast || (len && len < XL_PAGE) ? bm_alloc : bm_alloc_huge;
+  m->rsz = (u32) 1 << (m->fast ? XK_RINGL : XK_RINGB);
   Fi(XL_N,
     const int g = XL_ONE + XL_ONE * XL_GAIN * XL_HALF /
                            (XL_HALF + (int) i * XL_STEP);
@@ -266,58 +219,43 @@ vbx * vbx_new(int opt) {
   m->lsn = opt & XO_LS ? XC_BIN : opt & (XO_LSLO | XO_LSA) ? XC_LSLO : 0;
   m->lsa = !(opt & XO_LSA);  m->tq = XT_ONE * 16;
   if (m->lsn) m->rg = xcalloc((sz) XC_CH * m->lsn * XC_NR, sizeof *m->rg);
-  m->k = &vbx_kern_scalar;
+  m->lk = &vbx_lkern_scalar;
 #if defined(HAVE_SSE2)
-  if (blr_cpu_sse2()) m->k = &vbx_kern_sse2;
+  if (blr_cpu_sse2()) m->lk = &vbx_lkern_sse2;
 #endif
 #if defined(HAVE_AVX2)
-  if (blr_cpu_avx2()) m->k = &vbx_kern_avx2;
+  if (blr_cpu_avx2()) m->lk = &vbx_lkern_avx2;
 #endif
-  bm_alloc_huge(&m->mem, M_ALL + (opt & XO_KNN ? M_KNN : 0));
-  m->t = carve(m, &at, M_T);  m->w = carve(m, &at, M_W);
-  m->ap[0] = carve(m, &at, M_AP0);  m->ap[1] = carve(m, &at, M_AP1);
-  m->ap[2] = carve(m, &at, M_AP1);
-  m->sg = carve(m, &at, M_SG);  m->ws = carve(m, &at, M_WS);
-  m->ot = carve(m, &at, M_OT);  m->ow = carve(m, &at, M_OW);
-  m->oa = carve(m, &at, M_OA);  m->sa = carve(m, &at, M_SA);
-  Fi((sz) XC_NM * XC_NSEL,
-    memcpy(m->w + i * XC_NI, XW_R[xw_r(i)], sizeof *XW_R));
-  Fi(4, Fj(XC_NM, m->wf[i][j] = 65536 / XC_NM));
-  aprows(m->ap[0], XC_AP0);  aprows(m->ap[1], XC_AP1);
-  aprows(m->ap[2], XC_AP1);
-  Fi(XC_SGN, memcpy(m->ws + i * XC_SNI, XW_S[xw_s(i)], sizeof *XW_S));
-  Fi((sz) 3 * XC_OSEL,
-    memcpy(m->ow + i * XC_ON, XW_O[xw_o(i)], sizeof *XW_O));
-  aprows(m->oa, XC_OSEL);  aprows(m->sa, XC_SAP);
-  Fi(XC_CH,
-    Fj(XC_LW,
-      m->cu[i][j] = m->pl[i][j] = m->pq[0][i][j] = m->pq[1][i][j] = XC_Z0;
-      m->rm[i][j] = XK_NONE));
+  Fi(3, Fj(XC_CH, m->cuw[i][j] = XC_LW));
+  m->cu = m->cub[0];  m->pq[0] = m->cub[1];  m->pq[1] = m->cub[2];
+  m->pqi[0] = 1;  m->pqi[1] = 2;
   m->ci = 6;  m->pi[0] = 0;  m->pi[1] = 1;  m->p2[0] = 2;  m->p2[1] = 3;
   m->p3[0] = 4;  m->p3[1] = 5;
   m->hr = XC_HR0;  m->rlast = -1;
-  memset(m->el, 0xFF, sizeof m->el);
   memset(m->xref, -1, sizeof m->xref);
-  if (opt & XO_KNN) {
-    m->sig = carve(m, &at, M_SIG);  m->sic = carve(m, &at, M_SIG);
-    m->hd = carve(m, &at, M_HD);  m->hp = carve(m, &at, M_HP);
-    m->cg = carve(m, &at, M_CG);  m->cgc = carve(m, &at, M_CG);
-    m->ring = carve(m, &at, M_RING);
-  }
   return m;
 }
+
+int vbx_tonal(const vbx * m) { return m->gc * 100 > m->ga * XG_ON; }
 
 void vbx_free(vbx * m) {
   int i;
   if (!m) return;
-  bm_free(&m->mem);
+  bm_free(&m->mem);  bm_free(&m->mem2);
   Fi(XC_CH, xfree(m->ls[0][i]);  xfree(m->ls[1][i]));
   xfree(m->rg);
   xfree(m->p.sym);  xfree(m->p.cl);  xfree(m->p.off);
   xfree(m);
 }
 
-void vbx_bind(vbx * m, rc_enc * e, rc_dec * d) { m->e = e;  m->d = d; }
+void vbx_bind(vbx * m, rc_enc * e, rc_dec * d) {
+  m->e = e;  m->d = d;
+  if (m->mem.p) return;
+  if (e) rc_enc_bits(e, (uint64_t) m->szk, 3);
+  else m->szk = (int) rc_dec_bits(d, 3);
+  m->szk = MIN(m->szk, XL_SZK);
+  xl_open(m);
+}
 
 void vbx_hook(vbx * m, xtree * fn, void * ctx) { m->tree = fn;  m->tz = ctx; }
 
@@ -406,20 +344,38 @@ static xbook * xb_res(vbx * m, vb_book * b) {
   return p;
 }
 
-static const uint64_t * xb_cum(vb_book * b) {
+static void prior_tree(i16 * t, const uint64_t * w, u32 lo, u32 hi, u32 node) {
+  while (hi - lo > 1) {
+    const u32 mid = (lo + hi + 1) / 2;
+    uint64_t a = 0, b = 0;
+    u32 i;
+    for (i = lo; i < mid; i++) a += w ? w[i] : 1;
+    for (; i < hi; i++) b += w ? w[i] : 1;
+    t[node] = (i16) (!a ? XP_YES : !b ? XP_END
+                     : cm_str16[pclamp(vb_pfrac(b, a))]);
+    prior_tree(t, w, lo, mid, 2 * node);
+    lo = mid;  node = 2 * node + 1;
+  }
+}
+
+static const i16 * xb_pri(vb_book * b) {
   xbook * p = xb_get(b);
-  u32 i;
-  if (p->cum || b->ent > XE_MAX) return p->cum;
-  p->cum = xmalloc(((sz) b->ent + 1) * sizeof *p->cum);
-  p->cum[0] = 0;
-  Fi(b->ent, p->cum[i + 1] = p->cum[i] + vb_mass(b->len[i]));
-  return p->cum;
+  uint64_t * w;
+  u32 i, n;
+  if (p->pri || b->ent > XE_MAX) return p->pri;
+  for (n = 2; n < 2 * b->ent; n *= 2) ;
+  p->pri = xcalloc(n, sizeof *p->pri);
+  w = xmalloc((sz) b->ent * sizeof *w);
+  Fi(b->ent, w[i] = vb_mass(b->len[i]));
+  prior_tree(p->pri, w, 0, b->ent, 1);
+  xfree(w);
+  return p->pri;
 }
 
 void vbx_book_free(void * q) {
   xbook * p = q;
   if (!p) return;
-  xfree(p->rec);  xfree(p->cum);  xfree(p);
+  xfree(p->rec);  xfree(p->pri);  xfree(p);
 }
 
 static xres * xr_get(vbx * m, vb_res * r, vb_book * cb) {
@@ -443,61 +399,42 @@ void vbx_res_free(void * q) {
   xres * p = q;
   u32 k;
   if (!p) return;
-  Fk(25, xfree(p->m[k]);  xfree(p->nc[k]));
+  Fk(25, xfree(p->m[k]);  xfree(p->pr[k]));
   xfree(p);
 }
 
-static void oset(vbx * m, const u32 * c, int n) {
+static const u32 XQ_K[XL_ONC] = {
+  0x9E3779B1u, 0xD6E8FEB9u, 0xA9C5D3B5u, 0xC2B2AE35u, 0x85EBCA77u, 0xB5297A4Du,
+  0x68E31DA5u, 0x1B56C4E9u
+};
+
+static void ask(vbx * m, u32 bs, const u32 * c) {
+  const u32 b = vbx_mx(bs);
   int i;
-  Fi(n, m->ocx[i] = vbx_h3(c[i], (u32) i, 7));
-  m->onc = n;
-  Fi(XC_OV, m->opv[i] = -1;  m->onum[i] = 0);
+  Fi(XL_ONC, m->qa.h[i] = (b + c[i]) * XQ_K[i]);
+  Fi(XL_ONV, m->qa.v[i] = -1);
+  m->qa.pr = NULL;  m->qa.node = 0;
 }
 
-static int onl(int d) {
-  int a = ABS(d), l = XO_N0 + 2 * vbx_lg[MIN(a, XC_LGMAX)];
-  l = MIN(l, 2047);
-  return d < 0 ? -l : l;
+static void sels(vbx * m, int tag, u32 a, u32 b) {
+  m->qa.r0 = (a & 31) * 32;  m->qa.r1 = (u32) tag * 64 + (b & 3);
+  m->qa.ra = (u32) tag * 16;
 }
 
-static u32 osym(vbx * m, u32 val, u32 n, const uint64_t * cum, int tag, u32 a2,
-                u32 a3) {
-  u32 lo = 0, hi = n, node = 1;
-  int d = 0, k;
-  while (hi - lo > 1) {
-    u32 mid = (lo + hi + 1) / 2;
-    int pr = 0, bit, dd = MIN(d, 15);
-    d++;
-    if (cum) {
-      uint64_t a = cum[mid] - cum[lo], c = cum[hi] - cum[mid];
-      if (!a) { lo = mid;  node = node * 2 + 1;  continue; }
-      if (!c) { hi = mid;  node *= 2;  continue; }
-      pr = cm_str16[pclamp(vb_pfrac(c, a))];
-    }
-    Fk(XC_OV,
-      m->onum[k] = (i16) (m->opv[k] < 0 ? 0
-                          : onl(2 * m->opv[k] + 1 - 2 * (int) mid)));
-    bit = m->k->obit(m, val >= mid, node, pr, tag * 16 + dd,
-                     (int) (a2 & 31) * 32 + dd * 2,
-                     tag * 64 + dd * 4 + (int) (a3 & 3));
-    if (bit) lo = mid;
-    else hi = mid;
-    node = node * 2 + (u32) bit;
-  }
-  return lo;
+static int flag(vbx * m, int bit, int tag) {
+  sels(m, tag, (u32) tag, 0);
+  return m->lk->flag(m, bit, 1, &m->qa);
 }
 
 static void xh_ctx(vbx * m, u32 k, u32 tag) {
-  const u32 l1 = m->hl[k & 63][0], l2 = m->hl[k & 63][1], t = tag + k * 16;
-  u32 cx[XH_NC];
-  int i;
-  cx[0] = vbx_h3(t, 0, 0);  cx[1] = vbx_h3(t, l1, 1);
-  cx[2] = vbx_h3(t, vbx_h2(l1, l2), 2);
-  Fi(4, cx[3 + i] = vbx_h3(t, m->hh[i], 3 + (u32) i));
-  oset(m, cx, XH_NC);
-  m->hs[0] = (int) (XH_S1 + (k & 127));
-  m->hs[1] = (int) (XH_S2 + MIN(l1, 16));
-  m->hs[2] = (int) (XH_S3 + (m->hh[0] & 255));
+  const u32 l1 = m->hl[k & 63][0], l2 = m->hl[k & 63][1];
+  u32 c[XL_ONC];
+  c[0] = 0;  c[1] = l1;  c[2] = vbx_h2(l1, l2);
+  c[3] = m->hh[0];  c[4] = m->hh[1];  c[5] = m->hh[2];  c[6] = m->hh[3];
+  c[7] = blr_ilog(l1) << 8 | blr_ilog(l2);
+  ask(m, tag + k * 16, c);
+  m->qa.ra = XH_S1 + (k & 127);  m->qa.r0 = XH_S2 + MIN(l1, 16);
+  m->qa.r1 = XH_S3 + (m->hh[0] & 255);
 }
 
 static void xh_push(vbx * m, u32 k, u32 f) {
@@ -508,7 +445,7 @@ static void xh_push(vbx * m, u32 k, u32 f) {
 }
 
 static int xh_bit(vbx * m, int bit, u32 node) {
-  return m->k->obit(m, bit, node, 0, m->hs[0], m->hs[1], m->hs[2]);
+  return m->lk->flag(m, bit, node, &m->qa);
 }
 
 u32 vbx_field(vbx * m, int k, u32 r) {
@@ -555,7 +492,7 @@ u32 vbx_len(vbx * m, xlens * q, u32 i, int sparse, u32 v) {
             a3 = i > 2 ? len[-3] : 0, rf = q->ref ? q->ref[i] + 1u : 0,
             b = i >= nv ? *(len - nv) : 0, c = i > nv ? *(len - nv - 1) : 0,
             cls = blr_ilog(q->ent) | (u32) sparse << 5;
-  u32 t = i, pw = 1, mg = 0, fs = 0, fn = 0, f, e, av, pl, cx[XC_OC];
+  u32 t = i, pw = 1, mg = 0, fs = 0, fn = 0, f, e, av, pl, cx[XL_ONC];
   uint64_t w;
   int k, l;
   for (k = 0; t && k < XB_DIG; k++) {
@@ -574,64 +511,85 @@ u32 vbx_len(vbx * m, xlens * q, u32 i, int sparse, u32 v) {
   if (sparse) {
     const u32 h = (u32) !a | (u32) !a2 << 1 | (u32) !a3 << 2,
               bz = i >= nv ? 1 + !b : 0, cz = i > nv ? 1 + !c : 0;
-    cx[0] = vbx_h3(T_HUSE, h, 1);  cx[1] = vbx_h3(T_HUSE, h | bz << 3, 2);
-    cx[2] = vbx_h3(T_HUSE, e, 3);  cx[3] = vbx_h3(T_HUSE, rf, 4);
-    cx[4] = vbx_h3(T_HUSE, mg | cls << 8, 5);
-    cx[5] = vbx_h3(T_HUSE, a | b << 8, 6);
-    cx[6] = vbx_h3(T_HUSE, (u32) !a | bz << 1 | cz << 3, 7);
-    cx[7] = vbx_h3(T_HUSE, a | a2 << 8 | a3 << 16, 8);
-    oset(m, cx, 8);
-    if (!m->k->obit(m, v != 0, 1, 0, T_HUSE * 16, T_HUSE * 32, T_HUSE * 64))
-      return 0;
+    cx[0] = h | bz << 3;  cx[1] = e;  cx[2] = rf;  cx[3] = mg | cls << 8;
+    cx[4] = a | b << 8;  cx[5] = (u32) !a | bz << 1 | cz << 3;
+    cx[6] = a | a2 << 8 | a3 << 16;  cx[7] = 0;
+    ask(m, T_HUSE, cx);
+    if (!flag(m, v != 0, T_HUSE)) return 0;
   }
-  cx[0] = vbx_h3(T_HLEN, e, 1);  cx[1] = vbx_h3(T_HLEN, e | a << 8, 2);
-  cx[2] = vbx_h3(T_HLEN, a | a2 << 8, 3);
-  cx[3] = vbx_h3(T_HLEN, a | b << 8, 4);
-  cx[4] = vbx_h3(T_HLEN, f | e << 8, 5);
-  cx[5] = vbx_h3(T_HLEN, f | av << 8, 6);
-  cx[6] = vbx_h3(T_HLEN, pl, 7);  cx[7] = vbx_h3(T_HLEN, av | e << 8, 8);
-  cx[8] = vbx_h3(T_HLEN, rf | a << 8, 9);
-  cx[9] = vbx_h3(T_HLEN, a | b << 8 | c << 16, 10);
-  cx[10] = vbx_h3(T_HLEN, mg | cls << 8, 11);  cx[11] = vbx_h3(T_HLEN, 0, 12);
-  oset(m, cx, XC_OC);
-  m->opv[0] = (int) a - 1;  m->opv[1] = (int) b - 1;
-  m->opv[2] = (int) f - 1;  m->opv[3] = (int) av - 1;
-  m->opv[4] = (int) pl - 1;  m->opv[5] = MIN((l + 32) / 64, 32) - 1;
-  m->opv[6] = (int) rf - 2;  m->opv[7] = (int) a2 - 1;
-  v = osym(m, v - 1, 32, NULL, T_HLEN, (u32) sparse, 0) + 1;
+  cx[0] = e | a << 8;  cx[1] = a | a2 << 8;  cx[2] = f | e << 8;
+  cx[3] = f | av << 8;  cx[4] = pl;  cx[5] = rf | a << 8;
+  cx[6] = a | b << 8 | c << 16;  cx[7] = mg | cls << 8;
+  ask(m, T_HLEN, cx);
+  m->qa.v[0] = (int) a - 1;  m->qa.v[1] = (int) b - 1;
+  m->qa.v[2] = (int) f - 1;  m->qa.v[3] = (int) av - 1;
+  m->qa.v[4] = MIN((l + 32) / 64, 32) - 1;  m->qa.v[5] = (int) rf - 2;
+  sels(m, T_HLEN, (u32) sparse, 0);
+  v = m->lk->sym(m, v - 1, 32, &m->qa) + 1;
   w = XB_ALL >> v;  q->rem -= MIN(w, q->rem);
   q->ms[mg] += v;  q->mn[mg]++;
   return v;
 }
 
+static int xk_abs(const vbx * m, int slot) {
+  return m->nh - 1 - ((m->nh - 1 - slot) & (XK_HMAX - 1));
+}
+
+static int xk_find(vbx * m, int both, int K, int * ref, int * sco) {
+  xpast w = m->kp[m->bf];
+  xhits h;
+  const int span = MIN(w.hi - w.lo, m->credit);
+  int i;
+  w.lo = w.hi - MAX(span, 0);  m->credit -= MAX(span, 0);
+  m->lk->find(m, &w, both, m->cand < 0 ? -1 : m->cand & (XK_HMAX - 1), K, &h);
+  Fi(h.n, ref[i] = xk_abs(m, h.at[i]);  sco[i] = h.d[i]);
+  return h.n;
+}
+
+static void xk_rough(const u8 * s, u8 * o) {
+  int i, j;
+  Fi(8,
+    u32 t = 4;
+    Fj(XK_SG / 8, t += s[i * (XK_SG / 8) + j]);
+    o[i] = (u8) (t >> 3));
+}
+
 static const u8 * xk_blob(const vbx * m, int i) {
-  return m->ring + (m->hp[i & (XK_HMAX - 1)].off & (XK_RING - 1));
+  return m->ring + (m->hp[i & (XK_HMAX - 1)].off & (m->rsz - 1));
 }
 
 void vbx_frame(vbx * m, int bf, u32 n, u32 nch) {
   xfr * F;
   int i, j;
-  m->bf = bf;  m->lsp = 0;
+  m->bf = bf;
   F = m->f + m->ci;
   F->valid = 1;
   m->nch = (int) MIN(nch, XC_CH);
+  if (m->fast && !m->nh && m->nch == 1) m->rsz = (u32) 1 << (XK_RINGL - 1);
   m->n = F->n = (int) MIN(n, XC_BIN);
+  for (; m->chi < m->nch; m->chi++)
+    Fj(XC_LW,
+      m->cub[0][m->chi][j] = m->cub[1][m->chi][j] = m->cub[2][m->chi][j] = XC_Z0;
+      m->rm[m->chi][j] = XK_NONE;  m->pl[m->chi][j] = XC_Z0);
   Fi(XC_CH, m->role[i] = 0;  m->partner[i] = -1;  m->used[i] = 0;
             m->fno[i] = -1);
   Fi(m->nch,
-    int hi = m->wr[i];
+    int hi = m->wr[i], hc = m->cuw[m->cui][i];
     memset(m->acc[i], 0, (sz) hi * sizeof **m->acc);
     memset(m->sc[i], 0, (sz) hi * sizeof **m->sc);
     memset(m->q8[i], 0, (sz) hi);
-    Fj(hi, m->cu[i][j] = XC_Z0);
-    m->wr[i] = m->n + 2 * XC_PAD;
+    Fj(hc, m->cu[i][j] = XC_Z0);
+    m->wr[i] = m->cuw[m->cui][i] = m->n + 2 * XC_PAD;
     memset(m->rcl[i], 0, sizeof m->rcl[i]);
     memset(F->flo[i], 0, (sz) m->n);
     F->used[i] = 0);
   m->kn = m->fkn = 0;  m->rfin = NULL;  m->cand = -1;
-  if (m->ring) {
+  { xpast * w = m->kp + bf;
     i = m->rlast + 1;
     m->kind = (int) ((blr_ilog((u32) m->n) * 16 + (u32) m->nch) & 255);
+    if (w->kind != m->kind) { w->kind = m->kind;  w->lo = w->hi; }
+    while (w->lo < w->hi &&
+           xk_abs(m, w->id[w->lo & (XK_HMAX - 1)]) < m->hlo) w->lo++;
     if (m->rlast >= 0 && i < m->nh && i >= m->hlo &&
         m->hp[i & (XK_HMAX - 1)].kind == m->kind &&
         m->hp[i & (XK_HMAX - 1)].nch == m->nch) {
@@ -639,8 +597,7 @@ void vbx_frame(vbx * m, int bf, u32 n, u32 nch) {
     }
     m->fhit = 4;
     memset(m->ksg, 0, sizeof m->ksg);
-    memset(m->fin, 0, sizeof m->fin);
-  }
+    memset(m->fin, 0, sizeof m->fin); }
 }
 
 void vbx_couple(vbx * m, u32 mag, u32 ang) {
@@ -686,7 +643,7 @@ static void xk_fhit(vbx * m, int c, u32 x, int v) {
 void vbx_used(vbx * m, u32 k, u32 fno, int u, int level) {
   xfr * F = m->f + m->ci;
   const int kc = k < XC_CH ? (int) k : XC_CH - 1;
-  m->used[kc] = F->used[kc] = (u8) u;  m->fno[kc] = (int) fno;
+  m->used[kc] = F->used[kc] = (u8) u;  m->fno[kc] = (int) fno;  m->zf = 1;
   memset(F->flo[kc], u ? CLAMP(level, 0, 255) : 0, (sz) F->n);
   memset(m->fy[kc], 0, sizeof m->fy[kc]);
   memset(m->fraw[kc], 0, sizeof m->fraw[kc]);
@@ -701,7 +658,7 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
   int oc = -1, pok, pook, ook, p2ok, i, kk;
   short * fy = m->fy[kc], * raw = m->fraw[kc];
   const short * P = m->pfy[bf][kc], * PO = m->pfy[1 - bf][kc], * O = NULL;
-  u32 cx[XC_OC], post = 2, p, l1 = 0;
+  u32 cx[XL_ONC], post = 2, p, l1 = 0;
   u8 step2[VB_MAXPOST];
   for (i = kc - 1; i >= 0; i--)
     if (m->fno[i] == (int) fno && m->used[i]) { oc = i;  break; }
@@ -713,11 +670,9 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
   { u32 h = m->uh[kc],
         bs = T_USED | (u32) kc << 8 | (u32) bf << 12 | (u32) ook << 13 |
              (u32) m->pused[bf][kc] << 14;
-    Fi(XC_OC,
-      cx[i] = vbx_h3(bs, i < 8 ? h & ((1u << i) - 1) : h & ((1u << 2 * i) - 1),
-                     99 + (u32) i));
-    oset(m, cx, XC_OC);
-    u = m->k->obit(m, u, 1, 0, T_USED * 16, T_USED * 32, T_USED * 64);
+    Fi(XL_ONC, cx[i] = h & ((1u << MIN(i, 8)) - 1));
+    ask(m, bs, cx);
+    u = flag(m, u, T_USED);
     m->uh[kc] = h << 1 | (u32) u; }
   m->used[kc] = F->used[kc] = (u8) u;  m->fno[kc] = (int) fno;
   if (!u) return 0;
@@ -732,44 +687,33 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
         pd = pok ? (u32) m->praw[bf][kc][i] + 1 : 0,
         bs = (u32) (T_Y01 + i) | (u32) bf << 8 | (fno & 15) << 9 |
              (u32) pok << 13, v;
-    cx[0] = vbx_h3(bs, 0, 1);
-    cx[1] = vbx_h3(bs, ov, 2);
-    cx[2] = vbx_h3(bs, d0, 3);
-    cx[3] = vbx_h3(bs, ov | d0 << 9, 4);
-    cx[4] = vbx_h3(bs, py, 5);
-    cx[5] = vbx_h3(bs, py >> 2 | ov << 8, 6);
-    cx[6] = vbx_h3(bs, pyo, 7);
-    cx[7] = vbx_h3(bs, (u32) kc, 8);
-    cx[8] = vbx_h3(bs, pd, 9);
-    cx[9] = vbx_h3(bs, pd | ov << 9, 10);
-    cx[10] = vbx_h3(bs, oy | py << 9, 11);
-    cx[11] = vbx_h3(bs, i ? (u32) fy[0] + 1 : 0, 12);
-    if (m->rfin)
-      cx[0] = vbx_h3(bs, m->rfin[kc * XK_FIN + i] | (u32) m->fhit << 8 | 1u << 16,
-                     1);
-    oset(m, cx, XC_OC);
+    cx[0] = m->rfin ? m->rfin[kc * XK_FIN + i] | (u32) m->fhit << 8 | 1u << 16 : 0;
+    cx[1] = d0;  cx[2] = ov | d0 << 9;  cx[3] = py >> 2 | ov << 8;  cx[4] = pyo;
+    cx[5] = (u32) kc;  cx[6] = pd;  cx[7] = oy | py << 9;
+    ask(m, bs, cx);
     if (pok) {
       if (ook) {
-        m->opv[0] = (int) ov - 1;
-        m->opv[4] = (int) zfold((u32) O[i], (u32) P[i], p);
+        m->qa.v[0] = (int) ov - 1;
+        m->qa.v[4] = (int) zfold((u32) O[i], (u32) P[i], p);
       }
-      if (i) m->opv[1] = (int) d0 - 1;
-      m->opv[2] = (int) pd - 1;
+      if (i) m->qa.v[1] = (int) d0 - 1;
+      m->qa.v[2] = (int) pd - 1;
       if (m->rfin)
-        m->opv[3] = (int) zfold(MIN(m->rfin[kc * XK_FIN + i], (1u << p) - 1),
-                                (u32) P[i], p);
-      if (pook) m->opv[5] = (int) zfold((u32) PO[i], (u32) P[i], p);
-      if (p2ok)
-        m->opv[6] = (int) zfold((u32) CLAMP(2 * P[i] - m->p2fy[bf][kc][i], 0,
-                                            (1 << p) - 1), (u32) P[i], p);
+        m->qa.v[3] = (int) zfold(MIN(m->rfin[kc * XK_FIN + i], (1u << p) - 1),
+                                 (u32) P[i], p);
+      if (pook) m->qa.v[5] = (int) zfold((u32) PO[i], (u32) P[i], p);
+      else if (p2ok)
+        m->qa.v[5] = (int) zfold((u32) CLAMP(2 * P[i] - m->p2fy[bf][kc][i], 0,
+                                             (1 << p) - 1), (u32) P[i], p);
     } else {
-      if (ook) m->opv[0] = (int) oy - 1;
-      if (pook) m->opv[1] = (int) pyo - 1;
-      if (i) m->opv[2] = fy[0];
+      if (ook) m->qa.v[0] = (int) oy - 1;
+      if (pook) m->qa.v[1] = (int) pyo - 1;
+      if (i) m->qa.v[2] = fy[0];
     }
     v = m->e ? (pok ? zfold(y[i], (u32) P[i], p) : y[i]) : 0;
     FATAL_IF_HOT(v >> p)("vorbis: floor end point out of range");
-    v = osym(m, v, 1u << p, NULL, T_Y01 + i, (u32) pok, 0);
+    sels(m, T_Y01 + i, (u32) pok, 0);
+    v = m->lk->sym(m, v, 1u << p, &m->qa);
     y[i] = pok ? zunfold(v, (u32) P[i], p) : v;
     fy[i] = (short) MIN(y[i], (u32) range - 1);  raw[i] = (short) v;
     xk_fhit(m, kc, (u32) i, fy[i]);
@@ -783,24 +727,14 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
           pv2 = pok ? m->p2fcl[bf][kc][i] : 0,
           ot = ook ? m->fcl[oc][i] : 0,
           fp0 = (u32) fy[post > 2 ? post - 1 : 1];
-      cx[0] = vbx_h3(bs, (u32) i, 1);
-      cx[1] = vbx_h3(bs, l1, 2);
-      cx[2] = vbx_h3(bs, pv, 3);
-      cx[3] = vbx_h3(bs, ot, 4);
-      cx[4] = vbx_h3(bs, (u32) i | pv << 8, 5);
-      cx[5] = vbx_h3(bs, pv | ot << 16, 6);
-      cx[6] = vbx_h3(bs, pv | l1 << 16, 7);
-      cx[7] = vbx_h3(bs, (u32) i | (u32) kc << 8, 8);
-      cx[8] = vbx_h3(bs, pv | pv2 << 16, 9);
-      cx[9] = vbx_h3(bs, l1 | ot << 16, 10);
-      cx[10] = vbx_h3(bs, fp0 >> 2 | (u32) i << 8, 11);
-      cx[11] = vbx_h3(bs, 0, 12);
-      if (m->rfin && post < XK_FIN)
-        cx[11] = vbx_h3(bs, m->rfin[kc * XK_FIN + post] | (u32) m->fhit << 8 |
-                            (u32) i << 16, 12);
-      oset(m, cx, XC_OC);
-      cv = osym(m, m->e ? classes[i] : 0, cbk->ent, xb_cum(cbk), T_FCLS,
-                pv != 0, 0);
+      cx[0] = (u32) i;  cx[1] = pv;  cx[2] = ot;  cx[3] = pv | ot << 16;
+      cx[4] = pv | l1 << 16;  cx[5] = pv | pv2 << 16;
+      cx[6] = fp0 >> 2 | (u32) i << 8;
+      cx[7] = m->rfin && post < XK_FIN
+            ? m->rfin[kc * XK_FIN + post] | (u32) m->fhit << 8 | (u32) i << 16 : l1;
+      ask(m, bs, cx);
+      sels(m, T_FCLS, pv != 0, 0);  m->qa.pr = xb_pri(cbk);
+      cv = m->lk->sym(m, m->e ? classes[i] : 0, cbk->ent, &m->qa);
       l1 = cv + 1;
     }
     classes[i] = cv;  m->fcl[kc][i] = (u16) MIN(cv + 1, 65535);
@@ -814,7 +748,6 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
       if (bn >= 0) {
         vb_book * vb = s->bk + bn;
         u32 bs = T_FVAL | (u32) bn << 8, r1 = (u32) raw[pi - 1],
-            r2 = pi > 3 ? (u32) raw[pi - 2] : 0,
             fp = pok ? (u32) vb_fold(pr, P[pi], range) + 1 : 0,
             fo = pook ? (u32) vb_fold(pr, PO[pi], range) + 1 : 0,
             fc = ook ? (u32) vb_fold(pr, O[pi], range) + 1 : 0,
@@ -822,31 +755,20 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
                      : 0,
             eo = ook ? (u32) vb_fold(pr, moved(O, fy, f, pi, range), range) + 1
                      : 0;
-        cx[0] = vbx_h3(bs, pi, 1);
-        cx[1] = vbx_h3(bs, r1, 2);
-        cx[2] = vbx_h3(bs, et, 3);
-        cx[3] = vbx_h3(bs, eo, 4);
-        cx[4] = vbx_h3(bs, r1 | r2 << 8, 5);
-        cx[5] = vbx_h3(bs, fo | pi << 16, 6);
-        cx[6] = vbx_h3(bs, fp | r1 << 16, 7);
-        cx[7] = vbx_h3(bs, (u32) raw[lo] | (u32) raw[hi] << 8, 8);
-        cx[8] = vbx_h3(bs, (u32) pr, 9);
-        cx[9] = vbx_h3(bs, eo | et << 11, 10);
-        cx[10] = vbx_h3(bs, fo | fp << 11, 11);
-        cx[11] = vbx_h3(bs, eo | fc << 11, 12);
-        if (m->rfin && pi < XK_FIN)
-          cx[8] = vbx_h3(bs, (u32) vb_fold(pr, MIN(m->rfin[kc * XK_FIN + pi],
-                                                  range - 1), range) |
-                             (u32) m->fhit << 10, 13);
-        oset(m, cx, XC_OC);
-        m->opv[0] = (int) et - 1;  m->opv[1] = (int) eo - 1;
-        m->opv[2] = (int) fp - 1;
-        if (m->rfin && pi < XK_FIN)
-          m->opv[3] = vb_fold(pr, MIN(m->rfin[kc * XK_FIN + pi], range - 1),
-                              range);
-        m->opv[4] = (int) fc - 1;
-        val = osym(m, m->e ? y[pi] : 0, vb->ent, xb_cum(vb), T_FVAL, (u32) bn,
-                   (u32) (fp > 1) + 2 * (u32) (fc > 1));
+        cx[0] = pi;  cx[1] = et;  cx[2] = eo;  cx[3] = fo | pi << 16;
+        cx[4] = fp | r1 << 16;  cx[5] = (u32) raw[lo] | (u32) raw[hi] << 8;
+        cx[6] = (u32) pr;  cx[7] = fo | fp << 11;
+        if (m->rfin && pi < XK_FIN) {
+          const u32 rv = (u32) vb_fold(pr, MIN(m->rfin[kc * XK_FIN + pi], range - 1),
+                                       range);
+          cx[6] = rv | (u32) (m->fhit + 1) << 10;
+          ask(m, bs, cx);  m->qa.v[3] = (int) rv;
+        } else ask(m, bs, cx);
+        m->qa.v[0] = (int) et - 1;  m->qa.v[1] = (int) eo - 1;
+        m->qa.v[2] = (int) fp - 1;  m->qa.v[4] = (int) fc - 1;
+        sels(m, T_FVAL, (u32) bn, (u32) (fp > 1) + 2 * (u32) (fc > 1));
+        m->qa.pr = xb_pri(vb);
+        val = m->lk->sym(m, m->e ? y[pi] : 0, vb->ent, &m->qa);
       }
       y[pi] = val;  raw[pi] = (short) MIN(val, 32767);
       t = val ? vb_unfold(pr, (int) MIN(val, 32767), range) : pr;
@@ -874,11 +796,9 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
       lx = hx;  ly = hy;
     }
     for (xx = lx; xx < n; xx++) F->flo[kc][xx] = (u8) CLAMP(ly, 0, 255); }
-  if (m->ring) {
-    const int w = m->nch > 1 ? XK_SG / 2 : XK_SG;
+  { const int w = m->nch > 1 ? XK_SG / 2 : XK_SG;
     Fi((int) MIN(f->posts, XK_FIN), m->fin[kc][i] = (u8) fy[i]);
-    if (kc < 2) Fi((int) MIN(f->posts, (u32) w), m->ksg[kc * w + i] = (u8) fy[i]);
-  }
+    if (kc < 2) Fi((int) MIN(f->posts, (u32) w), m->ksg[kc * w + i] = (u8) fy[i]); }
   return 1;
 }
 
@@ -894,7 +814,7 @@ static i32 * xl_blk(vbx * m, int c, int j) {
 }
 
 static int64_t xl_rg(const xfr * X, int c, int j, int fl) {
-  return X->valid && j >= 0 && j < X->n
+  return X->valid && j >= 0 && j < X->pn
        ? vb_rat(X->lr[c][j], (int) X->flo[c][j] - fl) : 0;
 }
 
@@ -937,30 +857,33 @@ static INLINE int64_t scl(const xfr * X, const xfr * F, int c, int j) {
 }
 
 void vbx_ready(vbx * m) {
-  const xfr * F = m->f + m->ci, * P = m->f + m->pi[m->bf],
-            * P2 = m->f + m->p2[m->bf];
-  const int n = F->n, ln = xl_lim(m, n), full = !(m->opt & XO_LSA),
-            sw = full && m->tq < XT_ON * 16 ? 2 : 1;
+  xfr * F = m->f + m->ci;
+  const xfr * P = m->f + m->pi[m->bf], * P2 = m->f + m->p2[m->bf];
+  const int n = F->n, lim = m->full ? n : MIN(n, XC_LSLO),
+            ln = m->full ? xl_lim(m, n) : 0, dense = !(m->opt & XO_LSA),
+            sw = dense && m->tq < XT_ON * 16 ? 2 : 1;
   int i, j, k;
   Fi(XC_CH,
     m->oc[i] = m->role[i] ? m->partner[i] : i > 0 ? i - 1
              : m->nch > 1 ? 1 : -1);
-  m->pcok = P->valid && P2->valid && P->n == n && P2->n == n;
-  m->giv = ln || !(m->opt & XO_LEAN);
-  m->snc = m->giv || m->lsp ? XC_SNC : XC_SNL;
+  F->pn = lim;
+  m->have = P->valid && P2->valid && P->n == n && P2->n == n && P->pn >= lim &&
+            P2->pn >= lim;
+  m->pcok = m->have && m->full;
   m->any = 0;
   Fi(m->nch, m->any |= m->used[i]);
-  if (m->ring && m->any) {
+  if (m->any) {
     int rf[XK_FKR], so[XK_FKR];
-    vbx_coarse(m->ksg, m->kcg);
-    m->fkn = m->k->find(m, m->ksg, NULL, m->cand, XK_FKR, rf, so);
+    xk_rough(m->ksg, m->kcs);
+    m->fkn = xk_find(m, 0, XK_FKR, rf, so);
     if (m->fkn) m->cand = rf[0];
     Fi(m->fkn,
       m->fnp[i] = m->hp[rf[i] & (XK_HMAX - 1)].np;
       m->fkc[i] = xk_blob(m, rf[i]) + m->nch * XK_FIN);
     Fi(m->nch, m->chit[i] = 4);
   }
-  if (!m->pcok) {
+  if (!m->have) {
+    if (!m->full) return;
     Fi(m->nch,
       Fj(n, m->pl[i][j + XC_PAD] = XC_Z0);
       memset(m->ps[i] + XC_PAD, 0, (sz) n * sizeof **m->ps));
@@ -974,7 +897,7 @@ void vbx_ready(vbx * m) {
       const int t = j % XC_LSL, j0 = j - t;
       xl_regs(m, i, j, F->flo[i][j], b + t);
       if (t != XC_LSL - 1) continue;
-      if (F->used[i] && (full || !((m->lsk[m->bf] + j / XC_LSL) & 1)))
+      if (F->used[i] && (dense || !((m->lsk[m->bf] + j / XC_LSL) & 1)))
         vba_lspred(s + j / XC_LSL, (const i32 (*)[XC_LSL]) b, m->pc[i] + j0,
                    sw);
       else if (F->used[i]) xl_pred(s + j / XC_LSL, b, m->pc[i] + j0);
@@ -986,20 +909,23 @@ void vbx_ready(vbx * m) {
                          : te < tx / 16 ? 6 : te < tx / 8 ? 5 : te < tx / 4 ? 4
                          : te < tx / 2 ? 3 : 2);
         m->gl[i][j0 + k] = (i16) CLAMP(l, 0, XC_GLN - 1)));
-    memcpy(m->gl[i] + ln, m->el[m->bf][i] + ln, (sz) (n - ln) * sizeof **m->gl);
-    memset(m->gg[i] + ln, XC_NOGG, (sz) (n - ln));
+    if (m->full) {
+      memcpy(m->gl[i] + ln, m->el[m->bf][i] + ln, (sz) (n - ln) * sizeof **m->gl);
+      memset(m->gg[i] + ln, XC_NOGG, (sz) (n - ln));
+    }
     if (!F->used[i]) {
-      memset(m->pc[i] + ln, 0, (sz) (n - ln) * sizeof **m->pc);
+      memset(m->pc[i] + ln, 0, (sz) (lim - ln) * sizeof **m->pc);
       continue;
     }
-    for (j = ln; j < n; j++) {
+    for (j = ln; j < lim; j++) {
       const int64_t sn = tn[j], sd = td[j];
       int64_t a = sd > 0 ? sn / ((sd >> 14) + 1) : 0, v;
       a = CLAMP(a, -32768, 32768);
       v = sd > 0 ? (a * scl(P, F, i, j) >> 14) - scl(P2, F, i, j) : 0;
       m->pc[i][j] = (i32) CLAMP(v, -(1 << 28), 1 << 28);
     });
-  Fi(m->nch, memcpy(m->pu[i], m->pc[i], (sz) n * sizeof **m->pc));
+  Fi(m->nch, memcpy(m->pu[i], m->pc[i], (sz) lim * sizeof **m->pc));
+  if (!m->full) return;
   Fi(m->nch,
     int a = m->partner[i];
     if (m->role[i] != 1) continue;
@@ -1033,11 +959,10 @@ static u32 xclass(vbx * m, xres * R, const xsub * q, int c, int oc, u32 part,
   u32 ppv = P[pp], pc1 = C[pp - 1],
       pc2 = C[pp - 2], pn = P[pp - 1] + 64u * P[pp + 1],
       ocl = oc >= 0 ? m->rcl[oc][XC_PPAD + pp] : 0, pe = magq(m->pe[bf][c][pp]),
-      ncl = R->ncl, lo = 0, hi = ncl, node = 1, lvl = 0, qm = 0, row, cx[XC_OC],
+      ncl = R->ncl, lo, lvl = 0, qm = 0, row, cx[XL_ONC],
       rc = 0,
-      bs = vbx_h3(r->cbook | (u32) bf << 8 | (u32) (q->il != 0) << 9, 55, 21),
+      bs = 0x7000000 | r->cbook | (u32) bf << 8 | (u32) (q->il != 0) << 9,
       j0 = r->beg + part * r->psz, j1 = j0 + r->psz, b;
-  u16 * nc;
   if (q->il) { j0 /= q->il;  j1 /= q->il; }
   if (j1 > (u32) F->n) j1 = (u32) F->n;
   if (j0 < j1) lvl = F->flo[c][(j0 + j1) / 2];
@@ -1050,53 +975,34 @@ static u32 xclass(vbx * m, xres * R, const xsub * q, int c, int oc, u32 part,
     }
     qm = magq((u32) MIN(e, 0x7FFFFFFF)) + 1;
   }
-  cx[0] = vbx_h3(bs, ppv, 1);
-  cx[1] = vbx_h3(bs, ppv | pc1 << 8, 2);
-  cx[2] = vbx_h3(bs, pc1 | pc2 << 8, 3);
-  cx[3] = vbx_h3(bs, ppv | pn << 8, 4);
-  cx[4] = vbx_h3(bs, ocl | ppv << 8, 5);
-  cx[5] = vbx_h3(bs, pe | ppv << 8, 6);
-  cx[6] = vbx_h3(bs, pe | lvl >> 3 << 8, 7);
-  cx[7] = vbx_h3(bs, (u32) pp | ppv << 16, 8);
-  cx[8] = vbx_h3(bs, k | pre << 4, 12);
-  cx[9] = vbx_h3(bs, lvl >> 4 | ppv << 8 | pc1 << 16, 14);
-  cx[10] = vbx_h3(bs, pe | pc1 << 8, 15);
-  cx[11] = vbx_h3(bs, qm | pe << 8, 16);
+  cx[0] = ppv;  cx[1] = pc1 | pc2 << 8;  cx[2] = ppv | pn << 8;
+  cx[3] = pe | ppv << 8;  cx[4] = pe | lvl >> 3 << 8;  cx[5] = (u32) pp | ocl << 16;
+  cx[6] = k | pre << 4;  cx[7] = (qm ? qm | 1u << 30 : pe) | pc1 << 8;
   if (m->fkn) {
     u32 t2 = 0;
     int i;
     rc = part < (u32) m->fnp[0] ? m->fkc[0][c * m->fnp[0] + (int) part] : 0;
     Fi(m->fkn,
       t2 += part < (u32) m->fnp[i] ? m->fkc[i][c * m->fnp[i] + (int) part] : 0);
-    cx[0] = vbx_h3(bs, ppv | rc << 8, 1);
-    cx[3] = vbx_h3(bs, t2 * 2 / (u32) m->fkn | pc1 << 8, 17);
-    cx[11] = vbx_h3(bs, rc | (u32) m->chit[c] << 8, 16);
+    cx[0] = ppv | rc << 8 | (u32) m->chit[c] << 16;
+    cx[2] = t2 * 2 / (u32) m->fkn | pc1 << 8 | 1u << 31;
   }
-  oset(m, cx, XC_OC);
+  ask(m, bs, cx);
   row = R->m[0] ? k : 0;
-  if (!R->nc[row])
-    R->nc[row] = xcalloc((sz) (R->m[0] ? R->pw[row] : 1) * R->nn, sizeof (u16));
-  nc = R->nc[row] + (sz) (R->m[0] ? pre : 0) * R->nn;
-  while (hi - lo > 1) {
-    u32 mid = (lo + hi + 1) / 2, pr = nc[node];
-    int bit, sel = S_CLASS + (int) (node & 15) + 16 * (int) (pe >> 2);
-    if (!pr) {
-      const uint64_t * pm = R->m[0] ? R->m[k + 1] + (sz) pre * ncl : NULL;
-      uint64_t a = 0, e = 0;
-      u32 t;
-      for (t = lo; t < mid; t++) a += pm ? pm[t] : 1;
-      for (t = mid; t < hi; t++) e += pm ? pm[t] : 1;
-      pr = nc[node] = (u16) (!a ? ZN_HI : !e ? ZN_LO : pclamp(vb_pfrac(e, a)));
+  if (!R->pr[row])
+    R->pr[row] = xcalloc((sz) (R->m[0] ? R->pw[row] : 1) * R->nn, sizeof (i16));
+  { i16 * t = R->pr[row] + (sz) (R->m[0] ? pre : 0) * R->nn;
+    if (!*t) {
+      prior_tree(t, R->m[0] ? R->m[k + 1] + (sz) pre * ncl : NULL, 0, ncl, 1);
+      *t = 1;
     }
-    if (pr == ZN_HI) { lo = mid;  node = node * 2 + 1;  continue; }
-    if (pr == ZN_LO) { hi = mid;  node = node * 2;  continue; }
-    bit = m->k->obit(m, val >= mid, node, cm_str16[pr], MIN(sel, S_CLMAX),
-                     (int) (ppv * 16 + (node & 15)),
-                     512 + (int) ((r->cbook & 15) * 16 + (node & 15)));
-    if (bit) lo = mid;
-    else hi = mid;
-    node = node * 2 + (u32) bit;
-  }
+    m->qa.pr = t; }
+  m->qa.node = 1;
+  m->qa.r0 = ppv * 16;  m->qa.r1 = 512 + (r->cbook & 15) * 16;
+  m->qa.ra = MIN(S_CLASS + 16 * (pe >> 2), S_CLMAX - 15);
+  m->qa.v[0] = (int) ppv - 1;  m->qa.v[1] = (int) pc1 - 1;
+  m->qa.v[2] = (int) rc - 1;  m->qa.v[3] = (int) ocl - 1;
+  lo = m->lk->sym(m, val, ncl, &m->qa);
   if (part < XC_NPART) m->rcl[c][XC_PPAD + part] = (u8) (lo + 1);
   if (m->fkn)
     m->chit[c] = rc == lo + 1 && part < (u32) m->fnp[0] ? MIN(m->chit[c] + 1, 7)
@@ -1117,19 +1023,29 @@ void vbx_classes(vbx * m, xsub * q) {
         pre = pre * R->ncl + cl[k]));
 }
 
+static void xk_load(vbx * m) {
+  const int w = m->kn ? m->kbn[m->kcur] : 0;
+  int i;
+  Fi(m->nch,
+    if (w) memcpy(m->kx[i] + XC_PAD, m->kb[m->kcur] + i * w, (sz) w);
+    if (m->kxn > w) memset(m->kx[i] + XC_PAD + w, 0, (sz) (m->kxn - w)));
+  m->kxn = w;
+}
+
 void vbx_near(vbx * m, const xsub * subs, u32 ns) {
   const int n = m->n, w = ns && (subs[0].il || m->nch < 2) ? XK_SG : XK_SG / 2;
   int sco[XK_KR], i, j, k, c, mx = 0;
   u16 t[XC_BIN];
-  if (m->ring && m->any) {
+  if (m->any) {
     Fi(XK_SG / w,
       Fj(w, m->ksg[XK_SG + i * w + j] = (u8) (m->rcl[i][XC_PPAD + j] * XK_CLS)));
-    vbx_coarse(m->ksg + XK_SG, m->kcg + XK_CG);
-    m->kn = m->k->find(m, m->ksg, m->ksg + XK_SG, m->cand, XK_KR, m->kref, sco);
+    xk_rough(m->ksg + XK_SG, m->kcs + 8);
+    m->kn = xk_find(m, 1, XK_KR, m->kref, sco);
   }
   if (!m->kn) {
     if (m->rmw) Fi(m->nch, Fj(XC_LW, m->rm[i][j] = XK_NONE));
     m->rmw = 0;
+    xk_load(m);
     return;
   }
   m->rmw = 1;
@@ -1151,12 +1067,7 @@ void vbx_near(vbx * m, const xsub * subs, u32 ns) {
       c = (int) ((u32) t[j] * XK_MEAN / (u32) m->kn);
       rm[j] = (i16) (t[j] ? vbx_lg[MIN(c, XC_LGMAX)] + XK_NONE : XK_NONE));
     for (j = mx; j < n + XC_PAD; j++) rm[j] = XK_NONE);
-}
-
-static int xk_like(const i8 * a, const i8 * b, int n) {
-  int i, g = 0;
-  Fi(n, g += a[i] != b[i] ? -1 : a[i] ? 4 : 0);
-  return g;
+  xk_load(m);
 }
 
 static void xk_vote(vbx * m, const xsub * q, u32 pc) {
@@ -1171,13 +1082,14 @@ static void xk_vote(vbx * m, const xsub * q, u32 pc) {
     if ((int) b0 < e)
       for (t = 0; t < nt; t++) {
         const int ch = q->ch[t];
-        g += xk_like(m->q8[ch] + XC_PAD + b0, m->kb[k] + ch * m->kbn[k] + b0,
+        g += m->lk->like(m->q8[ch] + XC_PAD + b0, m->kb[k] + ch * m->kbn[k] + b0,
                      e - (int) b0);
       }
     m->kh[k] += g * 16 - m->kh[k] / 8;
     if (m->kh[k] > m->kh[best]) best = k);
   if (best != m->kcur && m->kh[best] > m->kh[m->kcur] + XK_SWAP) {
     m->kcur = best;  m->hr = MAX(m->hr, XK_HR_MID);
+    xk_load(m);
   }
 }
 
@@ -1197,17 +1109,23 @@ static void xk_keep(vbx * m) {
     while (e > 0 && !m->rcl[i][XC_PPAD + e - 1]) e--;
     np = MAX(np, e));
   len = (u32) nch * (u32) (XK_FIN + np + n);
-  if ((m->head & (XK_RING - 1)) + len > XK_RING)
-    m->head = (m->head | (XK_RING - 1)) + 1;
+  if ((m->head & (m->rsz - 1)) + len > m->rsz)
+    m->head = (m->head | (m->rsz - 1)) + 1;
   m->hp[h].off = m->head;  m->hp[h].n = (u16) n;  m->hp[h].np = (u16) np;
   m->hp[h].kind = (u8) m->kind;  m->hp[h].nch = (u8) nch;
-  b = m->ring + (m->head & (XK_RING - 1));
+  b = m->ring + (m->head & (m->rsz - 1));
   m->head += len;
-  memcpy(m->sig + (sz) h * XK_SG, m->ksg, XK_SG);
-  memcpy(m->sic + (sz) h * XK_SG, m->ksg + XK_SG, XK_SG);
-  vbx_coarse(m->ksg, m->kcg);  vbx_coarse(m->ksg + XK_SG, m->kcg + XK_CG);
-  memcpy(m->cg + (sz) h * XK_CG, m->kcg, XK_CG * sizeof *m->cg);
-  memcpy(m->cgc + (sz) h * XK_CG, m->kcg + XK_CG, XK_CG * sizeof *m->cg);
+  memcpy(m->sig + (sz) h * 2 * XK_SG, m->ksg, 2 * XK_SG);
+  xk_rough(m->ksg, m->kcs);  xk_rough(m->ksg + XK_SG, m->kcs + 8);
+  { xpast * w = m->kp + m->bf;
+    const sz k = (sz) (w->hi & (XK_HMAX - 1));
+    memcpy(w->fc + 8 * k, m->kcs, 8);  memcpy(w->cc + 8 * k, m->kcs + 8, 8);
+    w->id[k] = (u16) h;  w->hi++;
+    if (w->hi - w->lo > XK_HMAX) w->lo = w->hi - XK_HMAX;
+    if (w->hi >= XK_REBASE) {
+      const int d = w->lo & ~(XK_HMAX - 1);
+      w->hi -= d;  w->lo -= d;
+    } }
   for (c = 0; c < nch; c++, b += XK_FIN) memcpy(b, m->fin[c], XK_FIN);
   for (c = 0; c < nch; c++, b += np) memcpy(b, m->rcl[c] + XC_PPAD, (sz) np);
   for (c = 0; c < nch; c++, b += n) memcpy(b, m->q8[c] + XC_PAD, (sz) n);
@@ -1215,7 +1133,7 @@ static void xk_keep(vbx * m) {
   m->nh++;
   m->hlo = MAX(m->hlo, m->nh - XK_HMAX + 1);
   while (m->hlo < m->nh &&
-         m->head - m->hp[m->hlo & (XK_HMAX - 1)].off > XK_RING) m->hlo++;
+         m->head - m->hp[m->hlo & (XK_HMAX - 1)].off > m->rsz) m->hlo++;
   if (m->nh >= XK_REBASE) {
     const int d = m->hlo & ~(XK_HMAX - 1);
     m->nh -= d;  m->hlo -= d;
@@ -1237,7 +1155,7 @@ void vbx_note(vbx * m, const vb_book * b, u32 ch, u32 c, i32 d) {
 }
 
 void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym) {
-  u32 i, j, pc, ps, b, nsym = 0;
+  u32 i, j, pc, ps, nsym = 0;
   Fi(ns,
     xsub * q = subs + i;
     const vb_res * r = q->r;
@@ -1252,7 +1170,10 @@ void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym) {
         xr[j] = (signed char) x);
     g.xr = xr;
     g.bf = m->bf;  g.nch = q->il ? (int) q->il : 1;  g.psz = (int) r->psz;
+    Fj(XC_CH, m->sr[j].sh = m->sr[j].ag = 0;  m->sr[j].nz = 1);
     for (pc = 0; pc < q->np; pc++) {
+      Fj(nq, const int c = q->ch[j];
+          m->sn[c].sh = m->sn[c].ag = 0;  m->sn[c].nz = m->sr[c].nz);
       for (ps = 0; ps < r->npass; ps++)
         Fj(q->vch,
           const u32 * cl = q->cl + j * q->w;
@@ -1274,8 +1195,9 @@ void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym) {
           B = xb_res(m, bk);
           g.book = (int) B->id;  g.pass = (int) ps;
           g.posp = g.nzp = g.mxp = 0;
-          m->k->part(m, bk, &g, sym + q->off[(ps * q->vch + j) * q->np + pc], n,
+          m->lk->part(m, bk, &g, sym + q->off[(ps * q->vch + j) * q->np + pc], n,
                      r->beg + pc * r->psz, st, r->type ? bk->dim : 1));
+        Fj(nq, m->sr[q->ch[j]] = m->sn[q->ch[j]]);
         if (m->kn > 1) xk_vote(m, q, pc);
       }
     Fj(q->vch,
@@ -1289,29 +1211,32 @@ void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym) {
         if (j1 > (u32) m->n) j1 = (u32) m->n;
         for (t = 0; t < nt; t++) {
           const i32 * a = m->acc[q->il ? q->ch[t] : c] + XC_PAD;
-          for (b = j0; b < j1; b++) e += (uint64_t) ABS(a[b]) >> 8;
+          if (j0 < j1) e += m->lk->mass(a + j0, (int) (j1 - j0));
         }
         m->pe[m->bf][c][pc] = (u32) MIN(e, 0x7FFFFFFF);
       }));
-  if (m->ring)
-    m->credit = (int) MIN((uint64_t) m->credit + XK_CRPK +
-                          (uint64_t) XK_CRSYM * nsym, XK_CRMAX);
+  m->credit = (int) MIN((uint64_t) m->credit + XK_CRPK +
+                        (uint64_t) XK_CRSYM * nsym, XK_CRMAX);
 }
 
 static void xl_tone(vbx * m, const xfr * F) {
   const int n = MIN(F->n, XC_LSLO);
-  int64_t a = 0, e = 0;
+  int64_t a = 0, e = 0, c = 0;
   int i, j;
   Fi(m->nch,
     const i32 * x = F->lr[i], * p = m->pu[i];
     if (!m->used[i]) continue;
-    Fj(n, a += ABS((int64_t) x[j]);  e += ABS((int64_t) x[j] - p[j])));
+    Fj(n,
+      a += ABS((int64_t) x[j]);  e += ABS((int64_t) x[j] - p[j]);
+      c += p[j] < 0 ? -(int64_t) x[j] : p[j] ? x[j] : 0));
   a >>= 8;
   if (!a) return;
   e /= a;
   m->tq += (int) MIN(e, 4 * XT_ONE) - m->tq / 16;
-  m->tfr++;
-  m->ttn += m->tq < XT_ON * 16;
+  m->ga += a - m->ga / XG_LEN;  m->gc += (c >> 8) - m->gc / XG_LEN;
+  if (m->fast)
+    m->full = m->zf || m->gc * 100 > m->ga * (m->full ? XG_OFF : XG_ON);
+  if (m->full) xl_wide(m);
   if (!(m->opt & XO_LSA)) return;
   if (!m->lsa && m->tq < XT_ON * 16) {
     m->lsa = 1;
@@ -1319,17 +1244,17 @@ static void xl_tone(vbx * m, const xfr * F) {
   } else if (m->lsa && m->tq > XT_OFF * 16) m->lsa = 0;
 }
 
-int vbx_tonal(const vbx * m) { return m->ttn > m->tfr / 2; }
-
 void vbx_frame_end(vbx * m) {
   xfr * F = m->f + m->ci, * P = m->f + m->pi[m->bf],
       * P2 = m->f + m->p2[m->bf];
   const int bf = m->bf, n = F->n, old = m->p3[bf],
-            la = m->lsa ? MIN(n, m->lsn) : 0, ln = xl_lim(m, n);
+            np = F->pn, la = m->lsa && m->full ? MIN(n, m->lsn) : 0,
+            ln = m->full ? xl_lim(m, n) : 0, pv = P->valid && P2->valid &&
+              P->n == n && P2->n == n && P->pn >= np && P2->pn >= np;
   int i, j;
   Fi(m->nch,
     if (m->role[i] != 2)
-      Fj(n,
+      Fj(np,
         i32 lv = m->acc[i][j + XC_PAD], rv = 0;
         if (m->role[i] == 1) {
           int a = m->partner[i];
@@ -1337,7 +1262,7 @@ void vbx_frame_end(vbx * m) {
           F->lr[a][j] = F->used[a] ? rv : 0;
         }
         F->lr[i][j] = F->used[i] ? lv : 0));
-  if (la && P->valid && P2->valid && P->n == n && P2->n == n) {
+  if (la && pv) {
     Fi(m->nch,
       vba_lsq * s = xl_row(m, i);
       for (j = 0; j < la; j += XC_LSL, s++) {
@@ -1353,7 +1278,6 @@ void vbx_frame_end(vbx * m) {
     if (m->lsw[bf] < XC_LSWARM) m->lsw[bf]++;
     m->lsk[bf]++;
   }
-  if (m->pcok) xl_tone(m, F);
   if (m->pcok)
     Fi(m->nch,
       i16 * el = m->el[bf][i];
@@ -1362,26 +1286,25 @@ void vbx_frame_end(vbx * m) {
         const int l = vbx_lvl((int64_t) m->acc[i][j + XC_PAD] - m->pc[i][j]);
         el[j] = (i16) (el[j] < 0 ? l : el[j] + ((l - el[j]) >> XC_ELS));
       });
-  if (P->valid && P2->valid && P->n == n && P2->n == n)
+  if (pv)
     Fi(m->nch,
       int64_t * tn = m->tn[bf][i], * td = m->td[bf][i];
-      for (j = ln; j < n; j++) {
+      for (j = ln; j < np; j++) {
         const int64_t x0 = vb_clip24(F->lr[i][j]),
                       x1 = vb_clip24(scl(P, F, i, j)),
                       x2 = vb_clip24(scl(P2, F, i, j));
         tn[j] += (x0 + x2) * x1 - (tn[j] >> XC_TTS);
         td[j] += x1 * x1 - (td[j] >> XC_TTS);
       });
-  Fi(m->nch,
-    i16 * fa = m->fa[bf][i] + XC_PAD, * fx = m->fx[bf][i] + XC_PAD;
-    const i16 * sc = m->sc[i] + XC_PAD;
-    memcpy(m->pq[bf][i], m->cu[i], (sz) (n + 2 * XC_PAD) * sizeof **m->cu);
+  if (m->full) Fi(m->nch,
     memcpy(m->s2[bf][i], m->s1[bf][i], (sz) (n + 2 * XC_PAD) * sizeof **m->cu);
-    memcpy(m->s1[bf][i], m->sc[i], (sz) (n + 2 * XC_PAD) * sizeof **m->cu);
-    Fj(n,
-      int x = ABS(sc[j]), l = (x + (x ? 128 : 0) + XC_FLV(F->flo[i][j])) * 8;
-      fa[j] = (i16) (fa[j] + ((l - fa[j]) >> 3));
-      fx[j] = (i16) (fa[j] >> 3)));
+    memcpy(m->s1[bf][i], m->sc[i], (sz) (n + 2 * XC_PAD) * sizeof **m->cu));
+  if (m->have) xl_tone(m, F);
+  Fi(m->nch, m->lk->past(m->sc[i] + XC_PAD, F->flo[i], m->fa[bf][i] + XC_PAD,
+                         m->fx[bf][i] + XC_PAD, n));
+  { i16 (*t)[XC_LW] = m->pq[bf];
+    const int k = m->pqi[bf];
+    m->pq[bf] = m->cu;  m->pqi[bf] = m->cui;  m->cu = t;  m->cui = k; }
   if (m->nch > 2 || (m->nch == 2 && !m->role[0] && !m->role[1]))
     Fi(m->nch,
       int best = -1, bs = XX_MIN;
@@ -1405,5 +1328,5 @@ void vbx_frame_end(vbx * m) {
     memcpy(m->praw[bf][i], m->fraw[i], sizeof m->fraw[i]));
   m->p3[bf] = m->p2[bf];  m->p2[bf] = m->pi[bf];  m->pi[bf] = m->ci;
   m->ci = old;
-  if (m->ring) xk_keep(m);
+  xk_keep(m);
 }
