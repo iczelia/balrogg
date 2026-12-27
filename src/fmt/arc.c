@@ -60,6 +60,10 @@ int arc_is_flac(const u8 * h, sz n) {
   return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KFLAC;
 }
 
+int arc_is_nest(const u8 * h, sz n) {
+  return arc_is_mkv(h, n) || arc_is_mkv_piece(h, n);
+}
+
 int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
   sz at;
   if (!arc_is(h, n)) return 0;

@@ -78,6 +78,7 @@ int arc_unstore(const char * in, const char * out);
 int arc_is_mkv(const u8 * h, sz n);
 int arc_is_mkv_piece(const u8 * h, sz n);
 int arc_is_flac(const u8 * h, sz n);
+int arc_is_nest(const u8 * h, sz n);
 
 void arc_init(archive * a, int opus, int cfg);
 void arc_begin(archive * a, blr_file * output);

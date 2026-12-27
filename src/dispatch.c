@@ -243,7 +243,7 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
     blr_vfile * v;
     u32 want;
     bf_read(f, at + MKVP_HDR + (sz) raw + (sz) rcn, inner, innern);
-    if (!arc_sum_peek(inner, innern, &want)) {
+    if (!arc_sum_peek(inner, innern, &want) || arc_is_nest(inner, innern)) {
       xfree(inner);  xfree(rc);
       FATAL("corrupt Matroska archive");
     }
