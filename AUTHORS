@@ -5,6 +5,12 @@ Acknowledgements
 - Xiph.Org Foundation, Skype Limited and the Opus contributors for libopus.
   The Opus parser in src/opus/parse uses the 3-clause BSD license in
   src/opus/parse/COPYING.
+- Xiph.Org Foundation, Jean-Marc Valin and the Speex contributors for the
+  codebooks in src/speex/tab.c, under the 3-clause BSD license.
+- Xiph.Org Foundation for the libtheora tables in src/theora, under the 3-clause
+  BSD license.
+
+NOTICE has the full license texts.
 
 License
 GNU General Public License version 3.

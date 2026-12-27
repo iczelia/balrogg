@@ -726,15 +726,16 @@ jobs:
           cp "artifacts/balrogg-release-linux-libs-x86_64-$BLR_VERSION/balrogg-7z-linux-x86_64.so" release/
           cp "artifacts/balrogg-release-linux-libs-aarch64-$BLR_VERSION/balrogg-7z-linux-aarch64.so" release/
 
-          #  The library, its header and the license.
+          #  The library, its header and the licenses.
           mkdir src
           tar -C src --strip-components=1 -xzf "release/balrogg-$BLR_VERSION.tar.gz"
+          cp src/NOTICE release/NOTICE.txt
           for target in win-x86_64 win-i686 linux-libs-x86_64 linux-libs-aarch64 \
                         macos-arm64 macos-x86_64; do
             name=libbalrogg-$(echo "$target" | sed 's/-libs//')
             mkdir "$name"
             cp "artifacts/balrogg-release-$target-$BLR_VERSION"/lib/* \
-              src/src/balrogg.h src/COPYING src/doc/library.md "$name/"
+              src/src/balrogg.h src/COPYING src/NOTICE src/doc/library.md "$name/"
             zip -9 -r "release/$name.zip" "$name"
           done
 
@@ -748,8 +749,9 @@ jobs:
           ( cd debug && zip -9 -r \
               "../release/balrogg-$BLR_VERSION-debug-symbols.zip" . )
 
-          #  5 source packages, 12 binaries, 4 codecs, 6 libraries, and the debug bundle.
-          test "$(find release -maxdepth 1 -type f | wc -l)" -eq 28
+          #  5 source packages, 12 binaries, 4 codecs, 6 libraries, the notices,
+          #  and the debug bundle.
+          test "$(find release -maxdepth 1 -type f | wc -l)" -eq 29
           ls -l release
 
       - name: Upload the complete release artifact

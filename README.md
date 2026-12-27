@@ -10,9 +10,9 @@ files, 8-15% smaller than `.flac` files and 13-26% smaller than Theora files.
 
 Releases are not backwards or forwards compatible until v2.0 is reached.
 
-balrogg is licensed under GNU GPL version 3. See [COPYING](COPYING). Report
-issues to Kamila Szewczyk <k@iczelia.net>. The project is hosted at
-<https://github.com/iczelia/balrogg>.
+balrogg is licensed under GNU GPL version 3. See [COPYING](COPYING), and
+[NOTICE](NOTICE) for work by others. Report issues to Kamila Szewczyk
+<k@iczelia.net>. The project is hosted at <https://github.com/iczelia/balrogg>.
 
 Discussion:
 - [HN - Balrogg: Demonically compacting (up to 15%) lossless Vorbis/Opus recompressor](https://news.ycombinator.com/item?id=49549778)

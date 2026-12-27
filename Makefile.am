@@ -243,7 +243,7 @@ AM_TESTS_ENVIRONMENT = \
 BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 
 EXTRA_DIST = \
-  bootstrap build-aux/version.sh README.md CITATION.cff src/balrogg.rc src/balrogg.ico \
+  bootstrap build-aux/version.sh README.md NOTICE CITATION.cff src/balrogg.rc src/balrogg.ico \
   src/libbalrogg.def \
   src/opus/parse/README src/opus/parse/COPYING src/speex/README src/speex/COPYING \
   $(BLR_FMT_PARTS) $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
