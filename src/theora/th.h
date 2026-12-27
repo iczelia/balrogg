@@ -66,6 +66,7 @@ typedef struct {
 
 int th_ident(th_setup * s, const u8 * b, sz n);
 int th_tables(th_setup * s, const u8 * b, sz n);
+int th_size(th_setup * s, sz most);
 int th_geom(th_setup * s, sz most);
 void th_setup_free(th_setup * s);
 

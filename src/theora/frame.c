@@ -260,11 +260,9 @@ int th_tables(th_setup * s, const u8 * b, sz n) {
   return tables(s, b + 7, n - 7, 0) || tables(s, b + 7, n - 7, 1);
 }
 
-int th_geom(th_setup * s, sz most) {
-  static const u8 HX[16] = { 0, 1, 1, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 2, 2, 3 },
-                  HY[16] = { 0, 0, 1, 1, 2, 3, 3, 2, 2, 3, 3, 2, 1, 1, 0, 0 };
+int th_size(th_setup * s, sz most) {
   uint64_t nf = 0;
-  int p, x, y, k, sb = 0, mb = 0, * o;
+  int k;
   Fk(3,
     s->nh[k] = s->mbw * (k && !(s->pf & 1) ? 1 : 2);
     s->nv[k] = s->mbh * (k && !(s->pf & 2) ? 1 : 2);
@@ -275,6 +273,14 @@ int th_geom(th_setup * s, sz most) {
     s->at0[k + 1] = s->at0[k] + s->nh[k] * s->nv[k];
     s->sbat[k + 1] = s->sbat[k] + ((s->nh[k] + 3) >> 2) * ((s->nv[k] + 3) >> 2));
   s->nf = s->at0[3];  s->nsb = s->sbat[3];  s->nmb = s->mbw * s->mbh;
+  return 1;
+}
+
+int th_geom(th_setup * s, sz most) {
+  static const u8 HX[16] = { 0, 1, 1, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 2, 2, 3 },
+                  HY[16] = { 0, 0, 1, 1, 2, 3, 3, 2, 2, 3, 3, 2, 1, 1, 0, 0 };
+  int p, x, y, k, sb = 0, mb = 0, * o;
+  if (!th_size(s, most)) return 0;
   s->hil = xmalloc((sz) s->nsb * 16 * sizeof *s->hil);
   s->mbseq = xmalloc((sz) s->nmb * sizeof *s->mbseq);
   o = s->hil;

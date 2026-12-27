@@ -67,15 +67,17 @@ static int sp_page(sp_ctx * c, int v) {
   return k;
 }
 
+static int sp_nhdr(const u8 * b, sz n) {
+  return 2 + (int) (n >= SP_HEAD ? MIN(rd32le(b + 68), SP_MAXHDR) : 0);
+}
+
 static void sp_params(sp_ctx * c, const u8 * b, sz n) {
   int mode = SX_NLAY - 1, fpp = 1;
-  u32 more = 0;
   if (n >= SP_HEAD) {
     mode = (int) MIN(rd32le(b + 40), SX_NLAY - 1);
     fpp = (int) MIN(rd32le(b + 64), 255);
-    more = MIN(rd32le(b + 68), SP_MAXHDR);
   }
-  c->nhdr = 2 + (int) more;
+  c->nhdr = sp_nhdr(b, n);
   c->step = (u32) MAX(fpp, 1) * ((u32) SX_FRAME << mode);
   sx_begin(&c->sx, mode + 1, fpp);
 }
@@ -201,18 +203,21 @@ static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
     ogg_page p;
     const sz got = ogg_read(f, at, &p, page);
     u8 * b = page + OGG_HDRMIN + p.nseg;
-    int w, first;
+    const u8 * o;
+    int w, nh, first;
     u32 ends = 0;
     FATAL_UNLESS(got != 0, "%s: no Ogg page at %lu", in, (unsigned long) at);
     at += got;
     first = (p.type & 2) != 0;
     if (first) { sp_link(c);  cont = 0; }
     sp_page(c, first ? SP_LINK : SP_NEXT);
-    w = c->w;
+    w = c->w;  nh = c->nhdr;  o = b;
     Fj(p.np,
       const int open = j == 0 && p.type & 1 && cont;
-      df[j] = (u8) (ogg_whole(&p, j) && p.plen[j] && w >= c->nhdr);
-      if (!open && p.plen[j]) w++);
+      df[j] = (u8) (ogg_whole(&p, j) && p.plen[j] && w >= nh);
+      if (!w && !open && p.plen[j]) nh = sp_nhdr(o, p.plen[j]);
+      if (!open && p.plen[j]) w++;
+      o += p.plen[j]);
     ogg_hdr_enc(&c->h, &e, &p, first, df);
     Fj(p.np,
       const sz pl = p.plen[j];

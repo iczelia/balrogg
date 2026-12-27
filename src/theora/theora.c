@@ -254,11 +254,24 @@ static void feed(tx * x, tvid * v, const u8 * b, sz n) {
     v->stage = 1;
     if (v->s.ver >= TH_ONE) return;
   } else if (!own(b, n, 0x82) || v->stage != 1) return;
-  if (th_tables(&v->s, b, n) && th_geom(&v->s, most)) {
+  if (th_tables(&v->s, b, n) && th_size(&v->s, most)) {
     v->stage = 2;  v->base = v->s.ver < 0x030201 ? -1 : 0;
-    th_frame_init(&v->f, &v->s);
-    v->st = tm_state(x->m, &v->s);
   } else { th_setup_free(&v->s);  v->stage = 0; }
+}
+
+static void vid_alloc(tx * x, tvid * v) {
+  if (v->st) return;
+  th_geom(&v->s, NFMAX);
+  th_frame_init(&v->f, &v->s);
+  v->st = tm_state(x->m, &v->s);
+}
+
+static int work_ok(tx * x, tvid * v, sz n) {
+  const uint64_t w = x->work + (uint64_t) v->s.nf;
+  if (w > WORK0 + WORKB * (x->seen + n)) return 0;
+  x->work = w;
+  vid_alloc(x, v);
+  return 1;
 }
 
 static int seg_load(tx * x, tvid * v) {
@@ -295,12 +308,13 @@ static int cut_frame(tx * x, tvid * v, sz n) {
   sz k = 0;
   int ok = 0;
   if (v->stage < 2) return 0;
-  if (!x->dec && n > 16 && !(v->pk[0] & 0x80)) {
+  if (!x->dec && n > 16 && !(v->pk[0] & 0x80) && work_ok(x, v, n)) {
     v->f.cut = 1;
     ok = th_parse(&v->f, &v->s, v->pk, n) && (k = th_write(&v->f, &v->s)) >= n &&
          !memcmp(v->f.out, v->pk, n);
   }
   if (!tm_sym(x->m, 43, 1, (u32) ok, 0)) return 0;
+  if (x->dec) FATAL_UNLESS(work_ok(x, v, n), "corrupt Theora archive");
   tm_frame(x->m, v->st, &v->s, &v->f);
   if (x->dec) {
     k = th_write(&v->f, &v->s);
@@ -336,11 +350,9 @@ static void packet(tx * x, tvid * v) {
     FATAL_UNLESS(n || !open, "internal: Theora packet list");
     if (open || avail < n) kind = P_OPEN;
     else if (!n) kind = P_EMPTY;
-    else if (v->stage == 2 && !(v->pk[0] & 0x80)) {
-      uint64_t w = x->work + (uint64_t) v->s.nf;
-      if (w <= WORK0 + WORKB * (x->seen + n) &&
-          (v->f.cut = 0, th_parse(&v->f, &v->s, v->pk, n))) {
-        x->work = w;
+    else if (v->stage == 2 && !(v->pk[0] & 0x80) && work_ok(x, v, n)) {
+      v->f.cut = 0;
+      if (th_parse(&v->f, &v->s, v->pk, n)) {
         k = th_write(&v->f, &v->s);
         if (k && k <= n && !memcmp(v->f.out, v->pk, k)) kind = P_FRAME;
         else k = 0;
@@ -351,6 +363,7 @@ static void packet(tx * x, tvid * v) {
   v->prev = kind;
   if (kind == P_FRAME) {
     FATAL_UNLESS(v->stage == 2, "corrupt Theora archive");
+    vid_alloc(x, v);
     tm_frame(m, v->st, &v->s, &v->f);
     inter = v->f.inter;
     if (x->dec) {
@@ -585,6 +598,7 @@ int theora_pack(const char * in, const char * out, int level) {
   int i, map[NINNER], cfg = tm_level_cfg(level);
   sz j;
   x->in = bf_open(in, 0);  x->size = x->in->len;
+  FATAL_UNLESS(x->size < SIZE_MAX / 4, "%s: too large for this build", in);
   x->img = xmalloc(PGMAX);
   scan(x);
   Fi(NINNER, inner_enc(x, i, level));
