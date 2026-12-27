@@ -44,6 +44,13 @@ static int sniff_mp3(const char * path) {
   return r;
 }
 
+static sz path_len(const char * path) {
+  blr_file * f = bf_open(path, 0);
+  sz n = f->len;
+  bf_close(f);
+  return n;
+}
+
 static int sniff_ogg(const char * path) {
   blr_file * f = bf_open(path, 0);
   sz head;
@@ -419,7 +426,7 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   case F_MKV:
     return mkv_pack(in, out, level);
   case F_FLAC:
-    return flac_pack(in, out, flac_level_cfg(level));
+    return flac_pack(in, out, flac_level_cfg(level, path_len(in)));
   case F_UNKNOWN:
     blr_say("%s is not Ogg Vorbis, Ogg Opus, FLAC, MP3, MP2, MP1, MOD, IT, "
             "S3M, XM or Matroska", in);

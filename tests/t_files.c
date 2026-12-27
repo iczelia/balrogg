@@ -692,8 +692,9 @@ static void t_flac(void) {
   int cfg[100], n = flac_cfgs(cfg), e, j;
   long sizes[100], in = 0;
   xt_section_begin("flac round trip");
-  CHECK(n >= 2 && flac_level_cfg(1) == cfg[0] &&
-        flac_level_cfg(20) == cfg[n - 1], "FLAC levels do not span the "
+  CHECK(n >= 3 && flac_level_cfg(1, 1 << 20) == cfg[0] &&
+        flac_level_cfg(20, 1 << 20) == cfg[n - 2] &&
+        flac_level_cfg(20, 1000) == cfg[n - 1], "FLAC levels do not span the "
         "configurations");
   Fj(n, sizes[j] = 0);
   for (e = 0; e < 2; e++) {
@@ -709,14 +710,14 @@ static void t_flac(void) {
       in += xt_file_size(*p);
       xt_trace("%-24s %8ld -> %8ld (-1) %8ld (-20)", xt_basename(*p),
                xt_file_size(*p), sizes[0] - before[0],
-               sizes[n - 1] - before[n - 1]);
+               sizes[n - 2] - before[n - 2]);
     }
     xt_files_free(files);
   }
   xt_section_begin("flac effort scale");
-  CHECK(sizes[n - 1] < sizes[0] && sizes[0] < in, "FLAC: the last "
+  CHECK(sizes[n - 2] < sizes[0] && sizes[0] < in, "FLAC: the top "
         "configuration (%ld bytes) is not below the first (%ld) below the "
-        "input (%ld)", sizes[n - 1], sizes[0], in);
+        "input (%ld)", sizes[n - 2], sizes[0], in);
 }
 
 static void t_flac_damage(void) {
@@ -731,7 +732,7 @@ static void t_flac_damage(void) {
   a = slurp(xt_fixture(xt_data, A), &na);
   b = slurp(xt_fixture(xt_data, B), &nb);
   t = xmalloc(2 * (na + nb) + 8192);
-  cfg[0] = flac_level_cfg(1);  cfg[1] = flac_level_cfg(8);
+  cfg[0] = flac_level_cfg(1, 1 << 20);  cfg[1] = flac_level_cfg(8, 1 << 20);
   xt_seed(&r, 9);
   Fi(14,
     sz n = 0;

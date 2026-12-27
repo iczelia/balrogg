@@ -14,12 +14,17 @@
 
 #include "flac/fm.h"
 
+#define CTOP 5
+#define CSHORT 7
+#define SHORT 65536
+
 static const u8 LEVELS[BLR_NLEV] = {
   0, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6
 };
 
 int flac_config(int cfg) { return fl_cfg_of(cfg - FLAC_CFG0) != NULL; }
 
-int flac_level_cfg(int level) {
-  return FLAC_CFG0 + LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
+int flac_level_cfg(int level, sz len) {
+  int c = LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
+  return FLAC_CFG0 + (c >= CTOP && len <= SHORT ? CSHORT : c);
 }
