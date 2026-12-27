@@ -84,6 +84,9 @@ typedef int64_t i64;
 #define XSH 5
 #define XM 18
 #define XQ 16
+#define XSTART 8
+#define XPER 16
+#define XGAIN 8
 #define ZT 12
 #define ZS 9
 #define ZB 256
@@ -129,9 +132,15 @@ typedef struct {
   int rho;
 } grp;
 
+typedef struct {
+  int on, ct;
+  i64 e[2];
+} prb;
+
 struct fl_mdl {
   fl_cfg c;
   int nch, ng, bps, bh, avx;
+  prb px;
   chs ch[FL_MAXCH];
   grp g[FL_MAXCH];
   u32 * t1, * t2, gs[3][64], gp[2][2], gm[GMJ][GML], vs[KLOW][VN][VN],
@@ -152,7 +161,7 @@ static const fl_cfg CFGS[] = {
   { 24, 32, 8, 3, { 1536, 256, 32, 16 }, 1 },
 };
 static const u8 NQW[NS] = { 17, 16, 15, 14 };
-static const u16 NMU[NS] = { 1638, 2621, 1966, 2621 };
+static const u16 NMU[NS] = { 2048, 3276, 2458, 3276 };
 
 const fl_cfg * fl_cfg_of(int cfg) {
   return cfg >= 0 && cfg < (int) ARRAY_LEN(CFGS) ? CFGS + cfg : NULL;
@@ -611,7 +620,7 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
   fl_mdl * m = xcalloc(1, sizeof *m);
   int i, j, k, g = 0;
   m->c = *c;  m->nch = nch;  m->bps = bps;
-  m->bh = MAX(bps - YB, 0);
+  m->bh = MAX(bps - YB, 0);  m->px.on = XSTART;
   for (k = 0; k < nch; g++) {
     grp * gp = m->g + g;
     gp->nc = 1 + (PAIRS[nch] >> k & 1);
@@ -878,7 +887,10 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], q, lo, hi);
     x8 = (i64) v[c] * 256;
     ef = x8 - p;
-    if (x) track(g, x8, p, ph, pz, hon);
+    if (x) {
+      track(g, x8, p, ph, pz, hon);
+      m->px.e[0] += ABS(ef);  m->px.e[1] += ABS(x8 - q);
+    }
     es = SC(x8 - base);
     gacc(g, xs, es);
     if (!(++g->cnt & ((1 << GK) - 1))) {
@@ -965,10 +977,21 @@ int fl_mdl_span(const fl_mdl * m, int gi, int * c0) {
   return m->g[gi].nc;
 }
 
-fl_group_fn * fl_mdl_fn(const fl_mdl * m) {
+static int probe(prb * p, int gain) {
+  if (p->on > 1) p->on--;
+  else if (p->on) {
+    p->on = p->e[0] - p->e[1] > p->e[0] >> gain;
+    p->ct = 0;
+  } else p->on = ++p->ct == XPER;
+  p->e[0] = p->e[1] = 0;
+  return p->on;
+}
+
+fl_group_fn * fl_mdl_fn(fl_mdl * m) {
+  int x = probe(&m->px, XGAIN) || m->c.x;
 #if defined(HAVE_AVX2)
-  if (m->avx) return m->c.x ? fl_mdl_groupx_avx2 : fl_mdl_group_avx2;
+  if (m->avx) return x ? fl_mdl_groupx_avx2 : fl_mdl_group_avx2;
 #endif
-  return m->c.x ? groupx : group;
+  return x ? groupx : group;
 }
 #endif
