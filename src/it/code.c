@@ -308,7 +308,7 @@ static int compressed(ix * x, it_ent * e, const u8 * s) {
   i16 * p = NULL;
   itz_init(&si);
   io.put = zput;  io.get = zget;  io.u = x;
-  if (!m->dec && nv <= 8 * (uint64_t) e->len + 65536) {
+  if (!m->dec && nv <= 8 * (uint64_t) e->len + 65536 && nv < SIZE_MAX / 4) {
     const u8 * src = x->in + e->at;
     p = xmalloc((sz) nv * 2 + 2);
     if (!itz_decode(src, e->len, fr, ch, b16, z, p, &si) &&
@@ -324,7 +324,7 @@ static int compressed(ix * x, it_ent * e, const u8 * s) {
     return opaque(x, e);
   }
   if (m->dec) {
-    if (nv > 8 * (uint64_t) x->L.n + 65536) return -1;
+    if (nv > 8 * (uint64_t) x->L.n + 65536 || nv >= SIZE_MAX / 4) return -1;
     p = xmalloc((sz) nv * 2 + 2);
     if (itz_side_get(&si, fr, ch, b16, z, &io)) bad = 1;
   } else itz_side_put(&si, &io);
@@ -346,13 +346,14 @@ static int raw(ix * x, it_ent * e, const u8 * s) {
   int b16 = it_smp_b16(f, s), bp = b16 + 1,
       sg = f == IT_FS3M ? rd16le(x->h + 0x2A) == 1 : s[46] & 1,
       be = f == IT_FIT && b16 && (s[46] & 2);
-  uint64_t len = x->L.clip && e == x->L.e + x->L.ord[x->L.np - 1]
-                 ? x->L.clip : it_smp_raw(f, s);
+  uint64_t full = it_smp_raw(f, s),
+           len = x->L.clip && e == x->L.e + x->L.ord[x->L.np - 1]
+                 ? x->L.clip : full;
   sz nv, i;
   i16 * p;
   u8 * d, tl[2];
   const u8 * q;
-  if (len > x->L.n) return -1;
+  if (len > full || len > x->L.n) return -1;
   nv = (sz) len / (sz) bp;
   d = m->dec ? own(x, e, (sz) len) : NULL;
   q = d ? d : x->in + e->at;

@@ -167,8 +167,10 @@ static void bytes(mx * m, u8 * b, const u8 * src, sz len, int id) {
   acm_dec * d = m->d;
   sz j;
   Fj(len,
-    u32 p1 = j ? b[j - 1] : 256, p2 = j > 1 ? b[j - 2] : 256,
-        p3 = j > 2 ? b[j - 3] : 256;
+    u32 p1, p2, p3;
+    if (m->dec && !(j & 4095) && rc_dec_spent(&m->r)) return;
+    p1 = j ? b[j - 1] : 256;  p2 = j > 1 ? b[j - 2] : 256;
+    p3 = j > 2 ? b[j - 3] : 256;
     d->cx[0] = PH2(1, id);
     d->cx[1] = PH3(2, id, p1);
     d->cx[2] = PH3(3, p1, p2);

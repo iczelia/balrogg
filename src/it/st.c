@@ -571,6 +571,7 @@ static void gpcm(ix * x, u8 * t, sz n, int b16, u32 id) {
         v = m->dec ? 0 : b16 ? (i16) rd16le(t + 2 * j) : (i8) t[j], e, a;
     u32 k, s = 0, bi;
     int sel = ea[0] <= ea[1];
+    if (m->dec && !(j & 4095) && rc_dec_spent(&m->r)) return;
     pr = CLAMP(pr, lo, hi);
     e = v - pr;
     a = e < 0 ? -e : e;
@@ -633,6 +634,7 @@ static void zgap(ix * x, u8 * t, sz n, u32 gi, u32 pk, u32 nk) {
     u32 p1 = j ? t[j - 1] : 256, p2 = j > 1 ? t[j - 2] : 256,
         p3 = j > 2 ? t[j - 3] : 256, p4 = j > 3 ? t[j - 4] : 256,
         p8 = j > 7 ? t[j - 8] : 256, r = 256, v = m->dec ? 0 : t[j], ph;
+    if (m->dec && !(j & 4095) && rc_dec_spent(&m->r)) break;
     if (!gi && j == 2 && h && rd16le(h + 0x2E) & 2) {
       hs = 2;  he = 2 + 8 * (sz) rd16le(t);
     }
