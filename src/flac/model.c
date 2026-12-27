@@ -52,9 +52,7 @@ typedef int64_t i64;
 #define NED 7
 #define NGMAX (32767 * 256 / NCL)
 #define NLOW 3
-#define RSQ_LO 880468295
-#define RSQ_HI 622770258
-#define RSQ_IT 4
+#define RSQ_IT 2
 #define XLIM (1 << 20)
 #define GSETS 9
 #define GR 16
@@ -168,9 +166,19 @@ static INLINE i64 shs(i64 v, int s) {
   return v >> MIN(-s, 63);
 }
 
+static const u8 RSQ[96] = {
+  252, 244, 237, 230, 223, 217, 211, 205, 199, 194, 188, 183, 178, 173, 169, 164,
+  160, 156, 152, 148, 144, 140, 136, 133, 129, 126, 123, 119, 116, 113, 110, 107,
+  105, 102,  99,  97,  94,  91,  89,  87,  84,  82,  80,  77,  75,  73,  71,  69,
+   67,  65,  63,  61,  59,  57,  55,  54,  52,  50,  48,  47,  45,  44,  42,  40,
+   39,  37,  36,  34,  33,  31,  30,  29,  27,  26,  25,  23,  22,  21,  20,  18,
+   17,  16,  15,  13,  12,  11,  10,   9,   8,   7,   6,   5,   4,   3,   2,   1
+};
+
 static INLINE u32 rsq(uint64_t v, int * e) {
   int z = (64 - ilog64(v)) & ~1, k;
-  uint64_t m = (v << z) >> 32, y = m >> 31 ? RSQ_HI : RSQ_LO, t;
+  uint64_t m = (v << z) >> 32,
+           y = (uint64_t) (256 + RSQ[(m >> 25) - 32]) << 21, t;
   Fk(RSQ_IT,
     t = y * y >> 30;
     t = t * m >> 30;
