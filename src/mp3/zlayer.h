@@ -42,4 +42,11 @@ int mp3_code_side_info(model * m);
 
 u32 mp3_code_main_data(model * m);
 
+/* Bytes of the bit reservoir that an unreadable frame leaves in place: as far
+   back as its main_data_begin points, but not past the end of the last main
+   data, `room' bits back.  The frames after it may have their data there. */
+static inline i32 reservoir_kept(const model * m, i32 room) {
+  return MAX(MIN(m->frame.main_data_begin, room / 8), 0);
+}
+
 #endif

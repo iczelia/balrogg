@@ -438,6 +438,27 @@ static void t_mp3_reservoir(void) {
   xfree(t);
 }
 
+static void t_mp3_cut_start(void) {
+  static const sz CUT = 28500;
+  const char * fx = xt_fixture(xt_data, "vbr_v4.mp3");
+  const char * in = xt_tmp("start.mp3");
+  int cfg = mp3_level_cfg(10);
+  long whole = 0, tail = 0;
+  sz n;
+  u8 * b = slurp(fx, &n);
+  xt_section_begin("mp3 cut at the start");
+  mp3_rt(fx, "vbr_v4.mp3", &cfg, 1, &whole);
+  spew(in, b + CUT, n - CUT);
+  mp3_rt(in, "vbr_v4.mp3 without its start", &cfg, 1, &tail);
+  /* 86% and 88%; 94% if the frames after the cut are not read */
+  CHECK((double) tail / (double) (n - CUT) <
+        (double) whole / (double) n + 0.05,
+        "the end of a file packs worse than all of it: %ld of %lu bytes",
+        tail, (unsigned long) (n - CUT));
+  xt_unlink(in);
+  xfree(b);
+}
+
 static void t_mp3_windows(void) {
   static const char * const F[] = {
     "cbr128_tags.mp3", "vbr_v4.mp3", "free_32k.mp3", "crc_lr48k.mp3"
@@ -1142,6 +1163,7 @@ void xt_run_files(void) {
   t_mp3_damage();
   t_mp3_short_frames();
   t_mp3_reservoir();
+  t_mp3_cut_start();
   t_mp3_windows();
   t_l12();
   t_l12_state();
