@@ -303,6 +303,7 @@ struct vbx {
   u8 uh[XC_CH];
   u8 rcl[XC_CH][XC_NPART + 2 * XC_PPAD], prcl[2][XC_CH][XC_NPART + 2 * XC_PPAD];
   u32 pe[2][XC_CH][XC_NPART];
+  xrow rw[VB_MAXCH];
 };
 
 extern i16 vbx_lg[XC_LGN];

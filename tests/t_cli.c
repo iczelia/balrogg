@@ -52,6 +52,7 @@ static const struct regression {
   { "e08-cascade-bitflags.ogg", "", BLR_EXIT_REFUSED, "invalid cascade flag" },
   { "e09-cascade-bitflag-crc.ogg", "", BLR_EXIT_REFUSED,
     "invalid cascade flag" },
+  { "e10-residue-2-of-9-channels.ogg", "-17", BLR_EXIT_OK, NULL },
   { "opus-frame-slack-2.opus", "", BLR_EXIT_OK, NULL },
   { "opus-frame-slack.opus", "", BLR_EXIT_OK, NULL },
   { "m01-raw-lsf-preflag.mp3", "-4", BLR_EXIT_OK, NULL },

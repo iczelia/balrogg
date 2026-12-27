@@ -568,7 +568,7 @@ static INLINE void lpart(vbx * m, const int enc, const int full,
                          u32 cnt, u32 p0, u32 step, u32 adv) {
   const xbook * B = b->xc;
   const u32 nch = (u32) g->nch, dim = B->dim, nv = b->nv, fwd = nch > 1 ? 1 : step;
-  xrow r[XC_CH];
+  xrow * const r = m->rw;
   u32 i, k;
   lrows(m, g, B, r);
   Fi(cnt,
