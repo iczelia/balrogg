@@ -179,7 +179,8 @@ static void om_close(blr_file * raw, ogg_demux * dx) {
 }
 
 static int om_open(ogg_demux * dx, blr_file * raw, const char * in, int mix) {
-  if (!ogg_demux_open(dx, raw, OGG_OPUS | (mix ? OGG_VORBIS : 0), OGG_OPUS))
+  if (!ogg_demux_open(dx, raw, OGG_OPUS | (mix ? OGG_VORBIS | OGG_SPEEX : 0),
+                       OGG_OPUS))
     return 0;
   blr_say("%s: no complete Opus stream", in);
   return 1;

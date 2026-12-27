@@ -55,8 +55,9 @@ static void dx_emit(dx_buf * o, ogg_page * p, const u8 * body) {
 }
 
 static void dx_gen(dx_buf * o, xt_rng * r, int codec) {
-  static const char * const MAGIC[] = { "\001vorbis", "OpusHead",
-                                        "\200theora", "fishead" };
+  const char * const MAGIC[] = { "\001vorbis",
+                                 codec & OGG_SPEEX ? "Speex   " : "OpusHead",
+                                 "\200theora", "fishead" };
   dx_gst st[4];
   u8 * body = xmalloc(OGG_MAXSEG * OGG_MAXSEG);
   int ns = 1 + (int) xt_next(r, 4), i, k, pages = 4 + (int) xt_next(r, 60);
@@ -64,7 +65,8 @@ static void dx_gen(dx_buf * o, xt_rng * r, int codec) {
   Fi(ns,
     st[i].serial = xt_next(r, 0xFFFFFFFFUL);  st[i].seq = 0;  st[i].left = 0;
     st[i].kind = i == 0 || xt_next(r, 3)
-                 ? (codec == OGG_VORBIS ? 0 : codec == OGG_OPUS ? 1
+                 ? (codec == OGG_VORBIS ? 0
+                    : codec == OGG_OPUS || codec == OGG_SPEEX ? 1
                                             : (int) xt_next(r, 2))
                  : 2 + (int) xt_next(r, 2);
     st[i].live = 1);
@@ -164,11 +166,11 @@ static void t_demux(void) {
   xt_seed(&r, 20261223UL);
   Fi(xt_level > 1 ? 3000 : 600,
     dx_buf o;
-    int codec = i % 3 == 2 ? OGG_VORBIS | OGG_OPUS
-              : i & 1 ? OGG_OPUS : OGG_VORBIS;
+    const int other = i % 5 == 4 ? OGG_SPEEX : OGG_OPUS;
+    int codec = i % 3 == 2 ? OGG_VORBIS | other : i & 1 ? other : OGG_VORBIS;
     o.b = NULL;  o.n = o.cap = 0;
     dx_gen(&o, &r, codec);
-    if (!dx_trip(o.b, o.n, codec, codec == OGG_VORBIS ? OGG_VORBIS : OGG_OPUS,
+    if (!dx_trip(o.b, o.n, codec, codec == OGG_VORBIS ? OGG_VORBIS : other,
                  (i >> 1) & 1, &mux, &strip, &kept, &mixed, &staged)) {
       if (!bad++) CHECK(0, "random Ogg stream %d does not round-trip", i);
     }

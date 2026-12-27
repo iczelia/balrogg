@@ -56,14 +56,14 @@ for s in sys/common sys/op sys/map sys/file sys/cpu sys/crc coder/rc \
          mod/lstm mod/lstmw it/it it/lay it/code it/s16 it/itz \
          flac/flac flac/frame flac/side flac/model flac/cfg \
          theora/theora theora/frame theora/pic theora/model theora/code \
-         theora/known; do
+         theora/known speex/frame speex/net speex/pack speex/tab speex/weight; do
   build "$OBJ/$(echo "$s" | tr / _).o" "$TOP/src/$s.c"
 done
 for s in "$TOP"/src/opus/opus.c "$TOP"/src/opus/acm.c "$TOP"/src/opus/parse/*.c; do
   build "$OBJ/op_$(basename "$s" .c).o" "$s"
 done
 if grep -q '^#define HAVE_SSE2' "$BUILD/config.h"; then
-  for s in coder/cmmix vorbis/xcres; do
+  for s in coder/cmmix vorbis/xcres speex/net; do
     build "$OBJ/$(echo "$s" | tr / _)_sse2.o" -msse2 -DBLR_CM_SSE2 "$TOP/src/$s.c"
   done
 fi
@@ -71,7 +71,7 @@ if grep -q '^#define HAVE_AVX2' "$BUILD/config.h"; then
   build "$OBJ/cmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/cmmix.c"
   build "$OBJ/acmmix_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/coder/acmmix.c"
   for s in mod/smpfast mod/smpls it/s16 flac/model theora/code \
-           mp3/l12m vorbis/xcres; do
+           mp3/l12m vorbis/xcres speex/net; do
     build "$OBJ/$(echo "$s" | tr / _)_avx2.o" -mavx2 -DBLR_CM_AVX2 "$TOP/src/$s.c"
   done
 fi

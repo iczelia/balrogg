@@ -31,6 +31,7 @@ static int dx_head(const ogg_page * p, const u8 * body) {
   if (!(p->type & 2) || p->type & 1 || !p->np) return 0;
   if (p->plen[0] >= 7 && !memcmp(body, "\001vorbis", 7)) return OGG_VORBIS;
   if (p->plen[0] >= 8 && !memcmp(body, "OpusHead", 8)) return OGG_OPUS;
+  if (p->plen[0] >= 8 && !memcmp(body, "Speex   ", 8)) return OGG_SPEEX;
   return 0;
 }
 

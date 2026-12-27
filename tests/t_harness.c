@@ -141,6 +141,10 @@ static const char * const OGV[] = {
   "theora_vorbis.ogv", "theora_vorbis_opus.ogv", "th_420.ogv", "th_422.ogv",
   "th_444.ogv", "th_vorbis.ogv", "th_flac.ogv", NULL
 };
+static const char * const SPEEX[] = {
+  "sp_nb.spx", "sp_wb.spx", "sp_uwb.spx", "sp_vbr.spx", NULL
+};
+
 static const char * const OGA[] = { "st_ogg.oga", "mono_ff.oga", NULL };
 
 typedef struct { char ** v;  int n, cap; } strlist;
@@ -222,7 +226,8 @@ char ** xt_files(const char * ext) {
                           : !strcmp(ext, ".mp3") ? MP3
                           : !strcmp(ext, ".flac") ? FLAC
                           : !strcmp(ext, ".oga") ? OGA
-                          : !strcmp(ext, ".ogv") ? OGV : OPUS;
+                          : !strcmp(ext, ".ogv") ? OGV
+                          : !strcmp(ext, ".spx") ? SPEEX : OPUS;
   l.v = NULL;  l.n = l.cap = 0;
   if (xt_data)
     for (; *fx; fx++) push(&l, xt_fixture(xt_data, *fx));

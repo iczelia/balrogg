@@ -60,8 +60,9 @@ BLR_IT = src/it/it.c src/it/lay.c src/it/code.c src/it/s16.c src/it/itz.c
 BLR_FLAC = src/flac/flac.c src/flac/frame.c src/flac/side.c src/flac/model.c src/flac/cfg.c
 BLR_THEORA = src/theora/theora.c src/theora/frame.c src/theora/pic.c \
   src/theora/model.c src/theora/code.c src/theora/known.c
+BLR_SPEEX = src/speex/frame.c src/speex/net.c src/speex/pack.c src/speex/tab.c src/speex/weight.c
 BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) \
-  $(BLR_FLAC) $(BLR_THEORA) $(BLR_OPUS_PARSE)
+  $(BLR_FLAC) $(BLR_THEORA) $(BLR_SPEEX) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
 BLR_SOURCES += src/sys/win32.c
 endif
@@ -80,6 +81,7 @@ noinst_HEADERS = \
   src/mp3/l12.h src/mp3/l12f.h src/mp3/l12m.h src/mp3/zlayer.h src/mp3/zmframe.h \
   src/mp3/zmodel.h src/mp3/znames.h src/mp3/zrc.h src/mp3/ztab.h src/mp3/zvec.h \
   src/mod/mod.h src/mod/mi.h src/mod/lstm.h src/it/it.h src/it/ii.h src/it/itz.h \
+  src/speex/speex.h src/speex/sx.h src/speex/shape.h \
   src/flac/flac.h src/flac/fl.h src/flac/fm.h src/flac/side.h \
   src/theora/theora.h src/theora/th.h src/theora/pic.h src/theora/model.h \
   src/theora/mi.h src/theora/known.h \
@@ -91,10 +93,10 @@ noinst_HEADERS = \
 ##  Kernels for instruction sets beyond the baseline, in libraries so that each has its own flags.
 noinst_LIBRARIES =
 BLR_ISA =
-BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xcres.c
+BLR_SSE2_SOURCES = src/coder/cmmix.c src/vorbis/xcres.c src/speex/net.c
 BLR_AVX2_SOURCES = src/coder/cmmix.c src/coder/acmmix.c src/mod/smpfast.c src/mod/smpls.c \
                    src/it/s16.c src/flac/model.c src/mp3/l12m.c src/vorbis/xcres.c \
-                   src/theora/code.c
+                   src/theora/code.c src/speex/net.c
 if BLR_SSE2
 noinst_LIBRARIES += libisa_sse2.a
 libisa_sse2_a_SOURCES  = $(BLR_SSE2_SOURCES)
@@ -243,7 +245,7 @@ BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 EXTRA_DIST = \
   bootstrap build-aux/version.sh README.md CITATION.cff src/balrogg.rc src/balrogg.ico \
   src/libbalrogg.def \
-  src/opus/parse/README src/opus/parse/COPYING \
+  src/opus/parse/README src/opus/parse/COPYING src/speex/README src/speex/COPYING \
   $(BLR_FMT_PARTS) $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
   tests/t_harness.h tests/data tests/regress \
   fuzz/harness.h fuzz/fzcfg.h fuzz/fuzz_dec.c fuzz/fuzz_enc.c \

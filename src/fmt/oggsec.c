@@ -15,6 +15,7 @@
 #include "fmt/oggsec.h"
 #include "vorbis/vorbis.h"
 #include "opus/opus.h"
+#include "speex/speex.h"
 
 typedef char ogg_ncls_fits[VC_N <= OGG_NCLS && OC_N <= OGG_NCLS ? 1 : -1];
 
@@ -23,12 +24,13 @@ int ogg_pack_all(const char * in, const char * out, const ogg_cfgs * c,
   blr_file * raw = bf_open(in, 0);
   ogg_demux d;
   int k;
-  ogg_demux_open(&d, raw, OGG_VORBIS | OGG_OPUS, OGG_OPUS);
+  ogg_demux_open(&d, raw, OGG_VORBIS | OGG_OPUS | OGG_SPEEX, OGG_OPUS);
   k = d.codecs;
   ogg_demux_close(&d);  bf_close(raw);
   if (!k) k = probe;
   if (k & OGG_OPUS) return opus_pack_mix(in, out, c->opus, c);
-  vb_pack_level(in, out, c->vorbis);
+  if (k & OGG_SPEEX) spx_pack(in, out, c);
+  else vb_pack_level(in, out, c->vorbis);
   return BLR_EXIT_OK;
 }
 
@@ -36,6 +38,7 @@ void ogg_sec_enc(ogg_demux * d, int i, archive * a, const ogg_cfgs * c,
                  const char * in) {
   switch (d->sec[i].codec) {
   case OGG_VORBIS:  vb_sec_enc(d, i, a, c->vorbis, in);  return;
+  case OGG_SPEEX:  spx_sec_enc(d, i, a, c->speex, in);  return;
   }
   FATAL_CODE(BLR_EXIT_INTERNAL, "internal: no coder for Ogg section %d", i);
 }
@@ -46,6 +49,7 @@ void ogg_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * out,
                "%s: invalid Ogg section", in);
   switch (q->codec) {
   case OGG_VORBIS:  vb_sec_dec(q, a, first, out, in);  return;
+  case OGG_SPEEX:  spx_sec_dec(q, a, first, out, in);  return;
   }
   FATAL("%s: no coder for an Ogg section of codec %d", in, q->codec);
 }

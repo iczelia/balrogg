@@ -1,8 +1,8 @@
 # balrogg
 
-balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, Ogg Theora, MP1, MP2, MP3
-and FLAC files, MOD, IT, S3M and XM modules, and Vorbis or Opus audio in
-Matroska and WebM files.
+balrogg losslessly recompresses Ogg Vorbis, Ogg Opus, Ogg Speex, Ogg Theora,
+MP1, MP2, MP3 and FLAC files, MOD, IT, S3M and XM modules, and Vorbis or Opus
+audio in Matroska and WebM files.
 
 Archives are typically 10-25% smaller than `.ogg` files, 9-15% smaller than
 `.opus` files, 25-40% smaller than `.mp2` files, 17-29% smaller than `.mp3`
@@ -48,7 +48,8 @@ sudo make install
 ```
 
 The project uses C99 and only the C standard library. The Opus parser in
-`src/opus/parse` is derived from libopus.
+`src/opus/parse` is derived from libopus. The codebooks in `src/speex/tab.c`
+are from libspeex.
 
 | Configure option | Effect |
 | --- | --- |

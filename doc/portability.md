@@ -38,5 +38,6 @@ make
 ```
 
 DOS batch mode replaces the extension and runs serially. `song.ogg` becomes
-`song.blr`, then expands to `song.ogg`, `song.opu` for Opus, `song.mkv` for
-Matroska, `song.fla` for FLAC, `song.oga` for Ogg FLAC or `song.ogv` for Theora.
+`song.blr`, then expands to `song.ogg`, `song.opu` for Opus, `song.spx` for
+Speex, `song.mkv` for Matroska, `song.fla` for FLAC, `song.oga` for
+Ogg FLAC or `song.ogv` for Theora.

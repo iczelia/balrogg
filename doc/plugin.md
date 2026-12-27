@@ -1,7 +1,7 @@
 # The BLR 7-Zip codec
 
 `balrogg.so` (`balrogg.dll` on Windows) adds the BLR method to 7-Zip. BLR finds
-Ogg Vorbis, Ogg Opus, MP3, module, Matroska and WebM files in its input and
+Ogg Vorbis, Ogg Opus, Ogg Speex, MP3, module, Matroska and WebM files in its input and
 recompresses them with balrogg. Other data passes through unchanged, so BLR is
 normally followed by a general-purpose method such as LZMA2.
 
@@ -57,7 +57,7 @@ Raw records hold at most 1 MiB. Coded records hold at most 256 MiB of input.
 
 | Format | Start of the file | End of the file |
 | --- | --- | --- |
-| Ogg | a valid first page of a Vorbis or Opus stream | the first page that is invalid or belongs to another file |
+| Ogg | a valid first page of a Vorbis, Opus or Speex stream | the first page that is invalid or belongs to another file |
 | MP3 | six matching frame headers, or three after an ID3v2 tag | the last matching frame, and its APE and ID3v1 tags |
 | Modules | a valid header | computed from the header and tables |
 | Matroska, WebM | an EBML header, with a Vorbis or Opus track in the first 32 MiB | the last valid element |

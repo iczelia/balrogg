@@ -27,6 +27,7 @@
 #include "mod/lstm.h"
 #include "mp3/mp3.h"
 #include "opus/opus.h"
+#include "speex/speex.h"
 
 #include <stdarg.h>
 #if defined(BLR_THREADS) && !defined(_WIN32)
@@ -191,6 +192,7 @@ static void init_all(void) {
   vbz_prepare();  vb_gate_init();
   if (!vd_prepare()) init_error = "out of memory for the setup dictionary";
   ml_init();  mp3_tables_init();  opus_tables_init();
+  sx_prepare();
   if (e) init_error = e;
 }
 

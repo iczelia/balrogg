@@ -19,7 +19,7 @@
 #include "fmt/ogg.h"
 
 #define OGG_NCLS 9
-typedef struct ogg_cfgs { int vorbis[OGG_NCLS], opus[OGG_NCLS]; } ogg_cfgs;
+typedef struct ogg_cfgs { int vorbis[OGG_NCLS], opus[OGG_NCLS], speex; } ogg_cfgs;
 
 void ogg_sec_enc(ogg_demux * d, int i, archive * a, const ogg_cfgs * c,
                  const char * in);

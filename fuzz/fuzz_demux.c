@@ -24,7 +24,7 @@ int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   memcpy(b, data + 1, n);
   if (!(data[0] & 2)) fixcrc(b, n);
   raw = bf_memory(b, n);
-  codecs = data[0] & 4 ? OGG_VORBIS | OGG_OPUS
+  codecs = data[0] & 4 ? OGG_VORBIS | OGG_OPUS | OGG_SPEEX
          : data[0] & 1 ? OGG_OPUS : OGG_VORBIS;
   lead = data[0] & 1 ? OGG_OPUS : OGG_VORBIS;
   if (!ogg_demux_open(&d, raw, codecs, lead)) {

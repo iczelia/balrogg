@@ -59,7 +59,8 @@ blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
 
 #define OGG_VORBIS 1
 #define OGG_OPUS   2
-#define OGG_NCODEC 2
+#define OGG_SPEEX  4
+#define OGG_NCODEC 3
 #define OGG_NSEC   4
 #define OGG_DXCTX  32
 

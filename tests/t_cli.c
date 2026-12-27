@@ -751,10 +751,11 @@ static void reader_quits(const char * in) {
 static void t_checksum(void) {
   static const char * const FX[] = {
     "tiny.ogg", "chain3.ogg", "silence_st_64k.opus", "lsf22_mono.mp3",
-    "cbr128_tags.mp3", "id3_tags_st.flac", "st_ogg.oga", "th_vorbis.ogv"
+    "cbr128_tags.mp3", "id3_tags_st.flac", "st_ogg.oga", "th_vorbis.ogv",
+    "sp_wb.spx"
   };
   static const char * const LEV[] = { "-1", "-8", "-1", "-1", "-4", "-3",
-                                      "-1", "-5" };
+                                      "-1", "-5", "-8" };
   static const char * const BT[] = { "sumb0.ogg", "sumb1.opus", "sumb2.mp3" };
   char args[8192], copy[3][64], blr[3][64];
   const char * log = xt_tmp("cli.log"), * arc = xt_tmp("cli.blr");
@@ -1570,6 +1571,7 @@ static int rt_kind(const char * in, const char * lev, long * size) {
 }
 
 #define K_OGG(k) ((k) >= 0 && !((k) & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)))
+#define K_SPX(k) ((k) >= 0 && ((k) & ~(ARC_KGAPS | ARC_KEXT)) == ARC_KSPX)
 #define K_THEO(k) ((k) == ARC_KTHEO)
 
 static void disguise(u8 * b, sz n) {
@@ -1884,6 +1886,42 @@ static void t_mixed(void) {
   bad = 0;
 
   disguise(tvo, nt);
+  Fi(2,
+    k = rt_kind(xt_fixture(xt_data, "mux_vs.ogg"), i ? "-8" : "-1", NULL);
+    CHECK(K_SPX(k) && k & ARC_KEXT, "Vorbis and Speex at %s: kind %d",
+          i ? "-8" : "-1", k);
+    k = rt_kind(xt_fixture(xt_data, "sp_vbr.spx"), i ? "-20" : "-2", NULL);
+    CHECK(K_SPX(k), "Speex at %s: kind %d", i ? "-20" : "-2", k));
+  { sz nq;
+    u8 * vs = slurp(xt_fixture(xt_data, "mux_vs.ogg"), &nq);
+    const sz end = mix_header_end(vs, nq);
+    bad = 0;
+    CHECK(end < nq * 2 / 3, "the headers of the Speex mux end early");
+    Fi(nq / 97,
+      const sz n = (sz) (i + 1) * 97;
+      spew(in, vs, n);
+      k = rt_kind(in, i & 1 ? "-9" : "-2", NULL);
+      if (!K_SPX(k) && !K_OGG(k) && !(k == -1 && n < end)) bad++);
+    CHECK(!bad, "cut files with Vorbis and Speex: %d wrong", bad);
+    bad = 0;  xfree(vs); }
+  { sz nq, b;
+    u8 * vs = slurp(xt_fixture(xt_data, "th_speex.ogv"), &nq);
+    ogg_page p;
+    k = rt_kind(xt_fixture(xt_data, "th_speex.ogv"), "-8", &sv);
+    CHECK(K_THEO(k), "Theora and Speex: kind %d", k);
+    for (b = 0; b < nq; b += ogg_parse(&p, vs + b, nq - b)) {
+      u8 * q = vs + b + OGG_HDRMIN + vs[b + 26];
+      if (!memcmp(q, "Speex   ", 8)) {
+        q[0] = 'x';
+        ogg_crc_set(vs + b, ogg_parse(&p, vs + b, nq - b));
+        break;
+      }
+    }
+    spew(in, vs, nq);  xfree(vs);
+    k = rt_kind(in, "-8", &sm);
+    CHECK(K_THEO(k) && sv < sm, "Speex next to Theora takes %ld bytes, %ld as "
+          "an unknown stream", sv, sm); }
+
   he = mix_header_end(tvo, nt);
   CHECK(he > 0 && he < nt / 2, "the headers of the muxed fixture end early");
   for (cut = 1; cut < nt; cut += nt / 97 + 1) {
@@ -2009,7 +2047,8 @@ static void t_special(void) {
     { "cbr128_tags.mp3", 0 }, { "theora_vorbis.ogv", 1 },
     { "vorbis_cut.ogg", 1 }, { "opus_cut.opus", 1 }, { "mux_vv.ogg", 1 },
     { "mux_vo_chain.ogg", 1 }, { "theora_vorbis_opus.ogv", 1 },
-    { "th_420.ogv", 0 }, { "th_flac.ogv", 0 }
+    { "th_420.ogv", 0 }, { "th_flac.ogv", 0 },
+    { "sp_uwb.spx", 0 }, { "mux_vs.ogg", 1 }
   };
   const char * in = xt_tmp("sp.ogg");
   sz i, na, nb;

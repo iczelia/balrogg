@@ -1,0 +1,5 @@
+Ogg Speex
+=========
+
+The codebooks and gain tables in tab.c are those of libspeex 1.2.1. They use
+the 3-clause BSD license in COPYING. Upstream is https://www.speex.org.

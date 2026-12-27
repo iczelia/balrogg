@@ -30,6 +30,7 @@
 #define ARC_KMOD      0x08
 #define ARC_KIT       0x10
 #define ARC_KS3M      0x20
+#define ARC_KSPX      0x21
 #define ARC_KXM       0x40
 #define ARC_KEXT      0x80
 #define ARC_KSTORE    0x81
@@ -54,7 +55,7 @@ typedef struct {
   u8 gaps, ext;
   uint64_t size;
   u32 crc;
-  u8 opus;
+  u8 opus, speex;
   u8 cfg;
   arc_stream * s;
   sz n, cap;
@@ -79,6 +80,7 @@ int arc_unstore(const char * in, const char * out);
 int arc_is_mkv(const u8 * h, sz n);
 int arc_is_mkv_piece(const u8 * h, sz n);
 int arc_is_flac(const u8 * h, sz n);
+int arc_is_speex(const u8 * h, sz n);
 int arc_is_theora(const u8 * h, sz n);
 int arc_is_nest(const u8 * h, sz n);
 

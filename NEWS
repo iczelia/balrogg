@@ -14,6 +14,7 @@ v1.9 (unreleased)
 - Smaller and faster Vorbis recompression at -17 to -20, in much less memory.
   Archives made at these levels are incompatible with v1.8.
 - MPEG audio Layer I and II (MP1 and MP2) recompression.
+- Ogg Speex recompression.
 - Theora video recompression in Ogg files, alone or with audio tracks.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
   unusual setups.

@@ -20,6 +20,7 @@
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
 #include "opus/opus.h"
+#include "speex/speex.h"
 #include "mp3/l12.h"
 #include "mp3/mp3.h"
 #include "mod/mod.h"
@@ -485,6 +486,7 @@ static char * out_name(int enc, const char * in) {
                   : it_is_archive(in) == IT_FS3M ? ".s3m"
                   : it_is_archive(in) == IT_FXM ? ".xm"
                   : it_is_archive(in) ? ".it"
+                  : spx_is_archive(in) ? ".spx"
                   : flac_is_archive(in) == FLAC_OGG ? ".oga"
                   : flac_is_archive(in) ? ".fla" : ".ogg");
   return s;

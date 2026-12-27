@@ -54,7 +54,7 @@
 
 enum { T_END = 0, T_RAW = 1, T_CODED = 2 };
 enum { K_NONE, K_OGG, K_MP3, K_MOD, K_IT, K_S3M, K_XM, K_MKV, K_VORBIS, K_OPUS,
-       K_N };
+       K_SPEEX, K_N };
 
 typedef struct {
   mkv_track t;
@@ -266,7 +266,7 @@ static size_t model_mib(int kind, int level) {
   switch (kind) {
   case K_VORBIS: case K_OGG: case K_MKV: return hi ? 260 : 120;
   case K_OPUS: return hi ? 160 : mid ? 64 : 24;
-  case K_MP3: return 24;
+  case K_MP3: case K_SPEEX: return 24;
   default: return hi ? 160 : 96;
   }
 }
@@ -702,6 +702,7 @@ static u32 ogg_codec(const unsigned char * p, size_t size) {
   if (!p[26] || size < at + 8) return 0;
   if (!memcmp(p + at, "\001vorbis", 7)) return 1;
   if (!memcmp(p + at, "OpusHead", 8)) return 2;
+  if (!memcmp(p + at, "Speex   ", 8)) return 3;
   return 0;
 }
 
@@ -872,7 +873,7 @@ static int probe(blrf * f, uint64_t * end, int * kind) {
       if (!r || !(p[5] & 2) || !ogg_codec(p, n)) return P_NO;
       f->wkind = k;  f->wstart = f->wat = f->pos;  f->wopen = 0;
       f->wkey = ogg_codec(p, n);
-      f->okind = f->wkey == 2 ? K_OPUS : K_VORBIS;
+      f->okind = f->wkey == 2 ? K_OPUS : f->wkey == 3 ? K_SPEEX : K_VORBIS;
     }
     r = walk_ogg(f, end);
     if (r != P_NEED) f->wkind = 0;

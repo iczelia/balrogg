@@ -23,6 +23,8 @@
 #include "flac/flac.h"
 #include "theora/theora.h"
 #include "theora/th.h"
+#include "speex/sx.h"
+#include "sys/crc.h"
 #include "dispatch.h"
 
 static const int VB_ENDS[2] = { 126, 142 };
@@ -1037,6 +1039,96 @@ static void t_theora_nested(void) {
   xfree(a);  xfree(b);
 }
 
+static int spx_same(const char * in, int cfg, sz * size) {
+  const char * arc = xt_tmp("x.blr"), * out = xt_tmp("x.out");
+  ogg_cfgs c;
+  int ok;
+  memset(&c, 0, sizeof c);
+  c.speex = cfg;
+  xt_unlink(arc);  xt_unlink(out);
+  spx_pack(in, arc, &c);
+  *size = (sz) xt_file_size(arc);
+  ok = spx_is_archive(arc) && !spx_unpack(arc, out) && xt_same_file(in, out);
+  xt_unlink(arc);  xt_unlink(out);
+  return ok;
+}
+
+static void t_speex(void) {
+  char ** files = xt_files(".spx");
+  int i, j, n = xt_files_count(files);
+  xt_section_begin("speex round trip");
+  if (!n) CHECK(0, "no Speex fixtures: is BLR_TEST_DATA set?");
+  Fi(n,
+    sz a = 0, z = 0, t = 0;
+    Fj(BLR_NLEV,
+      CHECK(spx_same(files[i], j, &t), "%s: not lossless at depth %d",
+            xt_basename(files[i]), j);
+      if (!j) a = t;
+      z = t);
+    CHECK(z < a, "%s: depth 19 (%ld bytes) is not smaller than depth 0 "
+          "(%ld bytes)", xt_basename(files[i]), (long) z, (long) a));
+  xt_files_free(files);
+}
+
+#define SPX_SUM8  0x688E166DUL
+#define SPX_SUM20 0x23C06564UL
+
+static void t_speex_same(void) {
+  char ** files = xt_files(".spx"), ** p;
+  u32 sum[2] = { 0, 0 };
+  int i;
+  xt_section_begin("speex archives are the same on every machine");
+  for (p = files; *p; p++) Fi(2,
+    const char * arc = xt_tmp("x.blr");
+    ogg_cfgs c;
+    u8 * b;
+    sz n;
+    memset(&c, 0, sizeof c);
+    c.speex = i ? BLR_NLEV - 1 : 7;
+    spx_pack(*p, arc, &c);
+    b = slurp(arc, &n);
+    sum[i] = crc32c(sum[i], b, n);
+    xfree(b);  xt_unlink(arc));
+  xt_files_free(files);
+  CHECK(sum[0] == SPX_SUM8 && sum[1] == SPX_SUM20,
+        "checksums %08lx and %08lx", (unsigned long) sum[0],
+        (unsigned long) sum[1]);
+}
+
+static void t_speex_packets(void) {
+  sx_ctx * c = xmalloc(sizeof *c);
+  u8 b[640][72], o[80];
+  int len[640], i, j, k, bad = 0;
+  xt_rng r;
+  xt_section_begin("speex packets");
+  xt_seed(&r, 20261227UL);
+  Fj(8,
+    const int cfg = (int) xt_next(&r, BLR_NLEV), lay = 1 + j % 3, fpp = j % 4;
+    rc_enc e;
+    rc_dec d;
+    Fi(640,
+      len[i] = (int) xt_next(&r, 70);
+      Fk(len[i], b[i][k] = (u8) xt_next(&r, 256));
+      if (len[i] && xt_next(&r, 4))
+        b[i][0] = (u8) (xt_next(&r, 9) << 3 | xt_next(&r, 8));
+      if (len[i] && !xt_next(&r, 8)) b[i][0] = (u8) (13 + xt_next(&r, 2)) << 3);
+    sx_init(c, cfg);  sx_begin(c, lay, fpp);
+    rc_enc_init(&e);
+    Fi(640, sx_enc(c, &e, b[i], (sz) len[i]));
+    rc_enc_finish(&e);
+    sx_free(c);
+    sx_init(c, cfg);  sx_begin(c, lay, fpp);
+    rc_dec_init(&d, e.buf + 1, e.len - 1);
+    Fi(640,
+      sz m;
+      memset(o, 0, sizeof o);
+      m = sx_dec(c, &d, o, sizeof o);
+      if (m != (sz) len[i] || memcmp(o, b[i], m)) { bad++;  break; });
+    sx_free(c);  rc_enc_free(&e));
+  CHECK(!bad, "%d of 8 streams of random packets differ", bad);
+  xfree(c);
+}
+
 void xt_run_files(void) {
   t_vorbis();
   t_opus();
@@ -1057,6 +1149,9 @@ void xt_run_files(void) {
   t_l12_cli();
   t_flac();
   t_flac_damage();
+  t_speex();
+  t_speex_same();
+  t_speex_packets();
   t_theora();
   t_theora_damage();
   t_theora_archives();

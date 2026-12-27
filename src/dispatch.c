@@ -21,6 +21,7 @@
 #include "fmt/oggsec.h"
 #include "vorbis/vorbis.h"
 #include "opus/opus.h"
+#include "speex/speex.h"
 #include "mp3/mp3.h"
 #include "mp3/l12.h"
 #include "mod/mod.h"
@@ -57,7 +58,8 @@ static int sniff_ogg(const char * path) {
   sz head;
   int k = ogg_probe(f, &head);
   bf_close(f);
-  return k == OGG_VORBIS ? F_VORBIS : k == OGG_OPUS ? F_OPUS : F_UNKNOWN;
+  return k == OGG_VORBIS ? F_VORBIS : k == OGG_OPUS ? F_OPUS
+       : k == OGG_SPEEX ? F_SPEEX : F_UNKNOWN;
 }
 
 int blr_sniff(const char * path) {
@@ -427,6 +429,7 @@ static int code_one(int enc, const char * in, const char * out, int level) {
     if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
     if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);
     if (flac_is_archive(in)) return flac_unpack(in, out);
+    if (spx_is_archive(in)) return spx_unpack(in, out);
     if (theora_is_archive(in)) return theora_unpack(in, out, level);
     if (blr_is_opus_archive(in)) return opus_unpack(in, out);
     if (l12_is_archive(in)) return l12_unpack(in, out);
@@ -446,13 +449,16 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   switch (kind) {
   case F_OPUS:
   case F_VORBIS:
+  case F_SPEEX:
     { ogg_cfgs c;
       int i;
       memset(&c, 0, sizeof c);
       Fi(OC_N, c.opus[i] = opus_level_cfg(level, i));
       Fi(VC_N, c.vorbis[i] = vb_level_cfg(level, i));
+      c.speex = spx_level_cfg(level);
       return ogg_pack_all(in, out, &c,
-                          kind == F_VORBIS ? OGG_VORBIS : OGG_OPUS); }
+                          kind == F_VORBIS ? OGG_VORBIS
+                          : kind == F_SPEEX ? OGG_SPEEX : OGG_OPUS); }
   case F_MP3:
     return mp3_pack(in, out, mp3_level_cfg(level));
   case F_MP2:
@@ -473,8 +479,8 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   case F_THEORA:
     return theora_pack(in, out, level);
   case F_UNKNOWN:
-    blr_say("%s is not Ogg Vorbis, Ogg Opus, Ogg Theora, FLAC, MP3, MP2, MP1, "
-            "MOD, IT, S3M, XM or Matroska", in);
+    blr_say("%s is not Ogg Vorbis, Ogg Opus, Ogg Speex, Ogg Theora, FLAC, MP3, "
+            "MP2, MP1, MOD, IT, S3M, XM or Matroska", in);
     return BLR_EXIT_REFUSED;
   case F_BAD:
     blr_say("cannot open %s", in);

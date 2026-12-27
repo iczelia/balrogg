@@ -42,7 +42,7 @@ balrogg \- lossless audio recompressor
 .BR \-h | \-v
 .SH DESCRIPTION
 .B balrogg
-losslessly recompresses Ogg Vorbis and Opus files, MP3 files (MPEG-1, 2
+losslessly recompresses Ogg Vorbis, Opus and Speex files, MP3 files (MPEG-1, 2
 and 2.5 Layer III), MP1 and MP2 files (MPEG-1 and 2 Layer I and II),
 native and Ogg FLAC files, Theora video in Ogg files,
 MOD modules (ProTracker and compatible 31-sample
@@ -173,8 +173,8 @@ device. MOD, IT, S3M and XM modules larger than 1 GiB are stored. Output to a
 pipe or a device is checked while it is written. After a checksum mismatch, the
 exit status is 1 but the wrong data is already written.
 .PP
-All Vorbis, Opus and Theora streams in an Ogg file are recompressed. Other
-streams, data between pages and pages with bad checksums are kept but not
+All Vorbis, Opus, Speex and Theora streams in an Ogg file are recompressed.
+Other streams, data between pages and pages with bad checksums are kept but not
 recompressed.
 The first page must start in the first 64 KiB of the file, or in the first
 64 KiB after an ID3v2 tag. Truncated files are accepted unless they end inside
@@ -192,7 +192,7 @@ The audio tracks of a file with Theora video are held in memory.
 .PP
 Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.
-Chained Opus and Vorbis files are supported. Their links share the adaptive
+Chained Opus, Vorbis and Speex files are supported. Their links share the adaptive
 models.
 .PP
 In Matroska and WebM files, only the first Vorbis or Opus track is
