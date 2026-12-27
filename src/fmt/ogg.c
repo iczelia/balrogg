@@ -317,6 +317,7 @@ void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len) {
     gs.g[i].src = gs.g[i].at + shift;
   }
   gaps_bytes(&d, &m, &gs, out);
+  FATAL_UNLESS(rc_dec_exact(&d), "invalid Ogg gap length");
   xfree(gs.g);  rc_dec_free(&d);
 }
 
@@ -332,6 +333,7 @@ blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
   s = bf_scratch(out);
   bf_resize(s, at);
   gaps_bytes(&d, &m, gs, s);
+  FATAL_UNLESS(rc_dec_exact(&d), "invalid Ogg gap length");
   rc_dec_free(&d);
   return s;
 }

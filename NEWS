@@ -28,6 +28,9 @@ v1.9 (unreleased)
 - On DOS and Windows 95, a failed -f replace keeps the new output under its
   temporary name.
 - Some Speex files gave archives that could not be decoded.
+- Room for more known encoder strings in tags. Vorbis and Opus archives are
+  incompatible with v1.8.
+- Archives with bytes appended to them are refused.
 - Encoding to a pipe no longer fails after writing the whole archive.
 - /dev/stdout works as the output when it is redirected to a file.
 - The 7-Zip plugin could make archives of MP3 files over 256 MiB that could not

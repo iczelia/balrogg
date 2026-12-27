@@ -534,6 +534,13 @@ static void t_archive_version(void) {
             xt_file_contains(log, "unsupported archive version"),
             "codec %d rejects version %d", i, v));
     data[ARC_MAGLEN] = (u8) cur;
+    { static const int kinds[] = { 0x03, 0x0C, 0x30, 0xFF };
+      Fj((int) ARRAY_LEN(kinds),
+        data[ARC_MAGLEN + 1] = (u8) kinds[j];  spew(bad, data, n);
+        sprintf(args, "d \"%s\" \"%s\"", bad, out);
+        CHECK(xt_run(args, log) == BLR_EXIT_REFUSED,
+              "codec %d rejects archive kind %d", i, kinds[j]));
+      data[ARC_MAGLEN + 1] = (u8) (i ? ARC_KOPUS : 0); }
     { archive a;
       arc_parse(&a, data, n);
       Fj(2,

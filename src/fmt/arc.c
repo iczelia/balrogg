@@ -24,6 +24,16 @@ int arc_is(const u8 * h, sz n) {
          h[ARC_MAGLEN] == ARC_VERSION;
 }
 
+int arc_known(const u8 * h, sz n) {
+  int k;
+  if (!arc_is(h, n)) return 0;
+  k = h[ARC_MAGLEN + 1];
+  return !(k & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)) || arc_is_speex(h, n) ||
+         k == ARC_KMP3 || k == ARC_KMOD || k == ARC_KIT || k == ARC_KS3M ||
+         k == ARC_KXM || k == ARC_KSTORE || k == ARC_KMKV || k == ARC_KMKVP ||
+         k == ARC_KFLAC || k == ARC_KTHEO;
+}
+
 int arc_is_mp3(const u8 * h, sz n) {
   return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMP3;
 }
@@ -318,6 +328,7 @@ int arc_unstore(const char * in, const char * out) {
   FATAL_UNLESS(src->len >= ARC_OGGHDR, "%s: truncated archive header", in);
   bf_read(src, 0, h, sizeof h);
   FATAL_UNLESS(arc_is_stored(h, sizeof h), "%s: not a stored archive", in);
+  FATAL_UNLESS(!h[ARC_MAGLEN + 2], "%s: corrupt stored archive", in);
   n = rd64le(h + ARC_HDRLEN);
   FATAL_UNLESS(n == src->len - ARC_OGGHDR,
                "%s: stored length mismatch: expected %llu bytes, found %lu", in,

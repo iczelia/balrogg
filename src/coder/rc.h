@@ -111,6 +111,11 @@ static INLINE void rc_dec_norm(rc_dec * d) {
   }
 }
 
+static INLINE int rc_dec_exact(rc_dec * d) {
+  rc_dec_norm(d);
+  return d->pos - MIN(d->len, 4) + (d->range > 0x2000000UL ? 1 : 2) == d->len;
+}
+
 static INLINE void rc_addlow(rc_enc * e, u32 split) {
   u32 lo = e->low + split;
   if (lo < e->low) {

@@ -532,6 +532,7 @@ void ogg_ext_load(ogg_ext * x, blr_file * f, sz off, sz len, sz size) {
     dx_order(x);
     dx_direct(x);
   }
+  FATAL_UNLESS(rc_dec_exact(&x->d), "invalid Ogg extension length");
 }
 
 void ogg_ext_free(ogg_ext * x) {

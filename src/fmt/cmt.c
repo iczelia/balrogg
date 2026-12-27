@@ -14,6 +14,7 @@
 
 #include "fmt/cmt.h"
 #include "coder/rc.h"
+#include "sys/crc.h"
 
 #define C_BLOCK 16384
 #define C_WINDOW 65536
@@ -97,14 +98,14 @@ static const char sd_options[] =
   "--set-ctl-int --no-phase-inv --framesize --downmix-stereo --downmix-mono "
   "--cvbr --vbr --hard-cbr --speech --music --bitrate --serial ";
 
-#define SD_MAXV 128
-#define SD_MAXF 128
-#define SD_BITS 7
+#define SD_MAXV 256
+#define SD_MAXF 256
+#define SD_BITS 8
 
 typedef struct {
   char buf[8192];
   const char * v[SD_MAXV], * f[SD_MAXF];
-  int nv, nf, nkey;
+  int nv, nf;
   sz used;
 } sdict;
 
@@ -136,7 +137,6 @@ static void sd_build(sdict * t) {
       t->f[t->nf++] = sd_put(t, "encoder=Lavc", p, " libopus", "");
       t->f[t->nf++] = sd_put(t, "encoder=Lavc", p, " libvorbis", "");
     } else t->f[t->nf++] = sd_put(t, "encoder=Lavf", p, "", "");
-  t->nkey = t->nf;
   SD_EACH(p, sd_keys) t->f[t->nf++] = p;
   FATAL_UNLESS(t->nv < SD_MAXV && t->nf < SD_MAXF,
                "comment: string table overflow");
@@ -320,16 +320,34 @@ static void put_str(cmt * c, const char * s) {
   emit32(c, (u32) n);  emit(c, (const u8 *) s, n);  feed(c, (const u8 *) s, n);
 }
 
-static u32 sd_find(cmt * c, const char * const * tab, int lo, int hi, sz at,
-                   sz n, int whole) {
+static int sd_key(const char * s) {
+  sz l = strlen(s);
+  return l && s[l - 1] == '=';
+}
+
+u32 cmt_table_sum(int field, int n) {
+  sdict t;
+  u32 crc = 0;
+  int i;
+  sd_build(&t);
+  if (n > (field ? t.nf : t.nv)) return 0;
+  Fi(n,
+    const char * s = field ? t.f[i] : t.v[i];
+    crc = crc32c(crc, s, strlen(s) + 1));
+  return crc;
+}
+
+static u32 sd_find(cmt * c, const char * const * tab, int n, sz at, sz len,
+                   int key) {
   u8 b[128];
-  sz m = MIN(n, sizeof b), best = 0;
+  sz m = MIN(len, sizeof b), best = 0;
   u32 r = 0;
-  int k;
+  int k, whole = key <= 0;
   c->io->read(c->io->input, at, b, m);
-  for (k = lo; k < hi; k++) {
+  for (k = 0; k < n; k++) {
     sz l = strlen(tab[k]);
-    if (whole ? l == n && l <= m : l <= m && l > best)
+    if (key >= 0 && sd_key(tab[k]) != key) continue;
+    if (whole ? l == len && l <= m : l <= m && l > best)
       if (!memcmp(b, tab[k], l)) {
         r = (u32) k + 1;  best = l;  if (whole) break;
       }
@@ -481,7 +499,7 @@ void cmt_code(cmt_io * io, sz n, int opus) {
   else {
     FATAL_UNLESS(n >= at + 8, "comment: truncated header");
     emit(c, (const u8 *) (opus & CMT_OPUS ? "OpusTags" : "\003vorbis"), at);
-    if (io->enc) x = sd_find(c, t->v, 0, t->nv, at + 4, le32(io, at), 1);
+    if (io->enc) x = sd_find(c, t->v, t->nv, at + 4, le32(io, at), -1);
     x = symbol(c, C_IDX, SD_BITS, x);
     FATAL_UNLESS((int) x <= t->nv, "comment: invalid vendor string");
     if (x) {
@@ -504,12 +522,12 @@ void cmt_code(cmt_io * io, sz n, int opus) {
         FATAL_UNLESS(n - at >= 4, "comment: truncated length");
         len = le32(io, at);
         FATAL_UNLESS(len <= n - at - 4, "comment: invalid field length");
-        x = sd_find(c, t->f, 0, t->nkey, at + 4, len, 1);
-        if (!x) x = sd_find(c, t->f, t->nkey, t->nf, at + 4, len, 0);
+        x = sd_find(c, t->f, t->nf, at + 4, len, 0);
+        if (!x) x = sd_find(c, t->f, t->nf, at + 4, len, 1);
       }
       x = symbol(c, C_IDX + 1, SD_BITS, x);
       FATAL_UNLESS((int) x <= t->nf, "comment: invalid field string");
-      if (x && (int) x <= t->nkey) {
+      if (x && !sd_key(t->f[x - 1])) {
         FATAL_UNLESS(n - at >= 4 && strlen(t->f[x - 1]) <= n - at - 4,
                      "comment: invalid field length");
         put_str(c, t->f[x - 1]);  at += 4 + strlen(t->f[x - 1]);

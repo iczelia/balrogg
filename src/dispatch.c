@@ -425,6 +425,15 @@ static int code_one(int enc, const char * in, const char * out, int level) {
   int kind;
   u32 crc;
   if (!enc) {
+    u8 h[ARC_HDRLEN];
+    int n = peek(in, h, (int) sizeof h);
+    if (n >= (int) ARC_HDRLEN && !memcmp(h, ARC_MAGIC, ARC_MAGLEN) &&
+        (h[ARC_MAGLEN] != ARC_VERSION || !arc_known(h, (sz) n))) {
+      int v = h[ARC_MAGLEN] != ARC_VERSION;
+      blr_say("%s: unsupported archive %s %u; a newer balrogg may decode it",
+              in, v ? "version" : "kind", (unsigned) h[ARC_MAGLEN + !v]);
+      return BLR_EXIT_REFUSED;
+    }
     if (arc_stored(in)) return arc_unstore(in, out);
     if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
     if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);

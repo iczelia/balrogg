@@ -32,5 +32,6 @@ typedef struct {
 #define CMT_OPUS  1
 #define CMT_ODICT 2
 void cmt_code(cmt_io * io, sz len, int opus);
+u32 cmt_table_sum(int field, int n);
 
 #endif

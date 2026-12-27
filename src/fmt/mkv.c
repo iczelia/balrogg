@@ -881,6 +881,7 @@ void mkv_skel_dec(blr_file * f, sz raw, sz rawn, const u8 * rc, sz rcn,
       at += pl[i];
     }
   }
-  FATAL_UNLESS(at == n && rawat == rawn, "corrupt Matroska archive");
+  FATAL_UNLESS(at == n && rawat == rawn && rc_dec_exact(&d),
+               "corrupt Matroska archive");
   rc_dec_free(&d);  sk_free(&m);  xfree(g);  xfree(buf);
 }

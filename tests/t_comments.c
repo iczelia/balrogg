@@ -235,6 +235,9 @@ static void t_sdict(void) {
   bytes b = { 0 }, f = { 0 }, value = { 0 }, pic = { 0 };
   int i, j, k;
   xt_section_begin("encoder string table");
+  CHECK(cmt_table_sum(0, 119) == 0x2a71fed4u &&
+        cmt_table_sum(1, 109) == 0x6968001au,
+        "the first entries of the string tables never change");
   Fk(2,
     int base = k ? CMT_OPUS | CMT_ODICT : 0;
     Fi((int) ARRAY_LEN(vendors),

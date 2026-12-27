@@ -69,6 +69,7 @@ void arc_sum_set(u32 crc);
 u32 arc_sum_get(void);
 int arc_sum_peek(const u8 * h, sz n, u32 * crc);
 int arc_is(const u8 * h, sz n);
+int arc_known(const u8 * h, sz n);
 int arc_is_mp3(const u8 * h, sz n);
 int arc_is_mod(const u8 * h, sz n);
 int arc_is_it(const u8 * h, sz n);
