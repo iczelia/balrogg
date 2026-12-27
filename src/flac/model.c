@@ -38,7 +38,7 @@ typedef int64_t i64;
 #define HN 512
 #define NNWIN 1024
 #define NS FL_NS
-#define GN (NS + 2)
+#define GN 8
 #define YB 20
 #define OREG 28
 #define ORC 2
@@ -87,6 +87,7 @@ typedef int64_t i64;
 #define XSTART 8
 #define XPER 16
 #define XGAIN 8
+#define MGAIN 6
 #define ZT 12
 #define ZS 9
 #define ZB 256
@@ -113,7 +114,7 @@ typedef struct {
   i64 c[GN][GN], b[GN];
   i32 w[GN];
   int n, cnt, lr, ls, v1, v2;
-  i64 a1, a2, a3, e[NX];
+  i64 a1, a2, a3, e[NX], pq[2];
 } knd;
 
 typedef struct {
@@ -127,7 +128,7 @@ typedef struct {
   int nc, n, nf, c0, fill, k, bl, at, start, fast, per, cmp;
   i64 * cv[3], * cf[3], acc, bal;
   i32 alt[2][NK];
-  knd kd[3];
+  knd kd[3], mx[2];
   i64 e00, e01;
   int rho;
 } grp;
@@ -140,13 +141,14 @@ typedef struct {
 struct fl_mdl {
   fl_cfg c;
   int nch, ng, bps, bh, avx;
-  prb px;
+  prb px, pm;
   chs ch[FL_MAXCH];
   grp g[FL_MAXCH];
   u32 * t1, * t2, gs[3][64], gp[2][2], gm[GMJ][GML], vs[KLOW][VN][VN],
       vt[KLOW][2][VN][VN][VJ];
   i32 vw[KLOW][VJ + 1][NM];
   i64 A[NK][NK], T[NO + 1][NO + 1];
+  i32 now[FL_MAXCH];
   i32 L[NK][NK], hb[2][OBMAX + NO + 1];
 };
 
@@ -620,7 +622,7 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
   fl_mdl * m = xcalloc(1, sizeof *m);
   int i, j, k, g = 0;
   m->c = *c;  m->nch = nch;  m->bps = bps;
-  m->bh = MAX(bps - YB, 0);  m->px.on = XSTART;
+  m->bh = MAX(bps - YB, 0);  m->px.on = m->pm.on = XSTART;
   for (k = 0; k < nch; g++) {
     grp * gp = m->g + g;
     gp->nc = 1 + (PAIRS[nch] >> k & 1);
@@ -631,6 +633,7 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
       gp->cv[i] = xcalloc((sz) (gp->n + 1) * (sz) (gp->n + 1), sizeof (i64));
       gp->cf[i] = xcalloc((sz) (gp->nf + 1) * (sz) (gp->nf + 1), sizeof (i64)));
     Fi(3, gp->kd[i].lr = -1;  gp->kd[i].n = NS + 1 + (i > 0));
+    Fj(gp->nc, gp->mx[j].n = k > 1 ? k + j : 0);
     Fj(gp->nc,
       chs * s = m->ch + k++;
       s->lr = -1;
@@ -800,6 +803,37 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
   return (i32) ((u32) v << t);
 }
 
+static void gstep(fl_mdl * m, knd * g) {
+  int i, j;
+  gsolve(m, g);
+  Fi(g->n, Fj(i + 1, g->c[i][j] -= g->c[i][j] >> (GSD - GK));
+           g->b[i] -= g->b[i] >> (GSD - GK));
+}
+
+static i64 mix_pred(const fl_mdl * m, knd * g, i64 q, i64 lim) {
+  i64 s = 0;
+  int j;
+  if (!g->n) return q;
+  Fj(g->n, s += (i64) g->w[j] * m->now[j]);
+  g->pq[0] = q;  g->pq[1] = cl64(s >> 16, lim);
+  return g->pq[g->e[1] * XM < g->e[0] * XQ];
+}
+
+static void mix_upd(fl_mdl * m, knd * g, int c, i32 v) {
+  i32 z[GN] = { 0 };
+  int j;
+  if (g->n) {
+    i64 x8 = v * (i64) 256;
+    m->pm.e[0] += ABS(x8 - g->pq[0]);
+    m->pm.e[1] += ABS(x8 - g->pq[g->e[1] * XM < g->e[0] * XQ]);
+    Fj(2, g->e[j] += (ABS(x8 - g->pq[j]) - g->e[j]) >> XSH);
+    Fj(g->n, z[j] = m->now[j] >> m->bh);
+    gacc(g, z, v >> m->bh);
+    if (!(++g->cnt & ((1 << GK) - 1))) gstep(m, g);
+  }
+  m->now[c] = v;
+}
+
 static INLINE void peak(chs * s, i64 y) {
   if (UNLIKELY(y <= s->pk[0])) {
     s->npk[0] = y < s->pk[0] ? 1 : MIN(s->npk[0] + 1, PKN);
@@ -839,7 +873,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
   fl_hint hint[2];
   chs * s0 = m->ch + gp->c0;
   i64 p1[2], pb[2], qs[2][NS], y[2], ef = 0, cd = 0;
-  int nc = gp->nc, n = gp->n, lm = 0, c, i, j;
+  int nc = gp->nc, n = gp->n, lm = 0, mc = x && m->pm.on, c, i, j;
   Fi(nc, hint[i] = hin[i]);
   if (!(gp->k & 255)) Fi(nc, level(s0 + i, m->bps));
   if (!(gp->k & 15)) Fi(nc, Fj(NS, if (s0[i].f[j].n) nl_rate(s0[i].f + j)));
@@ -859,7 +893,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     knd * g = gp->kd + (c ? 1 + md : 0);
     i32 xs[GN], es;
     i64 base = pb[c], p, cor = 0, q, ph = 0, pz = 0,
-        x8, lim = (i64) 1 << (bps[c] + 7), lo, hi;
+        x8, lim = (i64) 1 << (bps[c] + 7), lo, hi, qx;
     int hon = 0;
     if (hint[c].on & FL_HREL) {
       hint[c].on &= ~FL_HREL;  hint[c].v = v[0] - hint[c].v;
@@ -882,22 +916,20 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
       pz = cl64(base, lim);
       q = pick(g, p, ph, pz, hon);
     }
+    qx = mc ? mix_pred(m, gp->mx + c, q, lim) : q;
     if (c && md) { lo = v[0] - s0[1].lim[1];  hi = v[0] - s0[1].lim[0]; }
     else { lo = s0[c].lim[0];  hi = s0[c].lim[1]; }
-    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], q, lo, hi);
+    v[c] = resid(m, rc, g, t[c], hint[c], v[c], bps[c], qx, lo, hi);
     x8 = (i64) v[c] * 256;
     ef = x8 - p;
     if (x) {
       track(g, x8, p, ph, pz, hon);
       m->px.e[0] += ABS(ef);  m->px.e[1] += ABS(x8 - q);
     }
+    if (mc) mix_upd(m, gp->mx + c, gp->c0 + c, v[c]);
     es = SC(x8 - base);
     gacc(g, xs, es);
-    if (!(++g->cnt & ((1 << GK) - 1))) {
-      gsolve(m, g);
-      Fi(g->n, Fj(i + 1, g->c[i][j] -= g->c[i][j] >> (GSD - GK));
-               g->b[i] -= g->b[i] >> (GSD - GK));
-    }
+    if (!(++g->cnt & ((1 << GK) - 1))) gstep(m, g);
   }
   y[0] = v[0];
   if (nc == 2) {
@@ -989,6 +1021,8 @@ static int probe(prb * p, int gain) {
 
 fl_group_fn * fl_mdl_fn(fl_mdl * m) {
   int x = probe(&m->px, XGAIN) || m->c.x;
+  if (m->ng == 1) m->pm.on = 0;
+  else if (probe(&m->pm, MGAIN)) x = 1;
 #if defined(HAVE_AVX2)
   if (m->avx) return x ? fl_mdl_groupx_avx2 : fl_mdl_group_avx2;
 #endif
