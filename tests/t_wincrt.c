@@ -196,7 +196,53 @@ static void console(void) {
 }
 #endif
 
+#define GLOB_DIR "t_wcglob.dir"
+
+static int glob_child(int argc, char ** argv) {
+  static const char * const want[] = {
+    GLOB_DIR "\\a.gxy", GLOB_DIR "\\b.gxy", GLOB_DIR "\\*.gxy",
+    GLOB_DIR "/b.gxy", GLOB_DIR "\\*.none", GLOB_DIR "\\a.gxy"
+  };
+  int i;
+  if (argc != 8) return 8;
+  Fi(6, if (strcmp(argv[i + 2], want[i])) return 8);
+  return 9;
+}
+
+static void globbing(void) {
+  static const char * const files[] = { "a.gxy", "b.gxy", "c.gxyz" };
+  char * image = blr_win_image(), * cmd, path[64];
+  PROCESS_INFORMATION pi;
+  DWORD code = 0;
+  int i;
+  check(image != NULL, "get the executable path");
+  if (!image) return;
+  CreateDirectoryA(GLOB_DIR, NULL);
+  CreateDirectoryA(GLOB_DIR "\\d.gxy", NULL);
+  Fi(3,
+    FILE * f;
+    sprintf(path, GLOB_DIR "\\%s", files[i]);
+    if ((f = fopen(path, "wb"))) fclose(f));
+  cmd = malloc(strlen(image) + 192);
+  check(cmd != NULL, "allocate a glob command line");
+  if (cmd) {
+    sprintf(cmd, "\"%s\" globchild " GLOB_DIR "\\*.gxy \"" GLOB_DIR
+            "\\*.gxy\" " GLOB_DIR "/b*.gxy " GLOB_DIR "\\*.none \""
+            GLOB_DIR "\"\\a*.gxy", image);
+    if (blr_win_spawn(image, cmd, &pi)) {
+      WaitForSingleObject(pi.hProcess, INFINITE);
+      GetExitCodeProcess(pi.hProcess, &code);
+      CloseHandle(pi.hThread);  CloseHandle(pi.hProcess);
+    }
+    check(code == 9, "expand unquoted wildcards in arguments");
+  }
+  Fi(3, sprintf(path, GLOB_DIR "\\%s", files[i]);  DeleteFileA(path));
+  RemoveDirectoryA(GLOB_DIR "\\d.gxy");  RemoveDirectoryA(GLOB_DIR);
+  free(cmd);  free(image);
+}
+
 int blr_main(int argc, char ** argv) {
+  if (argc > 1 && !strcmp(argv[1], "globchild")) return glob_child(argc, argv);
 #ifndef BLR_WIN_LEGACY
   if (argc == 2 && !strcmp(argv[1], "child \xF0\x9D\x84\x9E")) return 7;
   console();
@@ -204,6 +250,7 @@ int blr_main(int argc, char ** argv) {
   wide_strings();
   formatting();
   files();
+  globbing();
 #ifndef BLR_WIN_LEGACY
   unicode();
 #endif

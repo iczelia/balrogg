@@ -717,11 +717,29 @@ KEEP int __mingw_vsprintf(char * s, const char * fmt, va_list ap) {
 }
 
 KEEP int __mingw_vfprintf(FILE * fp, const char * fmt, va_list ap) {
+  bfile * f = BFILE(fp);
+  char line[1024], * p;
   sink k;
+  va_list again;
   int n;
-  k.s = NULL;  k.cap = 0;  k.n = 0;  k.f = BFILE(fp);
+  k.s = NULL;  k.cap = 0;  k.n = 0;  k.f = f;
+  if (f->cap) {
+    n = format(&k, fmt, ap);
+    return f->err ? -1 : n;
+  }
+  va_copy(again, ap);
+  k.s = line;  k.cap = sizeof line;
   n = format(&k, fmt, ap);
-  return k.f->err ? -1 : n;
+  if (k.n <= sizeof line) put(f, line, k.n);
+  else if ((p = malloc(k.n))) {
+    k.s = p;  k.cap = k.n;  k.n = 0;
+    format(&k, fmt, again);  put(f, p, k.n);  free(p);
+  } else {
+    k.s = NULL;  k.cap = 0;  k.n = 0;
+    format(&k, fmt, again);
+  }
+  va_end(again);
+  return f->err ? -1 : n;
 }
 
 KEEP int __mingw_vprintf(const char * fmt, va_list ap) {
@@ -864,14 +882,16 @@ KEEP NORETURN void exit(int code) {
   ExitProcess((UINT) code);
 }
 
-static int split(const char * cmd, char *** out) {
-  char * buf = malloc(strlen(cmd) + 2), * w = buf;
+static int split(const char * cmd, char *** out, char ** lit) {
+  char * buf = malloc(strlen(cmd) + 2), * w = buf, * q;
   char ** argv;
-  int argc = 0, cap = 16, quoted;
+  int argc = 0, cap = 16, quoted, wc;
   const char * p = cmd;
   if (!buf) return -1;
   argv = malloc((size_t) cap * sizeof *argv);
-  if (!argv) return -1;
+  q = malloc((size_t) cap);
+  if (!argv || !q) return -1;
+  q[argc] = 1;
   argv[argc++] = w;
   if (*p == '"') { p++;  while (*p && *p != '"') *w++ = *p++;  if (*p) p++; }
   else while (*p && *p != ' ' && *p != '\t') *w++ = *p++;
@@ -881,10 +901,11 @@ static int split(const char * cmd, char *** out) {
     if (!*p) break;
     if (argc + 1 >= cap) {
       cap *= 2;  argv = realloc(argv, (size_t) cap * sizeof *argv);
-      if (!argv) return -1;
+      q = realloc(q, (size_t) cap);
+      if (!argv || !q) return -1;
     }
     argv[argc++] = w;
-    quoted = 0;
+    quoted = wc = 0;
     for (;;) {
       size_t bs = 0;
       while (*p == '\\') { bs++;  p++; }
@@ -898,28 +919,132 @@ static int split(const char * cmd, char *** out) {
       }
       while (bs--) *w++ = '\\';
       if (!*p || (!quoted && (*p == ' ' || *p == '\t'))) break;
+      if (!quoted && (*p == '*' || *p == '?')) wc = 1;
       *w++ = *p++;
     }
     *w++ = 0;
+    q[argc - 1] = (char) !wc;
   }
   argv[argc] = NULL;
-  *out = argv;
+  *out = argv;  *lit = q;
   return argc;
 }
 
+static int fold(int c) { return c >= 'A' && c <= 'Z' ? c | 0x20 : c; }
+
+static int wild(const char * p, const char * s) {
+  for (; *p; p++, s++) {
+    if (*p == '*') {
+      while (p[1] == '*') p++;
+      if (!p[1]) return 1;
+      for (; *s; s++) if (wild(p + 1, s)) return 1;
+      return 0;
+    }
+    if (!*s) return 0;
+    if (*p == '?') { while ((s[1] & 0xC0) == 0x80) s++;  continue; }
+    if (fold(*p) != fold(*s)) return 0;
+  }
+  return !*s;
+}
+
+static int has_wild(const char * s) {
+  for (; *s; s++) if (*s == '*' || *s == '?') return 1;
+  return 0;
+}
+
+static int arg_add(char *** v, int * n, int * cap, char * s) {
+  if (*n + 1 >= *cap) {
+    char ** w = realloc(*v, (size_t) *cap * 2 * sizeof **v);
+    if (!w) return 0;
+    *v = w;  *cap *= 2;
+  }
+  (*v)[(*n)++] = s;
+  return 1;
+}
+
+static int by_name(const void * a, const void * b) {
+  return strcmp(*(char * const *) a, *(char * const *) b);
+}
+
+static int arg_glob(const char * pat, char *** v, int * n, int * cap) {
+  const char * base = pat, * c;
+  int first = *n, ok = 1;
+  size_t dn;
+  HANDLE h;
+#ifdef BLR_WIN_LEGACY
+  WIN32_FIND_DATAA fd;
+#else
+  WIN32_FIND_DATAW fd;
+  wchar_t * w;
+#endif
+  for (c = pat; *c; c++)
+    if (*c == '/' || *c == '\\' || *c == ':') base = c + 1;
+  dn = (size_t) (base - pat);
+  for (c = pat; c < base; c++) if (*c == '*' || *c == '?') return 0;
+#ifdef BLR_WIN_LEGACY
+  h = FindFirstFileA(pat, &fd);
+#else
+  w = blr_win_path(pat);
+  h = w ? FindFirstFileW(w, &fd) : INVALID_HANDLE_VALUE;
+  free(w);
+#endif
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  do {
+#ifdef BLR_WIN_LEGACY
+    char * name = fd.cFileName;
+#else
+    char * name = blr_win_utf8(fd.cFileName);
+#endif
+    char * s;
+    if (!name) continue;
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+        wild(base, name)) {
+      s = malloc(dn + strlen(name) + 1);
+      if (s) { memcpy(s, pat, dn);  strcpy(s + dn, name); }
+      if (!s || !arg_add(v, n, cap, s)) ok = 0;
+    }
+#ifndef BLR_WIN_LEGACY
+    free(name);
+#endif
+#ifdef BLR_WIN_LEGACY
+  } while (ok && FindNextFileA(h, &fd));
+#else
+  } while (ok && FindNextFileW(h, &fd));
+#endif
+  FindClose(h);
+  if (!ok) return -1;
+  qsort(*v + first, (size_t) (*n - first), sizeof **v, by_name);
+  return *n - first;
+}
+
+static int expand(int argc, char ** argv, const char * lit, char *** out) {
+  int cap = argc + 1, n = 0, i;
+  char ** v = malloc((size_t) cap * sizeof *v);
+  if (!v) return -1;
+  Fi(argc,
+    int k = 0;
+    if (i && !lit[i] && has_wild(argv[i]) &&
+        (k = arg_glob(argv[i], &v, &n, &cap)) < 0) return -1;
+    if (!k && !arg_add(&v, &n, &cap, argv[i])) return -1);
+  v[n] = NULL;
+  *out = v;
+  return n;
+}
+
 KEEP NORETURN void __cdecl blr_entry(void) {
-  char ** argv;
+  char ** argv, * lit;
 #if defined(BLR_WIN_LEGACY)
-  int argc = split(GetCommandLineA(), &argv);
+  int argc = split(GetCommandLineA(), &argv, &lit);
 #else
   char * cmd = blr_win_utf8(GetCommandLineW());
   int argc;
   if (!cmd) ExitProcess(BLR_EXIT_INTERNAL);
-  argc = split(cmd, &argv);
+  argc = split(cmd, &argv, &lit);
   free(cmd);
   SetConsoleOutputCP(CP_UTF8);
   SetConsoleCP(CP_UTF8);
 #endif
+  if (argc >= 0) argc = expand(argc, argv, lit, &argv);
   if (argc < 0) ExitProcess(BLR_EXIT_INTERNAL);
   exit(blr_main(argc, argv));
 }

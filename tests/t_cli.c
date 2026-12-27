@@ -276,6 +276,34 @@ static void t_batch(void) {
         "batch refuses a file named twice");
   xt_unlink(copy[0]);  xt_unlink(blr[0]);
 
+#ifndef BLR_DOS
+  { const char * od = xt_tmp("out.dir");
+    char put[4096], back[4096];
+    sz n;
+    u8 * b = slurp(src, &n);
+    spew(copy[0], b, n);  xfree(b);
+    xt_mkdir(od);
+    sprintf(put, "%s/%s", od, xt_batch_name(1, copy[0]));
+    sprintf(back, "%s/%s", od, copy[0]);
+    sprintf(args, "-b -o %s e %s", od, copy[0]);
+    CHECK(xt_run(args, log) == 0 && xt_file_size(put) > 0 &&
+          xt_file_size(blr[0]) < 0,
+          "batch -o writes archives to the directory");
+    sprintf(args, "-b --output-dir=%s/ d %s", od, put);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(src, back),
+          "batch --output-dir decodes into the directory");
+    sprintf(args, "-b -o %s e %s", od, copy[0]);
+    CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(put) > 0,
+          "batch -o keeps an existing output");
+    sprintf(args, "-o %s e %s %s", od, copy[0], blr[0]);
+    CHECK(xt_run(args, log) == BLR_EXIT_USAGE && xt_file_size(blr[0]) < 0,
+          "-o without -b is a usage error");
+    sprintf(args, "-b -o %s e %s", copy[0], copy[0]);
+    CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_file_size(blr[0]) < 0,
+          "-o refuses a path that is not a directory");
+    xt_unlink(put);  xt_unlink(back);  xt_unlink(copy[0]);  xt_rmdir(od); }
+#endif
+
   spew(small, (const u8 *) "x", 1);
   { u8 b[64];  memset(b, 'x', sizeof b);  spew(large, b, sizeof b); }
   sprintf(args, "--jobs=1 -b e %s %s", small, large);

@@ -65,6 +65,7 @@ fi
 #  Allowed runtime, mapping, batch, trial-thread, output and profiler imports.
 allowed=' CloseHandle CreateDirectoryA CreateFileA CreateFileMappingA CreateProcessA DeleteFileA ExitProcess
 CreateThread InterlockedExchange Sleep
+FindClose FindFirstFileA FindNextFileA
 FlushFileBuffers FlushViewOfFile MapViewOfFile UnmapViewOfFile
 GetCommandLineA GetEnvironmentVariableA GetExitCodeProcess
 FlushConsoleInputBuffer GetConsoleMode GetConsoleScreenBufferInfo

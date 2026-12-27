@@ -82,6 +82,7 @@ static void usage(FILE * to) {
     "  -b, --batch   process every remaining path\n"
     "  -f, --force   overwrite existing outputs\n"
     "  -j, --jobs=N  process N files at once\n"
+    "  -o, --output-dir=DIR  write batch outputs to DIR\n"
     "  -p, --progress show progress on stderr\n"
     "  --progress-lines write progress as log lines\n"
     "  --no-mmap     do not use memory mappings\n"
@@ -185,6 +186,31 @@ static const char * base_of(const char * p) {
 #endif
        ) b = p + 1;
   return b;
+}
+
+static int is_dir(const char * path) {
+#if defined(BLR_WIN32)
+  DWORD a = blr_win_attrs(path);
+  return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+#else
+  struct stat st;
+  return !stat(path, &st) && S_ISDIR(st.st_mode);
+#endif
+}
+
+static char * in_dir(const char * dir, char * name) {
+  sz n = strlen(dir), m;
+  const char * b = base_of(name);
+  int ends = base_of(dir) == dir + n;
+  char * s;
+  m = strlen(b);
+  FATAL_UNLESS(n <= SIZE_MAX - m - 2, "path is too long");
+  s = xmalloc(n + m + 2);
+  memcpy(s, dir, n);
+  if (!ends) s[n++] = '/';
+  strcpy(s + n, b);
+  xfree(name);
+  return s;
 }
 
 static int same_file(const char * a, const char * b) {
@@ -707,13 +733,14 @@ static long jobs_for(bytes_t big) {
 
 static int do_batch(int enc, const char * self, const char * lev,
                     yarg_result * r, int level,
-                    int jobs) {
+                    int jobs, const char * dir) {
   int n = r->pos_argc - 1, i;
   bytes_t big = 0;
   job * q = xmalloc((sz) (n > 0 ? n : 1) * sizeof *q);
   pool p;
   Fi(n,
     q[i].name = r->pos_args[i + 1];  q[i].out = out_name(enc, q[i].name);
+    if (dir) q[i].out = in_dir(dir, q[i].out);
     q[i].order = i;  q[i].size = file_size(q[i].name);
     if (q[i].size > big) big = q[i].size);
   if (batch_clash(q, n)) {
@@ -750,13 +777,14 @@ static int parse_jobs(const char * s, int * jobs) {
 }
 
 int main(int argc, char ** argv) {
-  const char * verb, * in = NULL, * out = NULL;
+  const char * verb, * in = NULL, * out = NULL, * dir = NULL;
   yarg_options opt[] = {
     { 'h', no_argument, "help" },
     { 'v', no_argument, "version" },
     { 'b', no_argument, "batch" },
     { 'f', no_argument, "force" },
     { 'j', required_argument, "jobs" },
+    { 'o', required_argument, "output-dir" },
     { 'p', no_argument, "progress" },
     { 256, no_argument, "progress-lines" },
     { 257, no_argument, "no-mmap" },
@@ -825,6 +853,7 @@ int main(int argc, char ** argv) {
         yarg_destroy(r);  return BLR_EXIT_USAGE;
       }
     }
+    if (c == 'o') dir = r->args[i].arg;
     if (c >= '1' && c <= '9') level = c - '0');
   np = r->pos_argc;
   if (np < 1) { yarg_destroy(r);  usage(stderr);  return BLR_EXIT_USAGE; }
@@ -833,6 +862,14 @@ int main(int argc, char ** argv) {
   if (np > 2) out = r->pos_args[2];
   np--;
 
+  if (dir && (!batch || !*dir)) {
+    fprintf(stderr, "balrogg: --output-dir needs -b and a directory\n");
+    yarg_destroy(r);  return BLR_EXIT_USAGE;
+  }
+  if (dir && !is_dir(dir)) {
+    fprintf(stderr, "balrogg: %s is not a directory\n", dir);
+    yarg_destroy(r);  return BLR_EXIT_IO;
+  }
   sprintf(lev, "-%d", level);
   simd_check();
   blr_acm = level_acm(level);
@@ -847,7 +884,7 @@ int main(int argc, char ** argv) {
       char * image = blr_win_image();
       if (image) self = image;
 #endif
-      rc = do_batch(!strcmp(verb, "e"), self, lev, r, level, jobs);
+      rc = do_batch(!strcmp(verb, "e"), self, lev, r, level, jobs, dir);
 #if defined(BLR_WIN32)
       free(image);
 #endif

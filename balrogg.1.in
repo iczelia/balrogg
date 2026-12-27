@@ -34,6 +34,8 @@ balrogg \- lossless audio recompressor
 .RB [ \-f ]
 .RB [ \-j
 .IR N ]
+.RB [ \-o
+.IR dir ]
 .B \-b
 .BR e | d
 .IR file ...
@@ -106,6 +108,16 @@ when there is none. Files are processed in parallel, largest first, as CPU and
 memory allow. A refused file does not stop the others.
 Nothing is written if two outputs have the same name or if an output would
 replace an input.
+On Windows, balrogg expands unquoted
+.B *
+and
+.B ?
+in file arguments itself.
+.TP
+.BR \-o ", " \-\-output\-dir = \fIdir\fR
+In batch mode, write the outputs to the existing directory
+.I dir
+instead of beside the inputs.
 .TP
 .BR \-j ", " \-\-jobs = \fIN\fR
 Run
@@ -204,6 +216,7 @@ balrogg e track.ogg track.blr
 balrogg d track.blr track.ogg
 balrogg -5 -b e album/*.ogg
 balrogg -b d album/*.blr
+balrogg -b -o out e album/*.flac
 .fi
 .SH AUTHOR
 Kamila Szewczyk <k@iczelia.net>

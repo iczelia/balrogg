@@ -77,10 +77,10 @@ void blr_progress_end(void) {
 static void message(const char * fmt, va_list ap) BLR_PRINTF(1, 0);
 
 static void message(const char * fmt, va_list ap) {
+  char b[BLR_MSGLEN];
   blr_progress_cancel();
-  fputs("balrogg: ", stderr);
-  vfprintf(stderr, fmt, ap);
-  fputc('\n', stderr);
+  vsnprintf(b, sizeof b, fmt, ap);
+  fprintf(stderr, "balrogg: %s\n", b);
 }
 
 static NORETURN void die(int code) {

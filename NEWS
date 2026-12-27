@@ -18,6 +18,9 @@ v1.9 (unreleased)
 - Theora video recompression in Ogg files, alone or with audio tracks.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
   unusual setups.
+- -o writes batch outputs to a chosen directory.
+- Wildcards in paths are expanded on Windows.
+- Batch progress lines from parallel jobs no longer mix on Windows.
 - Add blr_encode_packets and blr_decode_packets for Vorbis and Opus packets
   without a container.
 - Interrupting a run no longer leaves an empty temporary file.

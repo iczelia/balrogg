@@ -29,8 +29,10 @@ balrogg --progress -9 e music.ogg music.blr
 
 `e` compresses and `d` expands. balrogg detects the codec. With `-b`, every
 remaining path is processed using the available cores and memory. Encoding
-appends `.blr`; decoding removes it. Larger inputs run first. Each archive
-stores the length and CRC-32C of its original file, and decoding checks both.
+appends `.blr`; decoding removes it. `-o DIR` writes the outputs to DIR instead
+of beside the inputs. Larger inputs run first. On Windows, balrogg expands `*`
+and `?` in unquoted paths. Each archive stores the length and CRC-32C of its
+original file, and decoding checks both.
 
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines
