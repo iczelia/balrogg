@@ -43,10 +43,19 @@ typedef int64_t i64;
 #define OREG 28
 #define ORC 2
 #define ODMIN ((i64) 1 << 22)
+#define FO 6
+#define FB 6
+#define FL 2
+#define FSTART 16
+#define FPER 8
+#define FSTEP 4
+#define FES 2
+#define FUP 40
+#define FDOWN 8
 #define RHI 5
 #define RHD 4
 #define GSD 8
-#define GK 4
+#define GK 5
 #define GV 4
 #define GREG 20
 #define GRD 32768
@@ -112,8 +121,9 @@ typedef struct {
 } chs;
 
 typedef struct {
-  int nc, n, c0, fill, k;
-  i64 * cv[3];
+  int nc, n, nf, c0, fill, k, bl, at, start, fast, per, cmp;
+  i64 * cv[3], * cf[3], acc, bal;
+  i32 alt[2][NK];
   knd kd[3];
   i64 e00, e01;
   int rho;
@@ -281,20 +291,28 @@ static void chol(fl_mdl * m, int n, int nb, i64 (*b)[NK], i32 (*w)[NK],
     }
 }
 
+static INLINE int flog8(i64 v) {
+  int n = ilogp((uint64_t) v);
+  return n < 4 ? (int) v : n * 8 + (int) ((v >> (n - 4)) & 7);
+}
+
 #define CV(a, i, j) (a)[(i) * n1 + (j)]
 
-static void ols_block(fl_mdl * m, grp * gp) {
-  int n = gp->n, n1 = n + 1, nc = gp->nc, B = 1 << m->c.ob, lam = m->c.ol,
-      ysh = m->bh, sc[2] = { 0, 0 }, c, d, i, j, k, t;
-  i64 (*T)[NO + 1] = m->T, (*A)[NK] = m->A, b[2][NK], rd[NK] = { 0 }, rg[2], u;
-  i32 (*hb)[OBMAX + NO + 1] = m->hb, w[2][NK];
-  Fk(nc,
+static void ols_load(fl_mdl * m, const grp * gp, int len) {
+  int i, k;
+  Fk(gp->nc,
     const chs * s = m->ch + gp->c0 + k;
     const i32 * h = s->hx + s->pos;
-    Fi(B + n1, hb[k][i] = h[i] >> ysh));
-  for (c = 0; c < (nc == 2 ? 3 : 1); c++) {
-    const i32 * x = hb[c == 1], * y = hb[c >= 1];
-    i64 * cv = gp->cv[c];
+    Fi(len, m->hb[k][i] = h[i] >> m->bh));
+}
+
+static void ols_acc(fl_mdl * m, const grp * gp, i64 * const * cvs, int n,
+                    int B, int lam) {
+  int n1 = n + 1, c, i, j, t;
+  i64 (*T)[NO + 1] = m->T, u;
+  for (c = 0; c < (gp->nc == 2 ? 3 : 1); c++) {
+    const i32 * x = m->hb[c == 1], * y = m->hb[c >= 1];
+    i64 * cv = cvs[c];
     Fj(n1,
       u = 0;
       for (t = 0; t < B; t++) u += (i64) x[t] * y[t + j];
@@ -310,37 +328,103 @@ static void ols_block(fl_mdl * m, grp * gp) {
         T[i + 1][j + 1] = T[i][j] - (i64) x[i] * y[j] + (i64) x[B + i] * y[B + j]);
     Fi(n1,
       for (j = c == 2 ? 0 : i; j < n1; j++)
-        CV(cv, i, j) += T[i][j] - (CV(cv, i, j) >> lam));
+        CV(cv, i, j) += T[i][j] - (lam ? CV(cv, i, j) >> lam : 0));
   }
-  u = 0;
+}
+
+static void ols_fit(fl_mdl * m, grp * gp, i64 * const * cv, int n, int alt) {
+  int n1 = n + 1, nc = gp->nc, ysh = m->bh, sc[2] = { 0, 0 },
+      d, i, j, k;
+  i64 (*A)[NK] = m->A, b[2][NK], rd[NK] = { 0 }, rg[2], u = 0;
+  i32 w[2][NK];
   Fk(nc,
     i64 mx = 1, lv = m->ch[gp->c0 + k].lev >> (8 + ysh);
-    Fi(n1, mx = MAX(mx, CV(gp->cv[k], i, i)));
+    Fi(n1, mx = MAX(mx, CV(cv[k], i, i)));
     sc[k] = (60 - ilog64((uint64_t) mx)) >> 1;
     u += (lv * lv) >> 16);
   u = ((u / nc) * ORC >> 4) + 1;
   Fk(nc, rg[k] = MIN(shs(u, 2 * sc[k]), (i64) 1 << 58));
   Fi(n,
-    Fj(i + 1, A[j][i] = shs(CV(gp->cv[0], j + 1, i + 1), 2 * sc[0]));
-    b[0][i] = shs(CV(gp->cv[0], 0, i + 1), 2 * sc[0]);
+    Fj(i + 1, A[j][i] = shs(CV(cv[0], j + 1, i + 1), 2 * sc[0]));
+    b[0][i] = shs(CV(cv[0], 0, i + 1), 2 * sc[0]);
     rd[i] = (A[i][i] >> OREG) + rg[0] + ODMIN);
   if (nc == 2) {
     int s2 = sc[0] + sc[1];
     Fi(n,
-      Fj(n, A[j][n + i] = shs(CV(gp->cv[2], j + 1, i + 1), s2));
-      Fj(i + 1, A[n + j][n + i] = shs(CV(gp->cv[1], j + 1, i + 1), 2 * sc[1]));
-      b[0][n + i] = shs(CV(gp->cv[2], 0, i + 1), s2);
-      b[1][i] = shs(CV(gp->cv[2], i + 1, 0), s2);
-      b[1][n + i] = shs(CV(gp->cv[1], 0, i + 1), 2 * sc[1]);
+      Fj(n, A[j][n + i] = shs(CV(cv[2], j + 1, i + 1), s2));
+      Fj(i + 1, A[n + j][n + i] = shs(CV(cv[1], j + 1, i + 1), 2 * sc[1]));
+      b[0][n + i] = shs(CV(cv[2], 0, i + 1), s2);
+      b[1][i] = shs(CV(cv[2], i + 1, 0), s2);
+      b[1][n + i] = shs(CV(cv[1], 0, i + 1), 2 * sc[1]);
       rd[n + i] = (A[n + i][n + i] >> OREG) + rg[1] + ODMIN);
   }
   chol(m, n * nc, nc, b, w, rd);
   Fk(nc,
-    chs * s = m->ch + gp->c0 + k;
+    i32 * o = alt ? gp->alt[k] : m->ch[gp->c0 + k].w;
+    memset(o, 0, NK * sizeof *o);
     for (d = 0; d < nc; d++)
       Fi(n,
         i64 v = sc[d] - sc[k] > 30 ? 0 : shs(w[k][d * n + i], sc[d] - sc[k]);
-        s->w[(d ^ k) * n + i] = (i32) cl64(v, INT32_MAX)));
+        o[(d ^ k) * gp->n + i] = (i32) cl64(v, INT32_MAX)));
+}
+
+static i64 ols_cost(const fl_mdl * m, const grp * gp, int alt, int B) {
+  int n = gp->n, c = 0, k, t;
+  i64 d[2][OBMAX / FSTEP], e = 0, xx = 1, xy = 0, r;
+  for (t = 0; t < B; t += FSTEP, c++)
+    Fk(gp->nc,
+      const i32 * w = alt ? gp->alt[k] : m->ch[gp->c0 + k].w;
+      i64 s = ldot(w, m->hb[k] + t + 1, n);
+      if (gp->nc == 2) s += ldot(w + n, m->hb[1 - k] + t + 1, n);
+      d[k][c] = cl64((i64) m->hb[k][t] * 256 - (s >> 16), (i64) 1 << 27));
+  if (gp->nc == 2) {
+    for (t = 0; t < c; t++) {
+      xx += d[0][t] * d[0][t] >> 8;  xy += d[0][t] * d[1][t] >> 8;
+    }
+    r = xy / ((xx >> 12) + 1);
+    r = cl64(r, 1 << 14);
+    for (t = 0; t < c; t++) d[1][t] -= d[0][t] * r >> 12;
+  }
+  Fk(gp->nc, for (t = 0; t < c; t++) e += flog8(ABS(d[k][t]) + 256));
+  return e;
+}
+
+static void ols_recent(fl_mdl * m, grp * gp, int B) {
+  int c;
+  for (c = 0; c < (gp->nc == 2 ? 3 : 1); c++)
+    memset(gp->cf[c], 0, (sz) ((gp->nf + 1) * (gp->nf + 1)) * sizeof (i64));
+  ols_acc(m, gp, gp->cf, gp->nf, B, 0);
+}
+
+static void ols_block(fl_mdl * m, grp * gp) {
+  int B = gp->bl, bm = 1 << m->c.ob, end, sw = 0;
+  gp->at += B;
+  end = gp->at == bm;
+  if (end) gp->at = 0;
+  ols_load(m, gp, (end ? bm : B) + gp->n + 1);
+  if (gp->cmp) gp->acc += ols_cost(m, gp, 0, B) - ols_cost(m, gp, 1, B);
+  if (gp->start) ols_acc(m, gp, gp->cv, gp->n, B, end ? m->c.ol : 0);
+  else if (end) ols_acc(m, gp, gp->cv, gp->n, bm, m->c.ol);
+  if (gp->cmp && end) {
+    gp->bal += (gp->acc * 64 * FSTEP / (gp->nc * bm) - gp->bal) >> FES;
+    gp->acc = 0;  gp->cmp = 0;
+    if (gp->bal > (gp->fast ? -FDOWN : FUP)) {
+      gp->fast ^= 1;  gp->bal = 0;  gp->per = 0;  sw = 1;
+      gp->bl = gp->fast ? 1 << FB : bm;
+    }
+  }
+  if (gp->fast) {
+    if (sw) ols_recent(m, gp, bm);
+    else ols_acc(m, gp, gp->cf, gp->nf, B, FL);
+    ols_fit(m, gp, gp->cf, gp->nf, 0);
+  } else ols_fit(m, gp, gp->cv, gp->n, 0);
+  if (gp->start) {
+    if (!--gp->start) gp->bl = bm;
+  } else if (end && ++gp->per == FPER) {
+    gp->per = 0;  gp->cmp = 1;
+    if (!gp->fast) ols_recent(m, gp, bm);
+    ols_fit(m, gp, gp->fast ? gp->cv : gp->cf, gp->fast ? gp->n : gp->nf, 1);
+  }
 }
 
 static void gsolve(fl_mdl * m, knd * g) {
@@ -532,9 +616,11 @@ fl_mdl * fl_mdl_new(const fl_cfg * c, int nch, int bps) {
     grp * gp = m->g + g;
     gp->nc = 1 + (PAIRS[nch] >> k & 1);
     gp->n = gp->nc == 2 ? c->on : c->o1;
-    gp->c0 = k;
+    gp->nf = MIN(gp->n, FO);
+    gp->c0 = k;  gp->start = FSTART;  gp->bl = 1 << FB;
     Fi(gp->nc == 2 ? 3 : 1,
-      gp->cv[i] = xcalloc((sz) (gp->n + 1) * (sz) (gp->n + 1), sizeof (i64)));
+      gp->cv[i] = xcalloc((sz) (gp->n + 1) * (sz) (gp->n + 1), sizeof (i64));
+      gp->cf[i] = xcalloc((sz) (gp->nf + 1) * (sz) (gp->nf + 1), sizeof (i64)));
     Fi(3, gp->kd[i].lr = -1;  gp->kd[i].n = NS + 1 + (i > 0));
     Fj(gp->nc,
       chs * s = m->ch + k++;
@@ -563,7 +649,7 @@ void fl_mdl_free(fl_mdl * m) {
   if (!m) return;
   Fk(m->nch,
     Fi(NS, xfree(m->ch[k].f[i].w);  xfree(m->ch[k].f[i].h));
-    Fi(3, xfree(m->g[k].cv[i])));
+    Fi(3, xfree(m->g[k].cv[i]);  xfree(m->g[k].cf[i])));
   xfree(m->t1);  xfree(m->t2);
   xfree(m);
 }
@@ -595,11 +681,6 @@ static INLINE int mbit(fl_rc * c, u32 ** cs, int n, i32 * w, int bit) {
   Fi(n, w[i] = CLAMP(w[i] + ((st[i] * err) >> 14), -WMX, WMX);
         *cs[i] = rc_adapt_packed(*cs[i], GLIM, bit));
   return bit;
-}
-
-static INLINE int flog8(i64 v) {
-  int n = ilogp((uint64_t) v);
-  return n < 4 ? (int) v : n * 8 + (int) ((v >> (n - 4)) & 7);
 }
 
 static INLINE void gacc(knd * g, const i32 * xs, i32 es) {
@@ -828,7 +909,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     Fj(NS, if (s->f[j].n) u = nl_upd(s->f + j, u));
   }
   gp->k = (gp->k + 1) & 255;
-  if (++gp->fill == 1 << m->c.ob) {
+  if (++gp->fill == gp->bl) {
     gp->fill = 0;
     ols_block(m, gp);
   }
