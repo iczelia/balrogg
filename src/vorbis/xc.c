@@ -253,7 +253,7 @@ void vbx_bind(vbx * m, rc_enc * e, rc_dec * d) {
   if (m->mem.p) return;
   if (e) rc_enc_bits(e, (uint64_t) m->szk, 3);
   else m->szk = (int) rc_dec_bits(d, 3);
-  m->szk = MIN(m->szk, XL_SZK);
+  FATAL_UNLESS(m->szk <= XL_SZK, "vorbis: invalid model size");
   xl_open(m);
 }
 

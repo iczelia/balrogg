@@ -114,6 +114,10 @@ static void join_pkt(blr_file * input, const pg_t * pg, int i, int z, sz off,
   }
 }
 
+static void rc_exact(rc_dec * d, const char * in) {
+  FATAL_UNLESS(rc_dec_exact(d), "%s: invalid stream length", in);
+}
+
 static void replay(blr_file * o, sz off, sz len, u32 serial) {
   u8 * buf = xmalloc(BLR_IO_CHUNK);
   sz at = 0;
@@ -290,6 +294,7 @@ static int enc_links(blr_file * input, const char * in, int cfg,
 
   while (at < len) {
     ogg_page p;
+    FATAL_UNLESS(np < INT_MAX, "%s: too many Ogg pages", in);
     pg = xgrow(pg, &cap, (sz) np + 1, sizeof *pg, 64);
     got = ogg_read(input, at, &p, page);
     FATAL_UNLESS(got != 0, "%s: no Ogg page at %lu", in, (unsigned long) at);
@@ -665,6 +670,7 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
                    "%s: page count extends past end of stream", in);
     }
     FATAL_UNLESS(!cont, "%s: link ends in a continued packet", in);
+    rc_exact(&dt, in);  rc_exact(&dm, in);  rc_exact(&db, in);
     vb_endlink(&v);
     if (v.nsu > had) cur = (int) v.nsu - 1;
     progress_base += dt.len + dm.len + db.len;
@@ -695,6 +701,7 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
   }
   FATAL_UNLESS(si == s0 + ns, "%s: %lu unused streams", in,
                (unsigned long) (s0 + ns - si));
+  rc_exact(&d0, in);
   xfree(rec);  xfree(keep);  xfree(pagebuf);  xfree(jb);  xfree(page);
   mdl_free(&lrep);  mdl_free(&hrep);
   vb_free(&v);  ogg_hdr_free(&h);
