@@ -66,6 +66,7 @@ typedef struct {
   uint64_t gd, cum;
   u32 pseq, npz;
   int ogg, cont;
+  sz budget;
   fqueue q;
 } fx;
 
@@ -315,11 +316,12 @@ static int stereo_ok(fl_blk * k) {
 }
 
 static sz frame_at(fx * x, const u8 * b, sz n, sz * len) {
-  sz m;
+  sz m, used;
   *len = 0;
-  if (x->bps < 4) return 0;
+  if (x->bps < 4 || !x->budget) return 0;
   need_side(x);
-  m = fl_parse(&x->k, b, n, x->bps);
+  m = fl_scan(&x->k, b, n, x->bps, &used, 0);
+  x->budget -= MIN(used, x->budget);
   if (!m) return 0;
   *len = m;
   if (!fl_modelable(&x->k) || !stereo_ok(&x->k)) return 0;
@@ -409,14 +411,16 @@ static int native_valid(blr_file * f, sz at) {
 
 static sz resync(fx * x, sz at) {
   sz len = x->in->len;
-  for (at++; at + 6 <= len;) {
+  for (at++; at + 6 <= len && x->budget;) {
     sz n = MIN(FL_PEEK, len - at), lim = n < FL_PEEK ? n - 1 : n / 2, j;
     const u8 * b = see(x, at, n);
     for (j = 0; j < lim; j++) {
+      sz used, m;
       if (b[j] != 0xFF || (b[j + 1] & 0xFE) != 0xF8) continue;
-      if (fl_parse(&x->k, b + j, n - j, x->bps) && !x->k.f.bad8 &&
-          !x->k.f.bad16)
-        return at + j;
+      m = fl_scan(&x->k, b + j, n - j, x->bps, &used, 1);
+      x->budget -= MIN(used, x->budget);
+      if (m) return at + j;
+      if (!x->budget) return len;
     }
     at += lim;
   }
@@ -781,6 +785,7 @@ int flac_pack(const char * in, const char * out, int cfg) {
   x = xmalloc(sizeof *x);
   fx_init(x, cfg);
   x->in = f;  x->kind = kind;  x->path = in;
+  x->budget = MIN(f->len, SIZE_MAX / 128) * 64 + ((sz) 1 << 26);
   x->out = bf_open(out, 1);
   put_head(h, FE_CODE | ogg, cfg, len);
   bf_write(x->out, 0, h, FLA_HDR);

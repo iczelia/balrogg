@@ -27,6 +27,12 @@ v1.9 (unreleased)
 - Files with names of over 239 bytes can be coded.
 - On DOS and Windows 95, a failed -f replace keeps the new output under its
   temporary name.
+- Some Speex files gave archives that could not be decoded.
+- The 7-Zip plugin could make archives of MP3 files over 256 MiB that could not
+  be extracted.
+- Vorbis files with over 8 channels crashed at -17 to -20.
+- Crafted archives and files can no longer make MOD, IT, Theora or FLAC coding
+  run for minutes.
 - Add blr_encode_packets and blr_decode_packets for Vorbis and Opus packets
   without a container.
 - Interrupting a run no longer leaves an empty temporary file.

@@ -21,6 +21,7 @@
 typedef struct l12_mdl l12_mdl;
 
 int l12_cfg_known(int cfg);
+void l12_tables_init(void);
 l12_mdl * l12_mdl_new(int cfg, rc_enc * e, rc_dec * d);
 void l12_mdl_free(l12_mdl * m);
 u32 l12_mdl_num(l12_mdl * m, int slot, int nb, u32 v);

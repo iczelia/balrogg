@@ -175,7 +175,7 @@ int l12_cfg_known(int cfg) { return cfg >= 0 && cfg < (int) ARRAY_LEN(CFGS); }
 
 l12_tabs l12_tab;
 
-static void tables(void) {
+void l12_tables_init(void) {
   static const u32 CB[3] = { 2147483648u, 1704458901u, 1352829926u };
   static const u32 CBI[3] = { 1073741824u, 1352829926u, 1704458901u };
   static int done;
@@ -1018,7 +1018,7 @@ static void ws_init(wset * w, sz n, int nx, int nc, int one) {
 l12_mdl * l12_mdl_new(int cfg, rc_enc * e, rc_dec * d) {
   l12_mdl * m = xcalloc(1, sizeof *m);
   int i, j, k;
-  tables();
+  l12_tables_init();
   m->avx2 = blr_cpu_avx2();
   m->c = CFGS[cfg];  m->e = e;  m->d = d;
   m->lr = 164;

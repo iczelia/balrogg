@@ -291,12 +291,14 @@ static int sub_parse(br * r, fl_sub * s, int bps, u32 bs, i32 * sig,
   return 1;
 }
 
-sz fl_parse(fl_blk * k, const u8 * b, sz n, int si_bps) {
+static sz parse(fl_blk * k, const u8 * b, sz n, int si_bps, sz * used,
+                int strict) {
   fl_frame * f = &k->f;
   br r;
   sz at;
   int c, u;
   uint64_t num;
+  if (used) *used = 0;
   if (n < 6 || b[0] != 0xFF || (b[1] & 0xFE) != 0xF8) return 0;
   f->strat = b[1] & 1;
   f->bsc = b[2] >> 4;  f->src = b[2] & 15;
@@ -328,11 +330,14 @@ sz fl_parse(fl_blk * k, const u8 * b, sz n, int si_bps) {
   f->crc8 = b[at];
   f->bad8 = fl_crc8(b, at) != f->crc8;
   at++;
+  if (strict && f->bad8) return 0;
   r.b = b;  r.n = n;  r.pos = at * 8;  r.bad = 0;
   for (c = 0; c < f->nch; c++)
     if (!sub_parse(&r, f->sub + c, fl_sub_bps(f, c), f->bs, k->sig[c],
                    k->res[c], k->rice[c], k->esc[c]))
-      return 0;
+      break;
+  if (used) *used = r.pos >> 3;
+  if (c < f->nch) return 0;
   if (r.pos & 7) {
     int pad = 8 - (int) (r.pos & 7);
     if (br_get(&r, pad)) return 0;
@@ -342,7 +347,16 @@ sz fl_parse(fl_blk * k, const u8 * b, sz n, int si_bps) {
   f->crc16 = (u16) rd16be(b + at);
   f->bad16 = fl_crc16(0, b, at) != f->crc16;
   f->len = at + 2;
-  return f->len;
+  return strict && f->bad16 ? 0 : f->len;
+}
+
+sz fl_parse(fl_blk * k, const u8 * b, sz n, int si_bps) {
+  return parse(k, b, n, si_bps, NULL, 0);
+}
+
+sz fl_scan(fl_blk * k, const u8 * b, sz n, int si_bps, sz * used,
+           int strict) {
+  return parse(k, b, n, si_bps, used, strict);
 }
 
 int fl_modelable(fl_blk * k) {

@@ -16,6 +16,7 @@
 #include "fmt/arc.h"
 #include "coder/rc.h"
 #include "mp3/z.h"
+#include "mp3/l12m.h"
 
 #define MPA_HDR     ARC_MP3HDR
 #define MPA_MAX     (MPA_HDR + ARC_SUMLEN)
@@ -306,7 +307,9 @@ static void mp_prepare(int code) {
   mp_done = 1;
 }
 
-void mp3_tables_init(void) { mp_prepare(0);  mp3z_tables_init(); }
+void mp3_tables_init(void) {
+  mp_prepare(0);  mp3z_tables_init();  l12_tables_init();
+}
 
 enum { S_RAW, S_HEAD, S_SIDE, S_CRC, S_GAP, S_MAIN, S_TAIL, S_N };
 enum { F_MDB, F_PRIV, F_SCFSI, F_P23, F_BV, F_GG, F_SC, F_WS, F_BT, F_MIX,
@@ -1903,47 +1906,18 @@ static void store(blr_file * fi, blr_file * fo) {
   bf_copy(fo, fi, 0, fi->len);
 }
 
-static char * temp_path(const char * out, int c) {
-  sz n = strlen(out), dot = n, i;
-  char * t = xmalloc(n + 5);
-  int k;
-  for (i = n; i > 0 && out[i - 1] != '/' && out[i - 1] != '\\' &&
-              out[i - 1] != ':'; i--)
-    if (out[i - 1] == '.') { dot = i - 1;  break; }
-  memcpy(t, out, dot);
-  for (k = -1; k < 10; k++) {
-    u8 x;
-    sz j;
-    int same = 1;
-    if (k < 0) sprintf(t + dot, ".b%c", c);
-    else sprintf(t + dot, ".b%c%d", c, k);
-    if (strlen(t) != n) same = 0;
-    for (j = dot; j < n && same; j++)
-      same = (t[j] | 0x20) == (out[j] | 0x20);
-    if (same) continue;
-    if (bf_peek(t, &x, 0, NULL) < 0) break;
-  }
-  return t;
-}
-
 static int pack_f(blr_file * fi, blr_file * fo, const char * in,
                   const char * out, int cfg);
 
 #define MP_ALT_HEAP ((sz) 1 << 26)
 
 static void pack_alt(blr_file * fi, blr_file * fo, const char * in,
-                     const char * out, int c, int cfg) {
-  char * tp = NULL;
-  blr_file * t;
-  if (bf_virtual(out) || fi->len <= MP_ALT_HEAP) t = bf_heap();
-  else {
-    tp = temp_path(out, c);
-    bf_doom_temp(tp, 1);  t = bf_open(tp, 1);
-  }
-  pack_f(fi, t, in, tp ? tp : out, cfg);
+                     const char * out, int cfg) {
+  blr_file * t = bf_virtual(out) || fi->len <= MP_ALT_HEAP ? bf_heap()
+                                                           : bf_scratch(out);
+  pack_f(fi, t, in, t->tmp ? t->tmp : out, cfg);
   if (t->len < fo->len) { bf_resize(fo, 0);  bf_copy(fo, t, 0, t->len); }
   bf_close(t);
-  if (tp) { remove(tp);  bf_doom_temp(tp, 0);  xfree(tp); }
 }
 
 #define MP_JUNK 32
@@ -1993,7 +1967,7 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
   if (rc) store(fi, fo);
   if (rc || (junk > (long) (len / MP_JUNK) &&
              run_bytes(fi) > (u64) (len - (sz) junk + len / MP_MORE)))
-    pack_alt(fi, fo, in, out, 'f', MP_FALLBACK);
+    pack_alt(fi, fo, in, out, MP_FALLBACK);
   return BLR_EXIT_OK;
 }
 
@@ -2015,7 +1989,7 @@ static int pack_choose(blr_file * fi, blr_file * fo, const char * in,
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
   int alt = (u64) fi->len <= (u64) c->nm << 15;
   pack_f(fi, fo, in, out, MP_CFG0 + c->nb);
-  if (alt) pack_alt(fi, fo, in, out, 'q', MP_CFG0 + c->ns);
+  if (alt) pack_alt(fi, fo, in, out, MP_CFG0 + c->ns);
   return BLR_EXIT_OK;
 }
 
@@ -2144,7 +2118,8 @@ static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
       s[i].len = (sz) (v >> 2);
       s[i].nfr = s[i].run == SEG_RUN ? (u32) fget_var(&ci, in) : 0;
       s[i].freeb = s[i].run == SEG_RUN ? (u32) fget_var(&ci, in) : 0;
-      FATAL_UNLESS(s[i].nfr <= s[i].len, "%s: invalid segment table", in);
+      FATAL_UNLESS(s[i].nfr <= s[i].len && s[i].freeb < MP_MAXFREE,
+                   "%s: invalid segment table", in);
       wl += s[i].len);
     FATAL_UNLESS(wl && wl <= n - pos, "%s: invalid segment table", in);
     memset(t, 0, wl + 8);

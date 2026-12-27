@@ -67,6 +67,8 @@ int fl_nch(int chc);
 int fl_bps_of(int ssc, int si_bps);
 
 sz fl_parse(fl_blk * k, const u8 * b, sz n, int si_bps);
+sz fl_scan(fl_blk * k, const u8 * b, sz n, int si_bps, sz * used,
+           int strict);
 int fl_modelable(fl_blk * k);
 void fl_stereo(fl_blk * k, int fwd);
 int fl_residual(const fl_sub * s, const i32 * sig, u32 bs, i32 * res);

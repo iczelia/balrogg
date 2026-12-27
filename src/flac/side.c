@@ -282,8 +282,8 @@ static void code_sub(fl_side * S, fl_rc * rc, fl_frame * f, int c) {
       pr = d >= 0 ? pr * ((i64) 1 << d) : pr >> -d;
       pr = CLAMP(pr, lo, hi);
     }
-    s->coef[j] = (i32) pr + gnum(rc, &S->cf[have][MIN(j, 7)], 0,
-                                 s->coef[j] - (i32) pr);
+    s->coef[j] = (i32) ((u32) pr + (u32) gnum(rc, &S->cf[have][MIN(j, 7)], 0,
+                                              s->coef[j] - (i32) pr));
     if (rc->d)
       FATAL_UNLESS(s->coef[j] >= lo && s->coef[j] <= hi,
                    "corrupt FLAC coefficient"));

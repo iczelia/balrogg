@@ -82,6 +82,8 @@ static const struct { const char * name, * msg, * msg32; } ARCREG[] = {
   { "f04-claims-4g-of-padding.blr", "corrupt FLAC archive",
     "too large for this build" },
   { "f05-order-past-block.blr", "corrupt FLAC fixed order", NULL },
+  { "f07-coef-overflow.blr", "corrupt FLAC coefficient", NULL },
+  { "m07-free-bytes-overflow.blr", "invalid segment table", NULL },
   { "k01-mod-claims-64m.blr", "corrupt MOD archive", NULL },
   { "k02-xm-claims-64m.blr", "corrupt IT archive", NULL },
   { "k03-s3m-clip-of-empty-sample.blr", "corrupt IT archive", NULL },
