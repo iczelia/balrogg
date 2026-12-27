@@ -112,6 +112,18 @@ int bf_peek(const char * path, u8 * b, sz max, uint64_t * size) {
   return (int) n;
 }
 
+#if !defined(BLR_WIN32) && !defined(BLR_DOS) && defined(S_ISLNK)
+static int std_alias(const char * path) {
+  struct stat a, b;
+  if (lstat(path, &a) || !S_ISLNK(a.st_mode) || stat(path, &a) ||
+      !S_ISREG(a.st_mode) || fstat(1, &b))
+    return 0;
+  return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+#elif !defined(BLR_WIN32)
+static int std_alias(const char * path) { (void) path;  return 0; }
+#endif
+
 static int disk_regular(const char * path) {
 #ifdef BLR_WIN32
   HANDLE h = blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -123,7 +135,7 @@ static int disk_regular(const char * path) {
   return r;
 #else
   struct stat st;
-  return !stat(path, &st) && S_ISREG(st.st_mode);
+  return !stat(path, &st) && S_ISREG(st.st_mode) && !std_alias(path);
 #endif
 }
 
@@ -142,7 +154,7 @@ static int disk_special(const char * path) {
   return r;
 #else
   struct stat st;
-  return !stat(path, &st) && !S_ISREG(st.st_mode);
+  return !stat(path, &st) && (!S_ISREG(st.st_mode) || std_alias(path));
 #endif
 }
 
@@ -279,12 +291,16 @@ blr_file * bf_open(const char * path, int write) {
   FATAL_UNLESS(len <= SIZE_MAX, "%s is too large for this build", path);
   f = new_file(h, write, (sz) len);
 #else
-  FILE * h = fopen(path, !write ? "rb" : disk_special(path) ? "wb" : "w+b");
+  int alias = write && std_alias(path), fd = alias ? dup(1) : -1;
+  FILE * h = alias ? (fd < 0 ? NULL : fdopen(fd, "wb"))
+           : fopen(path, !write ? "rb" : disk_special(path) ? "wb" : "w+b");
   off_t len;
-  if (!h)
+  if (!h) {
+    if (fd >= 0) close(fd);
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
+  }
   blr_res_add(BR_FILE, h, 0);
-  if (fseeko(h, 0, SEEK_END) || (len = ftello(h)) < 0) {
+  if (alias || fseeko(h, 0, SEEK_END) || (len = ftello(h)) < 0) {
     if (!write) FATAL_CODE(BLR_EXIT_IO, "cannot size %s", path);
     f = new_file(h, write, 0);  f->pipe = f->nomap = 1;
     doom_made(path, f->handle);
@@ -392,6 +408,7 @@ static int size_file(blr_file * f, sz len) {
     }
     f->disklen = len;  return 1;
   }
+  if (f->pipe) return len == f->disklen;
 #ifdef BLR_WIN32
   seek_file(f, len);
   if (!SetEndOfFile(f->handle)) return 0;

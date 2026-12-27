@@ -760,6 +760,47 @@ static void special_ok(const char * in, const char * what, int scratch) {
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
+static int shell_rc(const char * cmd) {
+  int st = system(cmd);
+  return st == -1 || !WIFEXITED(st) ? -1 : WEXITSTATUS(st);
+}
+
+static void stdout_alias(const char * in) {
+  char cmd[8192];
+  const char * arc = xt_tmp("so.blr"), * arc2 = xt_tmp("so2.blr");
+  const char * out = xt_tmp("so.out"), * log = xt_tmp("so.log");
+  u8 * a, * b;
+  sz n, m;
+  int k;
+  sprintf(cmd, "\"%s\" -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary, in, arc, log);
+  if (shell_rc(cmd)) { CHECK(0, "encode for /dev/stdout");  return; }
+  sprintf(cmd, "{ \"%s\" -2 e \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; "
+               "} | cat > \"%s\"", xt_binary, in, log, out, arc2);
+  k = shell_rc(cmd);
+  a = slurp(out, &n);
+  CHECK(!k && a && n >= 2 && a[0] == '0' && a[1] == '\n' &&
+        xt_same_file(arc, arc2), "an encode writes its archive through a pipe");
+  xfree(a);
+  xt_unlink(arc2);
+  sprintf(cmd, "\"%s\" -2 e \"%s\" /dev/stdout 2> \"%s\" > \"%s\"",
+          xt_binary, in, log, arc2);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
+        "an encode to /dev/stdout redirected to a file");
+  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout 2> \"%s\" > \"%s\"",
+          xt_binary, arc, log, out);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
+        "a decode to /dev/stdout redirected to a file");
+  spew(out, (const u8 *) "head", 4);
+  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout 2> \"%s\" >> \"%s\"",
+          xt_binary, arc, log, out);
+  k = shell_rc(cmd);
+  a = slurp(out, &n);  b = slurp(in, &m);
+  CHECK(!k && a && b && n == m + 4 && !memcmp(a, "head", 4) &&
+        !memcmp(a + 4, b, m), "a decode to /dev/stdout appends with >>");
+  xfree(a);  xfree(b);
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
+}
+
 static void reader_quits(const char * in) {
   struct timespec ms = { 0, 1000000L };
   char args[8192], c;
@@ -2139,6 +2180,7 @@ static void t_special(void) {
   ob_put(&o, a, na);
   spew(in, o.b, o.n);
   reader_quits(in);
+  stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
 #endif
 }

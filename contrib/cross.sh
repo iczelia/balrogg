@@ -33,14 +33,16 @@ emulator() {
 }
 
 archives() {
-  rm -rf "$1";  mkdir -p "$1"
+  rm -rf "$1";  mkdir -p "$1";  bad=0
   for l in $levels; do
     for f in "$src"/tests/data/*; do
       n=$(basename "$f")
-      $2 -"$l" e "$f" "$1/$l-$n.blr" > /dev/null 2>&1 || echo "encode -$l $n failed" >&2
+      $2 -"$l" e "$f" "$1/$l-$n.blr" > /dev/null 2>&1 \
+        || { echo "encode -$l $n failed" >&2;  bad=1; }
     done
   done
-  (cd "$1" && cksum ./*.blr) > "$1.sum"
+  (cd "$1" && cksum ./*.blr) > "$1.sum" 2> /dev/null
+  [ $bad -eq 0 ] && [ -s "$1.sum" ]
 }
 
 build() {
@@ -63,7 +65,8 @@ build() {
 }
 
 build native "" || exit 1
-archives "$out/native/arc" "$out/native/balrogg"
+archives "$out/native/arc" "$out/native/balrogg" \
+  || { echo "native: encodes failed";  exit 1; }
 status=0
 for t in "$@"; do
   case $t in win95) h=i686-w64-mingw32 ;; *) h=$t ;; esac
@@ -84,8 +87,9 @@ for t in "$@"; do
       make -C "$d" check LOG_COMPILER="$run" BLR_TEST_BINARY="$d/run" > "$d/check.log" 2>&1
       rc=$?;  bin="$d/run" ;;
   esac
-  archives "$d/arc" "$bin"
-  if [ $rc -ne 0 ]; then echo "$t: tests failed, see $d/check.log";  status=1;
+  archives "$d/arc" "$bin" || rc=-1
+  if [ $rc -eq -1 ]; then echo "$t: encodes failed";  status=1;
+  elif [ $rc -ne 0 ]; then echo "$t: tests failed, see $d/check.log";  status=1;
   elif ! cmp -s "$out/native/arc.sum" "$d/arc.sum"; then echo "$t: archives differ from native";  status=1;
   else echo "$t: tests passed, archives identical to native"; fi
 done

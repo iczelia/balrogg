@@ -27,6 +27,12 @@ if [ -z "$sz" ]; then
   done
 fi
 [ -n "$sz" ] && [ -x "$sz" ] || { echo "check-7z: no 7z; skipped"; exit 77; }
+r=$(readlink -f "$sz" 2>/dev/null) && [ -n "$r" ] && sz=$r
+if [ "$(head -c 2 "$sz")" = "#!" ]; then
+  r=$(sed -n 's|^[[:space:]]*exec[[:space:]]*"\{0,1\}\(/[^" ]*\).*|\1|p' "$sz" |
+      head -n 1)
+  [ -n "$r" ] && [ -x "$r" ] && sz=$r
+fi
 so=$build/balrogg.so
 [ -f "$so" ] || so=$build/balrogg.dll
 [ -f "$so" ] || { echo "check-7z: build the codec first (make plugin)"; exit 1; }

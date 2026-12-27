@@ -370,11 +370,14 @@ int main(int argc, char ** argv) {
     if (getenv("BLR_FRAME_STATS"))
       fprintf(stderr, "t_frame: %lu bytes to %lu, %lu candidates, %lu raw\n",
               (unsigned long) in.n, (unsigned long) out.n, n_coded, n_raw);
-    if (e) { fprintf(stderr, "t_frame: %s\n", msg);  return 1; }
-    if (!(f = fopen(argv[3], "wb")) || fwrite(out.b, 1, out.n, f) != out.n ||
-        fclose(f)) return 3;
+    if (e) { fprintf(stderr, "t_frame: %s\n", msg);  e = 1; }
+    else if (!(f = fopen(argv[3], "wb"))) e = 3;
+    else {
+      if (fwrite(out.b, 1, out.n, f) != out.n) e = 3;
+      if (fclose(f)) e = 3;
+    }
     free(in.b);  free(out.b);
-    return 0;
+    return e;
   }
   if (!data || !*data) {
     fprintf(stderr, "t_frame: BLR_TEST_DATA must be set\n");
