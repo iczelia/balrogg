@@ -116,6 +116,8 @@ typedef struct {
 
 #if defined(BLR_THREADS) && defined(__GNUC__)
 #define OREC_TLS __thread
+#elif defined(BLR_THREADS) && defined(_MSC_VER)
+#define OREC_TLS __declspec(thread)
 #else
 #define OREC_TLS
 #endif

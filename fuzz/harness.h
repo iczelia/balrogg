@@ -5,6 +5,7 @@
 #include "sys/file.h"
 #include "sys/map.h"
 #include "fmt/ogg.h"
+#include "sys/op.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -24,7 +25,19 @@
 #endif
 #endif
 #ifdef FZ_ASAN
+#if defined(__has_include)
+#if __has_include(<sanitizer/allocator_interface.h>)
+#define FZ_ALLOC_H 1
+#endif
+#endif
+#ifdef FZ_ALLOC_H
 #include <sanitizer/allocator_interface.h>
+#else
+size_t __sanitizer_get_allocated_size(const volatile void * p);
+int __sanitizer_get_ownership(const volatile void * p);
+int __sanitizer_install_malloc_and_free_hooks(
+    void (*m)(const volatile void *, size_t), void (*f)(const volatile void *));
+#endif
 #include <sanitizer/common_interface_defs.h>
 #endif
 
@@ -148,6 +161,7 @@ static long fz_env(const char * name, long def) {
 static void fz_paths(void) {
   const char * dir;
   if (FZ_DIR[0]) return;
+  blr_init();
   dir = getenv("TMPDIR");
   if (!dir || !*dir) dir = "/tmp";
   snprintf(FZ_DIR, sizeof FZ_DIR, "%s/blrfz-%s-%ld", dir, FZ_TAG,
