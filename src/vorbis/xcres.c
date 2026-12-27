@@ -27,6 +27,7 @@
 #define XF_RATE  2
 #define XS_RAMP  8
 #define XC_HRD   8
+#define XX_HIT   96
 #define XK_FAR   (1 << 30)
 #define XK_SAME  3
 #define XC_SG(v) ((u32) ((v) < 0) + 2 * (u32) ((v) > 0))
@@ -238,8 +239,10 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
   const int lpq = m->pq[bf][c][j], qpv = (int) XC_LV(MAX(cu[0], lpq)),
             rem = g->psz - g->posp - (int) k,
             rq = (rem > 1) + (rem > 2) + (rem > 4) + (rem > 8) + (rem > 16);
-  int64_t want = 0, wt = 0;
-  int dr = 0, dt = 0, rk, hq = XC_NOHQ, nz, dv = 0, i, kv = 0, sq = 15;
+  const i32 * xa = g->xr[c] >= 0 ? m->acc[g->xr[c]] + j : NULL;
+  int64_t want = 0, wt = 0, kvv = 0;
+  int dr = 0, dt = 0, rk, hq = XC_NOHQ, nz, dv = 0, i, kv = 0, sq = 15,
+      rf = 0, dq = 0;
   int64_t giv = 0;
   i16 st[XC_NI];
   u32 cs[XC_NS], * l[XC_NC];
@@ -252,11 +255,18 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
       if (m->snc == XC_SNC) giv = vbx_iv[MIN(gf, XC_GLN - 1)];
     }
   }
-  if (m->kn) {
+  if (xa) {
+    dq = rdiv((int64_t) xa[0] - e0, B);
+    if (m->hx[c] >= XX_HIT && (!m->kn || m->hx[c] >= m->hr)) rf = 2;
+  }
+  if (rf) {
+    kvv = xa[0];  want = kvv - e0;  dr = dq;  hq = m->hx[c] * 3 >> 6;
+  } else if (m->kn) {
     const int kk = m->kcur, kn = m->kbn[kk];
     kv = bin < kn ? m->kb[kk][c * kn + bin] : 0;
-    want = (int64_t) kv * XK_ONE - e0;
-    dr = rdiv(want, B);  hq = m->hr * 3 >> 6;
+    kvv = (int64_t) kv * XK_ONE;
+    want = kvv - e0;
+    dr = rdiv(want, B);  hq = m->hr * 3 >> 6;  rf = 1;
   } else if (m->pcok) {
     want = wt;  dr = dt;  hq = 16 + sq;
   }
@@ -266,7 +276,7 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
   l[2] = LINE(2, l0 | lp << 6 | XK_LV(m->rm[c][j]) << 12);
   l[3] = LINE(3, (u32) rq | nq << 3 | XC_LV(g->mxp + XC_Z0) << 6);
   l[4] = LINE(4, (u32) (rk + 16) | (u32) hq << 5);
-  if (giv && !(m->kn && hq >= XC_HQSEL)) {
+  if (giv && !(rf && hq >= XC_HQSEL)) {
     const int ex = two && !oj
                  ? rdiv((int64_t) m->acc[oc][j] - m->pc[oc][bin], B) : 0;
     l[4] = LINE(4, (u32) (CLAMP(dt, -15, 15) + 16) | (u32) (16 + sq) << 5 |
@@ -285,14 +295,14 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
   memcpy(st + 32, m->pl[c] + j - 1, 3 * sizeof *st);
   st[35] = (i16) (m->pcok ? vbx_lvl(wt) + XC_Z0 : XC_Z0);
   st[36] = (i16) (two ? m->pl[oc][j] : XC_Z0);
-  st[37] = (i16) (m->kn ? vbx_lvl(want) + XC_Z0 : XC_Z0);
-  st[38] = (i16) (m->kn ? vbx_lvl((int64_t) kv * XK_ONE) + XC_Z0 : XC_Z0);
+  st[37] = (i16) (rf ? vbx_lvl(want) + XC_Z0 : XC_Z0);
+  st[38] = (i16) (rf ? vbx_lvl(kvv) + XC_Z0 : XC_Z0);
   st[39] = 0;
   if (rc[0] & XF_Z) {
     cs[0] = (B->id & 15) * 64 + ((u32) bin >> 3 & 63) + cbo;
     cs[1] = ((u32) (((pz + 2048) >> 7) * 32 + qpv) & 1023) + cbo;
     cs[2] = (u32) (hq * 32 + CLAMP(rk, -7, 7) + 8) + cbo;
-    if (m->kn && hq >= XC_HQSEL) cs[1] = cs[2];
+    if (rf && hq >= XC_HQSEL) cs[1] = cs[2];
     if (giv) {
       const int pq = XC_SQ(vbx_z(B->del - 2 * wt, giv)) -
                      XC_SQ(vbx_z(-B->del - 2 * wt, giv));
@@ -321,7 +331,10 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
           if (++nzn == 4) nz4 = nzs;
         }
       if (nzn < 4) nz4 = nzs;
-      if (m->kn) {
+      if (rf == 2) {
+        Fi(4, ak |= XC_AG(ac[-1 - i], xa[-1 - i]) << 2 * i);
+        ak |= XC_SG(kvv) << 8 | 1u << 10;
+      } else if (rf) {
         const int kk = m->kcur, kn = m->kbn[kk];
         const i8 * kb = m->kb[kk] + c * kn + bin;
         Fi(4, if (bin - 1 - i >= 0 && bin - 1 - i < kn)
@@ -334,7 +347,7 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
                                (u32) MIN(g->pass, 3) << 16 | 3u << 20);
       c5[3] = vbx_h2((u32) cb, nz4 | (u32) MIN(nzn, 4) << 4 | sa << 8 | so << 10 |
                                4u << 20);
-      c5[4] = m->kn ? vbx_h2((u32) cb, ak | (u32) hq << 12 | 5u << 20)
+      c5[4] = rf ? vbx_h2((u32) cb, ak | (u32) hq << 12 | 5u << 20)
                     : vbx_h2(base, d[1] | d[2] << 4 | 5u << 28);
       c5[5] = hq != XC_NOHQ
             ? vbx_h2(base, tq | (u32) hq << 4 | XC_SG(want) << 8 | 7u << 20)
@@ -361,7 +374,7 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
       if (giv) {
         const u32 x = XC_SG(wt) | (u32) MIN(ABS(dt), 7) << 2 | (u32) sq << 5;
         c5[8] = vbx_h2((u32) cb, x | 13u << 20);
-        if (!(m->kn && hq >= XC_HQSEL)) c5[5] = vbx_h2(base, x | 14u << 20);
+        if (!(rf && hq >= XC_HQSEL)) c5[5] = vbx_h2(base, x | 14u << 20);
       }
       memset(ss, 0, sizeof ss);
       ss[XC_SN0] = (i16) (two ? m->sc[oc][j] : 0);
@@ -371,7 +384,7 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
       ss[XC_SN0 + 11] = m->ps[c][j - 1];  ss[XC_SN0 + 12] = m->ps[c][j + 1];
       ss[XC_SN0 + 13] = (i16) (two ? m->ps[oc][j] : 0);
       ss[XC_SN0 + 14] = 256;
-      ss[XC_SN0 + 15] = (i16) (!m->kn ? 0 : want < 0 ? -sk : sk);
+      ss[XC_SN0 + 15] = (i16) (!rf ? 0 : want < 0 ? -sk : sk);
       ss[XC_SN0 + 16] = s1[0];  ss[XC_SN0 + 17] = s2[0];
       ss[XC_SN0 + 18] = s1[-1];  ss[XC_SN0 + 19] = s1[1];
       if (giv) {
@@ -400,7 +413,7 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
       cs[1] = 1024 + ((u32) (((q + 2048) >> 7) * 32 + qpv) & 1023) + cbo;
       cs[2] = 1024 + (u32) (hq * 32 + CLAMP(rk * t - i, -3, 3) + 4 +
                             8 * MIN(i, 2)) + cbo;
-      if (m->kn && hq >= XC_HQSEL) cs[1] = cs[2];
+      if (rf && hq >= XC_HQSEL) cs[1] = cs[2];
       if (giv) {
         const int64_t d2 = 2 * wt;
         const int ta = neg ? XC_SQ(vbx_z(-(2 * mag + 1) * B->del - d2, giv))
@@ -415,8 +428,9 @@ static INLINE int digit(vbx * m, const xbook * B, const i16 * rc, xpart * g,
     }
     dv = neg ? -mag : mag;
   }
-  if (m->kn && (dv || dr))
+  if (rf == 1 && (dv || dr))
     m->hr += ((dv == dr ? 255 : 0) - m->hr) / XC_HRD;
+  if (xa && (dv || dq)) m->hx[c] += ((dv == dq ? 255 : 0) - m->hx[c]) / XC_HRD;
   return dv;
 }
 

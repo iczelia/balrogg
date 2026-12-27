@@ -198,7 +198,24 @@ static void lengths(io * z, vb_book * k) {
     }
     return;
   }
-  if (!tfld(z, F_SPARSE, 1, 1)) {
+  used = (int) tfld(z, F_SPARSE, 1, 1);
+  if (z->xch && !z->quiet && ent) {
+    const vb_setup * s = z->v->cur;
+    const u8 * ref = NULL;
+    const int sp = used;
+    xlens q;
+    for (cur = 0; s->bk + cur < k; cur++)
+      if (s->bk[cur].ent == ent) ref = s->bk[cur].len;
+    vbx_lens(&q, ent, k->dim > 1 ? MAX(lk1(ent, k->dim), 2) : ent, k->len, ref);
+    Fi(ent,
+      n = 0;
+      if (z->enc && (!sp || bget(z, 1))) n = bget(z, 5) + 1;
+      n = vbx_len(z->v->xc, &q, i, sp, n);
+      if (!z->enc) { if (sp) bput(z, 1, n != 0);  if (n) bput(z, 5, n - 1); }
+      k->len[i] = (u8) n);
+    return;
+  }
+  if (!used) {
     Fi(ent, k->len[i] = (u8) (fld(z, M_LEN, 5, 0) + 1));
     return;
   }
@@ -745,7 +762,7 @@ static void hdr(io * z, int which) {
 static void ioinit(io * z, vb_ctx * v, int enc, u8 * pkt, sz len) {
   sz i;
   z->enc = enc;  z->v = v;  z->b = pkt;  z->len = len;  z->pos = 0;
-  z->probe = z->rawpkt = z->replay = z->choices = z->acmh = z->quiet =
+  z->probe = z->rawpkt = z->replay = z->choices = z->acmh = z->xch = z->quiet =
     z->open = z->zero = z->wide = z->tail = 0;
   z->symbol = 0;
   z->cmap = NULL;  z->rch = 0;
@@ -756,6 +773,7 @@ void vb_hdr_enc(vb_ctx * v, rc_enc * e, int which, const u8 * pkt, sz len) {
   io z;
   ioinit(&z, v, 1, (u8 *) pkt, len);  z.e[S_BULK] = e;
   if (v->acm && which != 1) { z.acmh = 1;  vba_bind(v->acm, vba_code, &z); }
+  if (v->xc && which != 1) { z.xch = 1;  vbx_bind(v->xc, e, NULL); }
   hdr(&z, which);
 }
 
@@ -763,6 +781,7 @@ void vb_hdr_dec(vb_ctx * v, rc_dec * d, int which, u8 * pkt, sz len) {
   io z;
   ioinit(&z, v, 0, pkt, len);  z.d[S_BULK] = d;
   if (v->acm && which != 1) { z.acmh = 1;  vba_bind(v->acm, vba_code, &z); }
+  if (v->xc && which != 1) { z.xch = 1;  vbx_bind(v->xc, NULL, d); }
   memset(pkt, 0, len);
   hdr(&z, which);
 }

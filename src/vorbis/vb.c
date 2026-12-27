@@ -335,7 +335,7 @@ typedef struct {
   int enc;
   int replay;  sz symbol;
   int probe, rawpkt, choices, wide, tail;
-  int acmh;
+  int acmh, xch;
   int quiet;
   int open;
   int zero;
@@ -409,6 +409,7 @@ static INLINE u32 bget1(io * z) {
 static u32 mv(io * z, int s, int k, u32 v, u32 p) {
   if (z->quiet) return v;
   if (z->acmh) return vba_field(z->v->acm, k, z->enc ? v - p : 0) + p;
+  if (z->xch) return vbx_field(z->v->xc, k, z->enc ? v - p : 0) + p;
   if (z->enc) { mdl_enc(z->v->m + k, z->e[s], v - p);  return v; }
   return mdl_dec(z->v->m + k, z->d[s]) + p;
 }
@@ -421,6 +422,8 @@ static u32 tv(io * z, int st, u16 * s, u8 * c, int d, u32 v) {
   if (z->quiet) return v;
   if (z->acmh && s >= z->v->f && s < z->v->f + F_NSLOT)
     return vba_tbits(z->v->acm, (int) (s - z->v->f), d, v);
+  if (z->xch && s >= z->v->f && s < z->v->f + F_NSLOT)
+    return vbx_tbits(z->v->xc, (int) (s - z->v->f), d, z->enc ? v : 0);
   for (i = d - 1; i >= 0; i--)
     idx = idx * 2 + (u32) cbit(z, st, s + idx, c + idx, (int) (v >> i & 1));
   return idx - (1UL << d);

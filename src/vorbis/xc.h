@@ -64,6 +64,7 @@
 #define XC_LGN   4096
 #define XC_LGMAX 4000
 #define XC_NBK   64
+#define XB_MAG   32
 #define XK_ONE   4096
 #define XL_N     128
 #define XL_STEP  32
@@ -146,6 +147,7 @@ typedef struct {
 typedef struct {
   int bf, book, pass, psz, posp, nzp, mxp, nch;
   const u8 * chs;
+  const signed char * xr;
 } xpart;
 
 typedef struct {
@@ -156,6 +158,12 @@ typedef struct {
 } xfr;
 
 typedef struct { u32 off;  u16 n, np;  u8 kind, nch; } xkept;
+
+typedef struct {
+  u32 ent, nv, ms[XB_MAG], mn[XB_MAG];
+  const u8 * len, * ref;
+  uint64_t rem;
+} xlens;
 
 typedef struct vbx vbx;
 
@@ -219,6 +227,10 @@ struct vbx {
   i16 el[2][XC_CH][XC_BIN];
   int lsn, lsw[2], snc;
   xfr f[XC_NF];
+  u32 hl[64][2], hh[4];
+  int hs[3], hx[XC_CH];
+  u8 xs[XC_CH][XC_CH];
+  signed char xref[XC_CH];
   int ci, pi[2], p2[2], p3[2];
   vba_lsq * ls[2][XC_CH];
   i32 * rg;
@@ -321,6 +333,11 @@ void vbx_hook(vbx * m, xtree * fn, void * ctx);
 void vbx_note(vbx * m, const vb_book * b, u32 ch, u32 c, i32 d);
 void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym);
 void vbx_frame_end(vbx * m);
+
+u32 vbx_field(vbx * m, int k, u32 r);
+u32 vbx_tbits(vbx * m, int slot, int dep, u32 v);
+void vbx_lens(xlens * q, u32 ent, u32 nv, const u8 * len, const u8 * ref);
+u32 vbx_len(vbx * m, xlens * q, u32 i, int sparse, u32 v);
 
 void vbx_prepare(void);
 

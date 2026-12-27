@@ -25,9 +25,24 @@
 #define XW_SQ    10
 #define XW_OT    5
 #define XO_N0    256
+#define XX_MIN   64
+#define XX_TOT   8
+#define XH_NC    7
+#define XH_S1    768
+#define XH_S2    992
+#define XH_S3    768
+#define XH_FIELD 0x5000000
+#define XH_TREE  0x5100000
+#define XH_SLOT  100
+#define XH_MANT  64
+#define XB_ALL   ((uint64_t) 1 << 32)
+#define XB_ONE   33
+#define XB_DIG   24
 #define XC_GL0   512
 #define XC_ELS   2
 #define XC_TTS   2
+#define T_HLEN   1
+#define T_HUSE   2
 #define T_USED   3
 #define T_Y01    4
 #define T_FCLS   6
@@ -70,6 +85,13 @@ void vbx_prepare(void) {
     for (i = 1; i < XC_GLN; i++)
       vbx_iv[i] = (u32) ((vbx_iv[i - 1] * q + ((uint64_t) 1 << 31)) >> 32); }
   vbx_done = 1;
+}
+
+static int xl_lv(uint64_t x) {
+  int l;
+  if (x < XC_LGN) return vbx_lg[x ? x - 1 : 0];
+  l = (int) blr_ilog64(x) - 12;
+  return 64 * l + vbx_lg[(x >> l) - 1];
 }
 
 static void aprows(u16 * t, sz rows) {
@@ -268,6 +290,7 @@ vbx * vbx_new(int opt) {
   m->p3[0] = 4;  m->p3[1] = 5;
   m->hr = XC_HR0;  m->rlast = -1;
   memset(m->el, 0xFF, sizeof m->el);
+  memset(m->xref, -1, sizeof m->xref);
   if (opt & XO_KNN) {
     m->sig = carve(m, &at, M_SIG);  m->sic = carve(m, &at, M_SIG);
     m->hd = carve(m, &at, M_HD);  m->hp = carve(m, &at, M_HP);
@@ -455,6 +478,123 @@ static u32 osym(vbx * m, u32 val, u32 n, const uint64_t * cum, int tag, u32 a2,
     node = node * 2 + (u32) bit;
   }
   return lo;
+}
+
+static void xh_ctx(vbx * m, u32 k, u32 tag) {
+  const u32 l1 = m->hl[k & 63][0], l2 = m->hl[k & 63][1], t = tag + k * 16;
+  u32 cx[XH_NC];
+  int i;
+  cx[0] = vbx_h3(t, 0, 0);  cx[1] = vbx_h3(t, l1, 1);
+  cx[2] = vbx_h3(t, vbx_h2(l1, l2), 2);
+  Fi(4, cx[3 + i] = vbx_h3(t, m->hh[i], 3 + (u32) i));
+  oset(m, cx, XH_NC);
+  m->hs[0] = (int) (XH_S1 + (k & 127));
+  m->hs[1] = (int) (XH_S2 + MIN(l1, 16));
+  m->hs[2] = (int) (XH_S3 + (m->hh[0] & 255));
+}
+
+static void xh_push(vbx * m, u32 k, u32 f) {
+  m->hl[k & 63][1] = m->hl[k & 63][0];  m->hl[k & 63][0] = f;
+  f = vbx_h2(k, f);
+  m->hh[3] = vbx_h2(m->hh[2], f);  m->hh[2] = vbx_h2(m->hh[1], f);
+  m->hh[1] = vbx_h2(m->hh[0], f);  m->hh[0] = f;
+}
+
+static int xh_bit(vbx * m, int bit, u32 node) {
+  return m->k->obit(m, bit, node, 0, m->hs[0], m->hs[1], m->hs[2]);
+}
+
+u32 vbx_field(vbx * m, int k, u32 r) {
+  const i32 s = (i32) r;
+  const u32 a = s < 0 ? 0u - (u32) s : (u32) s;
+  u32 nb, i, v = 0;
+  xh_ctx(m, (u32) k, XH_FIELD);
+  if (xh_bit(m, r != 0, 1)) {
+    const int neg = xh_bit(m, s < 0, 2);
+    nb = blr_ilog(a);
+    for (i = 1; i < 32; i++)
+      if (!xh_bit(m, nb > i, 2 + i)) break;
+    nb = i;  v = 1;
+    for (i = nb - 1; i > 0; i--)
+      v = v * 2 + (u32) xh_bit(m, (int) (a >> (i - 1) & 1),
+                               XH_MANT + ((nb * 32 + i) << 4 |
+                                          (nb - i <= 3 ? v & 7 : 8)));
+    if (neg) v = 0u - v;
+  }
+  xh_push(m, (u32) k, v);
+  return v;
+}
+
+u32 vbx_tbits(vbx * m, int slot, int dep, u32 v) {
+  u32 idx = 1;
+  int i;
+  xh_ctx(m, XH_SLOT + (u32) slot, XH_TREE);
+  for (i = dep - 1; i >= 0; i--)
+    idx = idx * 2 + (u32) xh_bit(m, (int) (v >> i & 1), idx);
+  idx -= (u32) 1 << dep;
+  xh_push(m, XH_SLOT + (u32) slot, idx);
+  return idx;
+}
+
+void vbx_lens(xlens * q, u32 ent, u32 nv, const u8 * len,
+              const u8 * ref) {
+  memset(q, 0, sizeof *q);
+  q->ent = ent;  q->nv = nv;  q->len = len;  q->ref = ref;  q->rem = XB_ALL;
+}
+
+u32 vbx_len(vbx * m, xlens * q, u32 i, int sparse, u32 v) {
+  const u8 * len = q->len + i;
+  const u32 nv = q->nv, a = i ? len[-1] : 0, a2 = i > 1 ? len[-2] : 0,
+            a3 = i > 2 ? len[-3] : 0, rf = q->ref ? q->ref[i] + 1u : 0,
+            b = i >= nv ? *(len - nv) : 0, c = i > nv ? *(len - nv - 1) : 0,
+            cls = blr_ilog(q->ent) | (u32) sparse << 5;
+  u32 t = i, pw = 1, mg = 0, fs = 0, fn = 0, f, e, av, pl, cx[XC_OC];
+  uint64_t w;
+  int k, l;
+  for (k = 0; t && k < XB_DIG; k++) {
+    const u32 d = t % nv;
+    if (d && !(d & 1) && *(len - pw)) { fs += *(len - pw);  fn++; }
+    mg += (d + 1) / 2;  t /= nv;
+    if (t) pw *= nv;
+  }
+  mg = MIN(mg, XB_MAG - 1);
+  f = fn ? (2 * fs + fn) / (2 * fn) : 0;
+  av = q->mn[mg] ? (2 * q->ms[mg] + q->mn[mg]) / (2 * q->mn[mg]) : 0;
+  pl = a && b && c ? (u32) CLAMP((int) (a + b) - (int) c, 1, 32) : 0;
+  l = q->rem ? xl_lv(q->ent - i) + (XB_ONE - 1) * 64 - xl_lv(q->rem)
+             : XB_ONE * 64;
+  l = CLAMP(l, 0, XB_ONE * 64);  e = (u32) l >> 5;
+  if (sparse) {
+    const u32 h = (u32) !a | (u32) !a2 << 1 | (u32) !a3 << 2,
+              bz = i >= nv ? 1 + !b : 0, cz = i > nv ? 1 + !c : 0;
+    cx[0] = vbx_h3(T_HUSE, h, 1);  cx[1] = vbx_h3(T_HUSE, h | bz << 3, 2);
+    cx[2] = vbx_h3(T_HUSE, e, 3);  cx[3] = vbx_h3(T_HUSE, rf, 4);
+    cx[4] = vbx_h3(T_HUSE, mg | cls << 8, 5);
+    cx[5] = vbx_h3(T_HUSE, a | b << 8, 6);
+    cx[6] = vbx_h3(T_HUSE, (u32) !a | bz << 1 | cz << 3, 7);
+    cx[7] = vbx_h3(T_HUSE, a | a2 << 8 | a3 << 16, 8);
+    oset(m, cx, 8);
+    if (!m->k->obit(m, v != 0, 1, 0, T_HUSE * 16, T_HUSE * 32, T_HUSE * 64))
+      return 0;
+  }
+  cx[0] = vbx_h3(T_HLEN, e, 1);  cx[1] = vbx_h3(T_HLEN, e | a << 8, 2);
+  cx[2] = vbx_h3(T_HLEN, a | a2 << 8, 3);
+  cx[3] = vbx_h3(T_HLEN, a | b << 8, 4);
+  cx[4] = vbx_h3(T_HLEN, f | e << 8, 5);
+  cx[5] = vbx_h3(T_HLEN, f | av << 8, 6);
+  cx[6] = vbx_h3(T_HLEN, pl, 7);  cx[7] = vbx_h3(T_HLEN, av | e << 8, 8);
+  cx[8] = vbx_h3(T_HLEN, rf | a << 8, 9);
+  cx[9] = vbx_h3(T_HLEN, a | b << 8 | c << 16, 10);
+  cx[10] = vbx_h3(T_HLEN, mg | cls << 8, 11);  cx[11] = vbx_h3(T_HLEN, 0, 12);
+  oset(m, cx, XC_OC);
+  m->opv[0] = (int) a - 1;  m->opv[1] = (int) b - 1;
+  m->opv[2] = (int) f - 1;  m->opv[3] = (int) av - 1;
+  m->opv[4] = (int) pl - 1;  m->opv[5] = MIN((l + 32) / 64, 32) - 1;
+  m->opv[6] = (int) rf - 2;  m->opv[7] = (int) a2 - 1;
+  v = osym(m, v - 1, 32, NULL, T_HLEN, (u32) sparse, 0) + 1;
+  w = XB_ALL >> v;  q->rem -= MIN(w, q->rem);
+  q->ms[mg] += v;  q->mn[mg]++;
+  return v;
 }
 
 static const u8 * xk_blob(const vbx * m, int i) {
@@ -771,13 +911,6 @@ static int xl_lim(const vbx * m, int n) {
   return MIN(n, l);
 }
 
-static int xl_lv(uint64_t x) {
-  int l;
-  if (x < XC_LGN) return vbx_lg[x ? x - 1 : 0];
-  l = (int) blr_ilog64(x) - 12;
-  return 64 * l + vbx_lg[(x >> l) - 1];
-}
-
 static INLINE int64_t scl(const xfr * X, const xfr * F, int c, int j) {
   return vb_rat(X->lr[c][j], (int) X->flo[c][j] - (int) F->flo[c][j]);
 }
@@ -1083,6 +1216,15 @@ void vbx_values(vbx * m, const vb_setup * s, xsub * subs, u32 ns, u32 * sym) {
     xsub * q = subs + i;
     const vb_res * r = q->r;
     xpart g;
+    signed char xr[XC_CH], pos[XC_CH];
+    const u32 nq = q->il ? MIN(q->il, XC_CH) : MIN(q->vch, XC_CH);
+    memset(xr, -1, sizeof xr);  memset(pos, -1, sizeof pos);
+    Fj(nq, if (q->ch[j] < XC_CH) pos[q->ch[j]] = (signed char) j);
+    Fj(XC_CH,
+      const int x = m->xref[j];
+      if (pos[j] >= 0 && x >= 0 && pos[x] >= 0 && pos[x] < pos[j])
+        xr[j] = (signed char) x);
+    g.xr = xr;
     g.bf = m->bf;  g.nch = q->il ? (int) q->il : 1;  g.psz = (int) r->psz;
     for (pc = 0; pc < q->np; pc++) {
       for (ps = 0; ps < r->npass; ps++)
@@ -1189,6 +1331,17 @@ void vbx_frame_end(vbx * m) {
       int x = ABS(sc[j]), l = (x + (x ? 128 : 0) + XC_FLV(F->flo[i][j])) * 8;
       fa[j] = (i16) (fa[j] + ((l - fa[j]) >> 3));
       fx[j] = (i16) (fa[j] >> 3)));
+  if (m->nch > 2 || (m->nch == 2 && !m->role[0] && !m->role[1]))
+    Fi(m->nch,
+      int best = -1, bs = XX_MIN;
+      Fj(i,
+        const i8 * a = m->q8[i] + XC_PAD, * b = m->q8[j] + XC_PAD;
+        int k, eq = 0, tot = 0;
+        Fk(n, tot += (a[k] | b[k]) != 0;  eq += a[k] == b[k] && a[k]);
+        if (tot >= XX_TOT)
+          m->xs[i][j] = (u8) (m->xs[i][j] + (255 * eq / tot - m->xs[i][j]) / 2);
+        if (m->xs[i][j] > bs) { bs = m->xs[i][j];  best = j; });
+      m->xref[i] = (signed char) best);
   Fi(XC_CH,
     m->p2used[bf][i] = m->pused[bf][i];  m->p2fno[bf][i] = m->pfno[bf][i];
     m->pused[bf][i] = m->used[i];  m->pfno[bf][i] = m->fno[i];
