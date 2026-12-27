@@ -18,7 +18,7 @@ typedef struct {
 } rcoder;
 
 void rc_init_encoder(rcoder * rc, bstream * out);
-void rc_init_decoder(rcoder * rc, bstream * in);
+int rc_init_decoder(rcoder * rc, bstream * in);
 void rc_flush(rcoder * rc);
 void rc_shift_low(rcoder * rc);
 

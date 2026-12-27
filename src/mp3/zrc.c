@@ -7,7 +7,7 @@ void bs_open(bstream * s, blr_file * f, long at, int writing) {
 
 int bs_fill(bstream * s) {
   sz n = 0;
-  s->base += (long) (s->e - s->b);
+  s->base += (i64) (s->e - s->b);
   if ((sz) s->base < s->f->len) {
     n = MIN((sz) BSTREAM_SIZE, s->f->len - (sz) s->base);
     bf_read(s->f, (sz) s->base, s->b, n);
@@ -19,7 +19,7 @@ int bs_fill(bstream * s) {
 int bs_flush(bstream * s) {
   sz n = (sz) (s->p - s->b);
   if (n) bf_write(s->f, (sz) s->base, s->b, n);
-  s->base += (long) n;  s->p = s->b;
+  s->base += (i64) n;  s->p = s->b;
   return s->err;
 }
 
@@ -41,12 +41,14 @@ void rc_init_encoder(rcoder * rc, bstream * out) {
   rc->low = rc->ffnum = rc->carry = rc->nbytes = 0;
 }
 
-void rc_init_decoder(rcoder * rc, bstream * in) {
+int rc_init_decoder(rcoder * rc, bstream * in) {
   int i;
   rc->bs = in;  rc->decoding = 1;
   rc->range = 0xffffffffu;
   rc->low = rc->ffnum = rc->carry = rc->nbytes = 0;
-  Fi(5, rc->code = (rc->code << 8) + (u32) bs_getc(rc->bs));
+  if (bs_getc(rc->bs) != 0) return 1;
+  Fi(4, rc->code = (rc->code << 8) + (u32) bs_getc(rc->bs));
+  return 0;
 }
 
 void rc_flush(rcoder * rc) {

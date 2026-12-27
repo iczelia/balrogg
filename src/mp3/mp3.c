@@ -209,7 +209,7 @@ static int run_inv(const u8 * t, const mseg * sg, u8 * r) {
   sz * heads = xmalloc(sizeof *heads * (sg->nfr ? sg->nfr : 1));
   u8 * m = xmalloc(len ? len : 1);
   u32 i;
-  int ok = 1;
+  int ok = !sg->freeb || (len >= 4 && !(t[2] >> 4));
   mlay lay = { 0, 0 };
   mh f;
   for (i = 0; i < sg->nfr && ok; i++) {
@@ -1956,7 +1956,7 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
   u8 h[MPA_MAX];
   sz len = fi->len, hl;
-  long junk = 0;
+  i64 junk = 0;
   int rc;
   if (len > INT32_MAX) return pack_f(fi, fo, in, out, MP_FALLBACK);
   hl = put_head(h, MPE_Z, cfg - MP_CFG0, (u64) len);
@@ -1965,7 +1965,7 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
   if (!rc && fo->len >= hl + len) rc = 1;
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
   if (rc) store(fi, fo);
-  if (rc || (junk > (long) (len / MP_JUNK) &&
+  if (rc || (junk > (i64) (len / MP_JUNK) &&
              run_bytes(fi) > (u64) (len - (sz) junk + len / MP_MORE)))
     pack_alt(fi, fo, in, out, MP_FALLBACK);
   return BLR_EXIT_OK;
@@ -1973,12 +1973,10 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
 
 static int unpack_z(blr_file * fi, blr_file * fo, const char * in,
                     const char * out, u64 n, const mp_cfg * c, sz hl) {
-  u8 zh[8];
   int rc;
   FATAL_UNLESS(fi->len >= hl + 8, "%s: truncated archive", in);
-  bf_read(fi, hl, zh, 8);
-  FATAL_UNLESS(rd32le(zh + 4) == n, "%s: corrupt MP3 run", in);
-  rc = mp3z_unpack_stream(fi, (long) hl, fo, c->cls);
+  FATAL_UNLESS(n && n <= INT32_MAX, "%s: corrupt MP3 run", in);
+  rc = mp3z_unpack_stream(fi, (long) hl, fo, c->cls, (u32) n);
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "I/O error on %s", out);
   FATAL_UNLESS(!rc && (u64) fo->len == n, "%s: corrupt MP3 run", in);
   return BLR_EXIT_OK;
@@ -2177,6 +2175,7 @@ int mp3_unpack(const char * in, const char * out) {
   eng = h[ARC_MAGLEN + 2];  cfg = h[ARC_MAGLEN + 3];
   n = rd64le(h + ARC_MAGLEN + 4);
   if (eng == MPE_STORE) {
+    FATAL_UNLESS(!cfg, "%s: unknown MP3 configuration %d", in, cfg);
     FATAL_UNLESS((u64) (fi->len - hl) == n, "%s: stored length mismatch", in);
     fo = bf_open(out, 1);
     bf_copy(fo, fi, hl, (sz) n);

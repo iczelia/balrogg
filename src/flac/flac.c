@@ -66,7 +66,7 @@ typedef struct {
   uint64_t gd, cum;
   u32 pseq, npz;
   int ogg, cont;
-  sz budget;
+  uint64_t budget;
   fqueue q;
 } fx;
 
@@ -278,6 +278,7 @@ static void meta_block(fx * x, u8 * h, const u8 * body, int ogg) {
   u8 * b;
   FL_SITE(P_LMETA);
   type = (int) fl_sym(&x->rc, x->mt[ogg], 7, h[0] & 127u);
+  FATAL_UNLESS(type != 127, "corrupt FLAC metadata type");
   h[0] = (u8) (type | xbit(x, &x->last[ogg], h[0] >> 7) << 7);
   if (!xbit(x, &x->ssame, type == 0 && n == 34)) n = xnum(x, NM_META, n);
   else n = 34;
@@ -321,7 +322,7 @@ static sz frame_at(fx * x, const u8 * b, sz n, sz * len) {
   if (x->bps < 4 || !x->budget) return 0;
   need_side(x);
   m = fl_scan(&x->k, b, n, x->bps, &used, 0);
-  x->budget -= MIN(used, x->budget);
+  x->budget -= MIN((uint64_t) used, x->budget);
   if (!m) return 0;
   *len = m;
   if (!fl_modelable(&x->k) || !stereo_ok(&x->k)) return 0;
@@ -418,7 +419,7 @@ static sz resync(fx * x, sz at) {
       sz used, m;
       if (b[j] != 0xFF || (b[j + 1] & 0xFE) != 0xF8) continue;
       m = fl_scan(&x->k, b + j, n - j, x->bps, &used, 1);
-      x->budget -= MIN(used, x->budget);
+      x->budget -= MIN((uint64_t) used, x->budget);
       if (m) return at + j;
       if (!x->budget) return len;
     }
@@ -514,6 +515,7 @@ static void ogg_packet(fx * x, const u8 * b, sz len, int open, int * prev) {
     sz rl, n;
     if (open) el = EL_RAW;
     else if (len >= 17 && !memcmp(b, "\177FLAC", 5) && !memcmp(b + 9, "fLaC", 4) &&
+             (b[13] & 127) != 127 &&
              (n = (sz) b[14] << 16 | (sz) b[15] << 8 | b[16]) == len - 17)
       el = EL_MAP;
     else if (len >= 4 && (b[0] & 127) != 127 &&
@@ -761,7 +763,7 @@ static void fx_free(fx * x) {
 
 int flac_pack(const char * in, const char * out, int cfg) {
   fx * x;
-  u8 h[FLA_HDR];
+  u8 h[FLA_HDR], t[8];
   sz len;
   int kind, ogg;
   blr_file * f;
@@ -785,7 +787,7 @@ int flac_pack(const char * in, const char * out, int cfg) {
   x = xmalloc(sizeof *x);
   fx_init(x, cfg);
   x->in = f;  x->kind = kind;  x->path = in;
-  x->budget = MIN(f->len, SIZE_MAX / 128) * 64 + ((sz) 1 << 26);
+  x->budget = (uint64_t) f->len * 64 + ((uint64_t) 1 << 26);
   x->out = bf_open(out, 1);
   put_head(h, FE_CODE | ogg, cfg, len);
   bf_write(x->out, 0, h, FLA_HDR);
@@ -793,7 +795,8 @@ int flac_pack(const char * in, const char * out, int cfg) {
   x->rc.e = &x->e;  x->rc.d = NULL;
   if (ogg) ogg_enc(x);
   else native_enc(x);
-  rc_enc_finish(&x->e);
+  wr64le(t, rc_enc_finish(&x->e));
+  bf_write(x->out, x->out->len, t, 8);
   bf_close(x->out);  bf_close(f);
   fx_free(x);  xfree(x);
   return BLR_EXIT_OK;
@@ -801,7 +804,7 @@ int flac_pack(const char * in, const char * out, int cfg) {
 
 int flac_unpack(const char * in, const char * out) {
   blr_file * f = bf_open(in, 0);
-  u8 h[FLA_HDR];
+  u8 h[FLA_HDR], t[8];
   uint64_t n;
   int eng, cfg;
   fx * x;
@@ -815,12 +818,16 @@ int flac_unpack(const char * in, const char * out) {
   FATAL_UNLESS(n <= SIZE_MAX, "%s: too large for this build", in);
   FATAL_UNLESS((eng & ~FE_OGG) == FE_CODE && flac_config(cfg),
                "%s: unknown FLAC engine %d/%d", in, eng, cfg);
+  FATAL_UNLESS(f->len >= FLA_HDR + 8, "%s: truncated archive", in);
+  bf_read(f, f->len - 8, t, 8);
+  FATAL_UNLESS(rd64le(t) == f->len - FLA_HDR - 8,
+               "%s: invalid FLAC archive length", in);
   x = xmalloc(sizeof *x);
   fx_init(x, cfg);
   x->in = f;  x->path = in;
   x->out = bf_open(out, 1);
   bf_cap(x->out, (sz) n);
-  rc_dec_file(&x->d, f, FLA_HDR, f->len - FLA_HDR);
+  rc_dec_file(&x->d, f, FLA_HDR, f->len - FLA_HDR - 8);
   x->rc.d = &x->d;  x->rc.e = NULL;
   x->ogg = (eng & FE_OGG) != 0;
   if (x->ogg) ogg_dec(x);

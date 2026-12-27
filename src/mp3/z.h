@@ -4,8 +4,9 @@
 #include "sys/file.h"
 
 int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt,
-                     long * junk);
-int mp3z_unpack_stream(blr_file * in, long at, blr_file * out, unsigned opt);
+                     int64_t * junk);
+int mp3z_unpack_stream(blr_file * in, long at, blr_file * out, unsigned opt,
+                       u32 size);
 #ifndef tables_init
 void mp3z_tables_init(void);
 #endif

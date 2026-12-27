@@ -41,7 +41,7 @@ typedef struct {
   i32 in_pos;
   i32 out_remaining;
   i32 in_resync;
-  i32 raw_bits;
+  i64 raw_bits;
   i32 free_bytes;
   bitreader in;
   bitwriter out;

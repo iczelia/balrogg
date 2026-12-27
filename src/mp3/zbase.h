@@ -29,7 +29,7 @@ static inline int read_le32(blr_file * f, long at, u32 * v) {
 typedef struct {
   blr_file * f;
   u8 * p, * e;
-  long base;
+  i64 base;
   int err;
   u8 b[BSTREAM_SIZE];
 } bstream;
@@ -47,8 +47,8 @@ static INLINE void bs_putc(bstream * s, int c) {
   *s->p++ = (u8) c;
 }
 
-static inline long bs_tell(const bstream * s) {
-  return s->base + (long) (s->p - s->b);
+static inline i64 bs_tell(const bstream * s) {
+  return s->base + (i64) (s->p - s->b);
 }
 
 #endif

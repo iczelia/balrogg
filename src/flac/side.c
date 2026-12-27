@@ -65,7 +65,8 @@ static i32 gnum(fl_rc * c, gctx * g, int cx, i32 v) {
                                                 b - 1);
     a = r;
   } else a = 1;
-  return neg ? (i32) (0 - a) : (i32) a;
+  if (c->d) FATAL_UNLESS(a - (u32) neg <= INT32_MAX, "corrupt FLAC number");
+  return neg ? -(i32) (a - 1) - 1 : (i32) a;
 }
 
 static INLINE int sub_hint(const fl_sub * s, const i32 * sig, u32 n, i64 * p) {

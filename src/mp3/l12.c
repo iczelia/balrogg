@@ -252,6 +252,7 @@ int l12_pack(const char * in, const char * out, int cfg) {
   u8 h[L12_HDRLEN];
   codec * c = xcalloc(1, sizeof *c);
   rc_enc e;
+  u8 t[8];
   memcpy(h, ARC_MAGIC, ARC_MAGLEN);
   h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KMP3;
   h[ARC_MAGLEN + 2] = L12_ENGINE;  h[L12_CFG_AT] = (u8) cfg;
@@ -263,7 +264,8 @@ int l12_pack(const char * in, const char * out, int cfg) {
   rc_enc_file(&e, fo);
   c->m = l12_mdl_new(cfg, &e, NULL);
   encode(c, fi);
-  rc_enc_finish(&e);
+  wr64le(t, rc_enc_finish(&e));
+  bf_write(fo, fo->len, t, 8);
   rc_enc_free(&e);
   l12_mdl_free(c->m);  xfree(c);
   bf_close(fo);  bf_close(fi);
@@ -273,18 +275,22 @@ int l12_pack(const char * in, const char * out, int cfg) {
 
 int l12_unpack(const char * in, const char * out) {
   blr_file * fi = bf_open(in, 0), * fo;
-  u8 h[L12_HDRLEN];
+  u8 h[L12_HDRLEN], t[8];
   uint64_t size;
-  codec * c = xcalloc(1, sizeof *c);
+  codec * c;
   rc_dec d;
-  FATAL_UNLESS(fi->len >= L12_HDRLEN, "%s: truncated archive", in);
+  FATAL_UNLESS(fi->len >= L12_HDRLEN + 8, "%s: truncated archive", in);
   bf_read(fi, 0, h, L12_HDRLEN);
+  bf_read(fi, fi->len - 8, t, 8);
   size = rd64le(h + ARC_MAGLEN + 4);
   FATAL_UNLESS(l12_cfg_known(h[L12_CFG_AT]) && size <= SIZE_MAX,
                "%s: unknown MPEG audio configuration %d", in, h[L12_CFG_AT]);
+  FATAL_UNLESS(rd64le(t) == fi->len - L12_HDRLEN - 8,
+               "%s: invalid MPEG audio archive length", in);
   fo = bf_open(out, 1);
   blr_progress_begin(in, "decoding", fi->len);
-  rc_dec_file(&d, fi, L12_HDRLEN, fi->len - L12_HDRLEN);
+  rc_dec_file(&d, fi, L12_HDRLEN, fi->len - L12_HDRLEN - 8);
+  c = xcalloc(1, sizeof *c);
   c->dec = 1;
   c->m = l12_mdl_new(h[L12_CFG_AT], NULL, &d);
   decode(c, &d, fo, (sz) size, in);
