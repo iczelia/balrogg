@@ -72,6 +72,8 @@ typedef struct {
   sz npg, cpg;
   tserial * sr;
   sz nsr, csr;
+  i32 * sh, sl[NSLOT];
+  u32 shm, shk;
   tvid v[NSLOT];
   u8 * sub[NINNER];
   sz subn[NINNER], subat[NINNER];
@@ -167,10 +169,34 @@ static void add_page(tx * x, sz off, sz len, i32 st) {
   x->npg++;
 }
 
+static u32 sr_at(const tx * x, u32 serial) {
+  u32 h = (serial ^ x->shk) * 0x9E3779B1u;
+  h = (h ^ h >> 16) * 0x85EBCA6Bu;
+  h = (h ^ h >> 13) & x->shm;
+  while (x->sh[h] >= 0 && x->sr[x->sh[h]].serial != serial)
+    h = (h + 1) & x->shm;
+  return h;
+}
+
+static void sr_add(tx * x) {
+  sz i;
+  if (2 * x->nsr >= x->shm) {
+    xfree(x->sh);
+    x->shm = MAX(x->shm, 63) * 2 + 1;
+    FATAL_UNLESS(x->shm < 0x7FFFFFFF, "too many Ogg streams");
+    x->sh = xmalloc(((sz) x->shm + 1) * sizeof *x->sh);
+    Fi((sz) x->shm + 1, x->sh[i] = -1);
+    Fi(x->nsr, x->sh[sr_at(x, x->sr[i].serial)] = (i32) i);
+  }
+  x->sh[sr_at(x, x->sr[x->nsr].serial)] = (i32) x->nsr;
+}
+
 static void scan(tx * x) {
   sz at = 0, n, i;
   u8 * blk = xmalloc(65536 + 3);
   int slot = 0, nother = 1;
+  Fi(NSLOT, x->sl[i] = -1);
+  x->shk = (u32) (uintptr_t) (void *) blk;
   while (at < x->in->len) {
     ogg_page p;
     int cut;
@@ -190,20 +216,19 @@ static void scan(tx * x) {
       s->kind = c == S_VID ? S_VID : S_SUB;
       if (c == S_VID) {
         s->k = slot;  slot = (slot + 1) % NSLOT;
-        Fi(x->nsr,
-          if (x->sr[i].kind == S_VID && x->sr[i].k == s->k) x->sr[i].gone = 1);
+        if (x->sl[s->k] >= 0) x->sr[x->sl[s->k]].gone = 1;
+        x->sl[s->k] = (i32) x->nsr;
       } else if (c == S_SUB) s->k = 0;
       else if (nother < NINNER) s->k = nother++;
       else s->gone = 1, s->k = 0;
+      sr_add(x);
       st = (i32) x->nsr++;
-    } else
-      for (i = x->nsr; i-- > 0;)
-        if (x->sr[i].serial == p.serial) { st = (i32) i;  break; }
+    } else if (x->nsr) st = x->sh[sr_at(x, p.serial)];
     if (st >= 0 && x->sr[st].gone) st = -1;
     add_page(x, at, n, st);
     at += n;
   }
-  xfree(blk);
+  xfree(blk);  xfree(x->sh);  x->sh = NULL;
 }
 
 static void inner_enc(tx * x, int k, int level) {
@@ -391,8 +416,8 @@ static void packet(tx * x, tvid * v) {
     if (kind == P_OPEN) {
       open = tm_sym(m, 31, 1, (u32) open, 0);
       avail = n - (sz) tm_num(m, N_AVAIL, n - avail);
-      FATAL_UNLESS(avail <= n && (!open || (n && n % 255 == 0)),
-                   "corrupt Theora archive");
+      FATAL_UNLESS(avail <= n && n - avail <= OGG_MAXSEG * OGG_MAXSEG &&
+                   (!open || (n && n % 255 == 0)), "corrupt Theora archive");
     } else avail = n;
     if (x->dec) {
       v->pk = xgrow(v->pk, &v->pcap, n + 1, 1, 65536);
@@ -519,7 +544,8 @@ static int item(tx * x, int v) {
 static void raw_run(tx * x, sz off, sz n) {
   u8 * b = xmalloc(65536);
   n = (sz) tm_num(x->m, N_RUN, n);
-  if (x->dec) FATAL_UNLESS(n <= x->size - x->out->len, "corrupt Theora archive");
+  if (x->dec)
+    FATAL_UNLESS(n && n <= x->size - x->out->len, "corrupt Theora archive");
   while (n) {
     sz k = MIN(n, 65536);
     if (!x->dec) bf_read(x->in, off, b, k);
@@ -623,7 +649,8 @@ int theora_pack(const char * in, const char * out, int level) {
   blr_progress_begin(in, "encoding", x->size);
   run_enc(x);
   blr_progress_end();
-  rc_enc_finish(&x->e);
+  wr64le(b, rc_enc_finish(&x->e));
+  bf_write(x->out, x->out->len, b, 8);
   tm_free(x->m);
   Fi(NSLOT, vid_free(x->v + i));
   bf_close(x->out);  bf_close(x->in);
@@ -636,7 +663,7 @@ int theora_unpack(const char * in, const char * out, int level) {
   u8 h[THA_HDR + 1], b[8];
   uint64_t n;
   sz at = THA_HDR + 1;
-  int i, rc = BLR_EXIT_OK;
+  int i, j, rc = BLR_EXIT_OK;
   x->dec = 1;
   x->in = bf_open(in, 0);
   FATAL_UNLESS(x->in->len >= at, "%s: not a Theora archive", in);
@@ -658,16 +685,26 @@ int theora_unpack(const char * in, const char * out, int level) {
     FATAL_UNLESS(!arc_is_nest(a, (sz) n), "%s: corrupt Theora archive", in);
     rc = blr_mem_dec(a, (sz) n, level, x->sub + i, x->subn + i);
     xfree(a);
-    if (rc) { bf_close(x->in);  return rc; });
+    if (rc) {
+      Fj(i, xfree(x->sub[j]));
+      bf_close(x->in);  xfree(x);
+      return rc;
+    });
+  FATAL_UNLESS(x->in->len - at >= 8, "%s: corrupt Theora archive", in);
+  bf_read(x->in, x->in->len - 8, b, 8);
+  n = rd64le(b);
+  FATAL_UNLESS(n == x->in->len - at - 8, "%s: corrupt Theora archive", in);
   x->out = bf_open(out, 1);
   bf_cap(x->out, x->size);
   x->img = xmalloc(PGMAX);
-  rc_dec_file(&x->d, x->in, at, x->in->len - at);
+  rc_dec_file(&x->d, x->in, at, (sz) n);
   x->m = tm_new(h[ARC_MAGLEN + 2], NULL, &x->d);
   blr_progress_begin(in, "decoding", x->size);
   run_dec(x);
   blr_progress_end();
   FATAL_UNLESS(x->out->len == x->size, "%s: corrupt Theora archive", in);
+  Fi(x->nsub, FATAL_UNLESS(x->subat[i] == x->subn[i],
+                           "%s: corrupt Theora archive", in));
   rc_dec_free(&x->d);
   tm_free(x->m);
   Fi(NSLOT, vid_free(x->v + i));

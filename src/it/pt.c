@@ -682,7 +682,9 @@ static int pats(ix * x) {
   p->pnc = p->S;
   for (i = 0; i < L->pn && !bad; i++) {
     it_ent * e = L->e + it_epat(L, i);
-    if (e->st == IS_PRI && (x->f == IT_FS3M ? ptn3(x, p, e) : ptn(x, p, e)))
+    if (e->st == IS_PRI &&
+        ((x->f == IT_FS3M ? ptn3(x, p, e) : ptn(x, p, e)) ||
+         spend(x, e->len)))
       bad = 1;
   }
   pst_free(p);

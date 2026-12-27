@@ -83,7 +83,7 @@ int mod_pack(const char * in, const char * out, int cfg, int scfg) {
     cl = mod_code(b, n, cfg, scfg, &c);
     ok = cl < n;
   }
-  put_head(h, ok ? MDE_CM : MDE_STORE, cfg, n);
+  put_head(h, ok ? MDE_CM : MDE_STORE, ok ? cfg : MOD_CFG0, n);
   emit(out, h, ok ? c : b, ok ? cl : n);
   xfree(b);  xfree(c);
   return BLR_EXIT_OK;
@@ -100,6 +100,7 @@ int mod_unpack(const char * in, const char * out) {
   eng = a[ARC_MAGLEN + 2];  cfg = MOD_CFG0 + a[ARC_MAGLEN + 3];
   n = rd64le(a + ARC_MAGLEN + 4);
   if (eng == MDE_STORE) {
+    FATAL_UNLESS(cfg == MOD_CFG0, "%s: corrupt MOD archive", in);
     FATAL_UNLESS(n == al - MDA_HDR, "%s: stored length mismatch", in);
     emit(out, NULL, a + MDA_HDR, (sz) n);
     xfree(a);

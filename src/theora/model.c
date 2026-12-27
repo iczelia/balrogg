@@ -23,13 +23,13 @@ static const tm_ops * ops(void) {
   return &tm_ops_c;
 }
 
-int tm_level_cfg(int level) { return CLAMP(level, 1, BLR_NLEV); }
-int tm_cfg_ok(int cfg) { return cfg >= 1 && cfg <= BLR_NLEV; }
-
 static const u8 LV[BLR_NLEV] = {
   L_FAST, L_FAST, L_LOW, L_LOW, L_MID0, L_MID0, L_MID, L_MID, L_MID, L_REC,
   L_REC, L_REC, L_REC, L_HIGH, L_HIGH, L_HIGH, L_TOP, L_TOP, L_TOP, L_TOP
 };
+
+int tm_level_cfg(int level) { return LV[CLAMP(level, 1, BLR_NLEV) - 1] + 1; }
+int tm_cfg_ok(int cfg) { return cfg >= 1 && cfg <= L_TOP + 1; }
 
 th_model * tm_new(int cfg, rc_enc * e, rc_dec * d) {
   static const i32 W0[TM_NF] = { 90, 25, 60, 10, 200, 0, 30, 0 };
@@ -37,7 +37,7 @@ th_model * tm_new(int cfg, rc_enc * e, rc_dec * d) {
   sz i, j;
   int c, z;
   cm_prepare();
-  m->cfg = cfg;  m->lv = LV[cfg - 1];  m->e = e;  m->d = d;
+  m->cfg = cfg;  m->lv = cfg - 1;  m->e = e;  m->d = d;
   m->tab = xmalloc(TM_NTAB * sizeof *m->tab);
   Fi(TM_NTAB, m->tab[i] = 1u << 31);
   m->w = xmalloc((sz) TM_NSET * TM_NSEL * 2 * TM_NC * sizeof *m->w);

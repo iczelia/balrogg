@@ -108,7 +108,7 @@ int it_pack(const char * in, const char * out, const it_cfg * g, int f) {
     cl = it_code(b, n, g, &c);
     ok = cl < n;
   }
-  put_head(h, ok ? ITE_CM : ITE_STORE, g->s8, n, f);
+  put_head(h, ok ? ITE_CM : ITE_STORE, ok ? g->s8 : MOD_SCFG0, n, f);
   emit(out, h, ok ? c : b, ok ? cl : n);
   xfree(b);  xfree(c);
   return BLR_EXIT_OK;
@@ -127,6 +127,7 @@ int it_unpack(const char * in, const char * out) {
   eng = a[ARC_MAGLEN + 2];  scfg = MOD_SCFG0 + a[ARC_MAGLEN + 3];
   n = rd64le(a + ARC_MAGLEN + 4);
   if (eng == ITE_STORE) {
+    FATAL_UNLESS(scfg == MOD_SCFG0, "%s: corrupt IT archive", in);
     FATAL_UNLESS(n == al - ITA_HDR, "%s: stored length mismatch", in);
     emit(out, NULL, a + ITA_HDR, (sz) n);
     xfree(a);

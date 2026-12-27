@@ -133,7 +133,8 @@ static int byat(const void * x, const void * y) {
   const it_ent * a = SE + *(const u32 *) x, * b = SE + *(const u32 *) y;
   if (a->at != b->at) return a->at < b->at ? -1 : 1;
   if (a->len != b->len) return a->len > b->len ? -1 : 1;
-  return *(const u32 *) x < *(const u32 *) y ? -1 : 1;
+  return (*(const u32 *) x > *(const u32 *) y) -
+         (*(const u32 *) x < *(const u32 *) y);
 }
 
 static void cand(it_lay * L, u32 j, uint64_t off, uint64_t len, int clip) {

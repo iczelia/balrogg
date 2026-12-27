@@ -30,13 +30,20 @@ typedef struct {
   const u8 * in;
   void * s8, * s16;
   u8 * gap;
-  sz * gl;
+  sz * gl, room;
   u32 zp[ITZ_K_N];
   int s16c, stc, f;
   struct ist * z;
 } ix;
 
 static int rc_cb(void * ctx, int bit, u32 p0) { return mx_bit(ctx, bit, p0); }
+
+static int spend(ix * x, uint64_t len) {
+  if (!x->b.dec) return 0;
+  if (len > x->room) return -1;
+  x->room -= (sz) len;
+  return 0;
+}
 
 static void aq(mx * m) {
   if (m->q) return;
@@ -126,32 +133,48 @@ static void structs(ix * x, int k, u32 lo, u32 hi) {
   }
 }
 
+static void bt_add(u32 * b, u32 n, u32 i, u32 d) {
+  for (i++; i <= n; i += i & (0 - i)) b[i] += d;
+}
+
+static u32 bt_sum(const u32 * b, u32 i) {
+  u32 s = 0;
+  for (; i; i -= i & (0 - i)) s += b[i];
+  return s;
+}
+
+static u32 bt_find(const u32 * b, u32 n, u32 k) {
+  u32 p = 0, s = 1;
+  while (s <= n / 2) s *= 2;
+  for (; s; s >>= 1)
+    if (p + s <= n && b[p + s] < k) { p += s;  k -= b[p]; }
+  return p;
+}
+
 static int order(ix * x) {
   mx * m = &x->b;
   it_lay * L = &x->L;
-  u8 * pl = xcalloc(L->ne, 1);
+  u32 * bt = xcalloc((sz) L->ne + 1, sizeof *bt);
   u32 lo[IK_N + 1], t, i, pk = IK_N;
   int bad = 0;
   lo[IK_INS] = 0;  lo[IK_SHD] = L->inn;  lo[IK_PAT] = L->inn + L->sn;
   lo[IK_SMP] = lo[IK_PAT] + L->pn;  lo[IK_MSG] = L->ne - 1;  lo[IK_N] = L->ne;
+  Fi(L->ne, if (L->e[i].st == IS_PRI) bt_add(bt, L->ne, i, 1));
   for (t = 0; t < L->np && !bad; t++) {
-    u32 j = m->dec ? 0 : L->ord[t], k = m->dec ? 0 : L->e[j].k, f, r = 0;
+    u32 j = m->dec ? 0 : L->ord[t], k = m->dec ? 0 : L->e[j].k, f, r = 0, b;
     k = xs(x, k, IK_N, F_OK, pk, 0);
-    for (f = lo[k]; f < lo[k + 1]; f++)
-      if (L->e[f].st == IS_PRI && !pl[f]) break;
-    if (f == lo[k + 1]) { bad = 1;  break; }
+    f = bt_find(bt, L->ne, bt_sum(bt, lo[k]) + 1);
+    if (f >= lo[k + 1]) { bad = 1;  break; }
     if (!xs(x, j == f, 2, F_OF, k, 0)) {
-      if (!m->dec)
-        for (i = f + 1; i < j; i++) r += L->e[i].st == IS_PRI && !pl[i];
+      b = bt_sum(bt, f + 1);
+      if (!m->dec) r = bt_sum(bt, j) - b;
       r = xn(x, r, F_OR, k, 0);
-      for (i = f + 1; i < lo[k + 1]; i++)
-        if (L->e[i].st == IS_PRI && !pl[i] && !r--) break;
-      if (i == lo[k + 1]) { bad = 1;  break; }
-      f = i;
+      if (r >= bt_sum(bt, lo[k + 1]) - b) { bad = 1;  break; }
+      f = bt_find(bt, L->ne, b + r + 1);
     }
-    pl[f] = 1;  L->ord[t] = f;  pk = k;
+    bt_add(bt, L->ne, f, (u32) -1);  L->ord[t] = f;  pk = k;
   }
-  xfree(pl);
+  xfree(bt);
   return bad ? -1 : 0;
 }
 
@@ -165,7 +188,7 @@ static int gaps(ix * x) {
     const it_ent * e = t < L->np ? L->e + L->ord[t] : NULL;
     sz g = m->dec ? 0 : (e ? e->at : L->n) - pos;
     g = xn(x, (u32) g, F_GAP, e ? e->k : IK_N, !t);
-    if (g > L->n - tot) return -1;
+    if (g > L->n - tot || spend(x, g)) return -1;
     x->gl[t] = g;
     x->gap = xgrow(x->gap, &cap, tot + g + 1, 1, 256);
     if (!m->dec) memcpy(x->gap + tot, x->in + pos, g);
@@ -290,7 +313,7 @@ static int opaque(ix * x, it_ent * e) {
   mx * m = &x->b;
   u32 len;
   len = gnum(m, (u32) e->len, F_OLEN, 0, 0);
-  if (len > x->L.n) return -1;
+  if (spend(x, len)) return -1;
   own(x, e, len);
   gbytes(m, e->d, len, G_OPQ);
   e->len = len;
@@ -324,7 +347,7 @@ static int compressed(ix * x, it_ent * e, const u8 * s) {
     return opaque(x, e);
   }
   if (m->dec) {
-    if (nv > 8 * (uint64_t) x->L.n + 65536 || nv >= SIZE_MAX / 4) return -1;
+    if (nv > 8 * (uint64_t) x->room + 65536 || nv >= SIZE_MAX / 4) return -1;
     p = xmalloc((sz) nv * 2 + 2);
     if (itz_side_get(&si, fr, ch, b16, z, &io)) bad = 1;
   } else itz_side_put(&si, &io);
@@ -332,7 +355,7 @@ static int compressed(ix * x, it_ent * e, const u8 * s) {
   if (!bad && m->dec) {
     sz on;
     e->d = itz_encode(p, &si, &on);
-    if (!e->d) bad = 1;
+    if (!e->d || spend(x, on)) bad = 1;
     else e->len = on;
   }
   xfree(p);  itz_free(&si);
@@ -353,7 +376,7 @@ static int raw(ix * x, it_ent * e, const u8 * s) {
   i16 * p;
   u8 * d, tl[2];
   const u8 * q;
-  if (len > full || len > x->L.n) return -1;
+  if (len > full || spend(x, len)) return -1;
   nv = (sz) len / (sz) bp;
   d = m->dec ? own(x, e, (sz) len) : NULL;
   q = d ? d : x->in + e->at;
@@ -493,10 +516,11 @@ sz it_code(const u8 * b, sz n, const it_cfg * c, u8 ** out) {
     FATAL_UNLESS(!body(x), "internal: IT layout");
   }
   len = rc_enc_finish(&x->b.e);
-  *out = xmalloc(len + 2);
+  *out = xmalloc(len + 6);
   (*out)[0] = (u8) (c->s16 - IT_S16C0);  (*out)[1] = (u8) (c->st - IT_STC0);
-  memcpy(*out + 2, rc_enc_data(&x->b.e), len);
-  len += 2;
+  wr32le(*out + 2, (u32) len);
+  memcpy(*out + 6, rc_enc_data(&x->b.e), len);
+  len += 6;
   rc_enc_free(&x->b.e);
   finish(x);
   xfree(x);
@@ -539,14 +563,14 @@ int it_decode(const u8 * a, sz alen, sz n, int s8, int f, u8 * out) {
   u8 hd[IT_HDR];
   it_cfg c;
   int bad = 0;
-  if (alen < 2 || f < IT_FIT || f > IT_FXM ||
+  if (alen < 6 || rd32le(a + 2) != alen - 6 || f < IT_FIT || f > IT_FXM ||
       n < (f == IT_FIT ? IT_HDR : f == IT_FS3M ? S3_HDR : XM_SIG))
     return -1;
   c.s8 = s8;  c.s16 = IT_S16C0 + a[0];  c.st = IT_STC0 + a[1];
   if (!it_cfg_ok(&c)) return -1;
   x = xmalloc(sizeof *x);
   init(x, 1, &c, f);
-  rc_dec_init(&x->b.r, a + 2, alen - 2);
+  rc_dec_init(&x->b.r, a + 6, alen - 6);
   if (f == IT_FXM) {
     x->L.n = n;
     bad = xm_code(x, out) || rc_dec_spent(&x->b.r);
@@ -561,6 +585,7 @@ int it_decode(const u8 * a, sz alen, sz n, int s8, int f, u8 * out) {
   if ((f == IT_FIT ? it_tab(hd) : it_tab3(hd)) > n) bad = 1;
   else {
     it_lay_init(&x->L, hd, n, f);
+    x->room = n - x->L.tab;
     x->h = xcalloc(x->L.tab, 1);
     memcpy(x->h, hd, f == IT_FIT ? IT_HDR : S3_HDR);
     tables(x);
