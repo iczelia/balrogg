@@ -115,10 +115,15 @@ int bf_peek(const char * path, u8 * b, sz max, uint64_t * size) {
 #if !defined(BLR_WIN32) && !defined(BLR_DOS) && defined(S_ISLNK)
 static int std_alias(const char * path) {
   struct stat a, b;
+  int fd, r;
   if (lstat(path, &a) || !S_ISLNK(a.st_mode) || stat(path, &a) ||
-      !S_ISREG(a.st_mode) || fstat(1, &b))
+      !S_ISREG(a.st_mode) || fstat(1, &b) || !S_ISREG(b.st_mode))
     return 0;
-  return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+  if (a.st_dev == b.st_dev && a.st_ino == b.st_ino) return 1;
+  if ((fd = open(path, O_WRONLY | O_NOCTTY)) < 0) return 0;
+  r = !fstat(fd, &a) && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+  close(fd);
+  return r;
 }
 #elif !defined(BLR_WIN32)
 static int std_alias(const char * path) { (void) path;  return 0; }

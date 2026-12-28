@@ -831,17 +831,15 @@ static void stdout_alias(const char * in) {
         xt_same_file(arc, arc2), "an encode writes its archive through a pipe");
   xfree(a);
   xt_unlink(arc2);
-  sprintf(cmd, "\"%s\" -2 e \"%s\" /dev/stdout 2> \"%s\" > \"%s\"",
-          xt_binary, in, log, arc2);
+  sprintf(cmd, "\"%s\" -2 e \"%s\" /dev/stdout > \"%s\"", xt_binary, in,
+          arc2);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
         "an encode to /dev/stdout redirected to a file");
-  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout 2> \"%s\" > \"%s\"",
-          xt_binary, arc, log, out);
+  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout > \"%s\"", xt_binary, arc, out);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
         "a decode to /dev/stdout redirected to a file");
   spew(out, (const u8 *) "head", 4);
-  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout 2> \"%s\" >> \"%s\"",
-          xt_binary, arc, log, out);
+  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout >> \"%s\"", xt_binary, arc, out);
   k = shell_rc(cmd);
   a = slurp(out, &n);  b = slurp(in, &m);
   CHECK(!k && a && b && n == m + 4 && !memcmp(a, "head", 4) &&
