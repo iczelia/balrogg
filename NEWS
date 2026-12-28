@@ -11,6 +11,8 @@ v1.9 (unreleased)
 - Smaller and faster MP3 recompression at -3 to -20. Archives of MP3 files are
   incompatible with v1.8.
 - Smaller archives of MP3 files with their start cut off or damaged frames.
+- MP3 archives made by builds for 64-bit little-endian POWER with GCC 15 could
+  not be decoded on other systems.
 - Smaller and faster FLAC recompression. FLAC archives are incompatible with v1.8.
 - IT, S3M and XM archives are incompatible with v1.8.
 - Archives of MOD files that did not compress are incompatible with v1.8.

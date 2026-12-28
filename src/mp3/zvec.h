@@ -40,8 +40,9 @@ typedef __m128i vec;
 #define v_setr16(a, b, c, d, e, f, g, h) _mm_setr_epi16(a, b, c, d, e, f, g, h)
 #define V_BITS(v)       _mm_castps_si128(_mm_cvtepi32_ps(v))
 #define V_INT(v)        _mm_cvttps_epi32(_mm_castsi128_ps(v))
-#elif defined(__ARM_NEON) && defined(__GNUC__) && \
-      (defined(__clang__) || __GNUC__ >= 12)
+#elif (defined(__ARM_NEON) || \
+       (defined(__VSX__) && defined(__LITTLE_ENDIAN__))) && \
+      defined(__GNUC__) && (defined(__clang__) || __GNUC__ >= 12)
 typedef i32 vec __attribute__((__vector_size__(16), __may_alias__));
 typedef i32 vec_u __attribute__((__vector_size__(16), __may_alias__,
                                  __aligned__(1)));
