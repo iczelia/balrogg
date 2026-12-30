@@ -531,8 +531,9 @@ static char * out_name(int enc, const char * in) {
 #else
 static char * out_name(int enc, const char * in) {
   sz n = strlen(in);
+  char * s;
   FATAL_UNLESS(n <= SIZE_MAX - 5, "path is too long");
-  char * s = xmalloc(n + 5);
+  s = xmalloc(n + 5);
   if (enc) { sprintf(s, "%s.blr", in);  return s; }
   strcpy(s, in);
   if (n > 4 && !strcmp(s + n - 4, ".blr")) s[n - 4] = 0;
@@ -657,8 +658,9 @@ static void pool_reap(pool * p) {
 
 static char * winquote(const char * s) {
   sz n = strlen(s), i, k = 0, bs;
+  char * q;
   FATAL_UNLESS(n <= (SIZE_MAX - 3) / 2, "path is too long");
-  char * q = xmalloc(2 * n + 3);
+  q = xmalloc(2 * n + 3);
   q[k++] = '"';
   Fi(n,
     for (bs = 0; i < n && s[i] == '\\'; i++) bs++;
