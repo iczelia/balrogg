@@ -124,11 +124,6 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
   d->sel[7] = 0;  d->xon = 0;
 }
 
-sz vba_bytes(void) {
-  return acm_bytes() + sizeof (vba) + MM_N + ((sz) 1 << MM_HB) * sizeof (u32) +
-         VB_ACM_TBL_BUDGET;
-}
-
 vba * vba_new(int prof, int zset, int pt) {
   vba * m = xmalloc(sizeof *m);
   int i;
