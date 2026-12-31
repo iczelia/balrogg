@@ -13,7 +13,7 @@
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
 #include "it/it.h"
-#include "sys/op.h"
+#include "sys/file.h"
 
 sz it_tab(const u8 * h) {
   return IT_HDR + rd16le(h + 0x20) +
@@ -26,16 +26,31 @@ sz it_tab3(const u8 * h) {
          (h[0x35] == 0xFC ? 32 : 0);
 }
 
-int it_kind(const u8 * b, sz n) {
-  if (n >= IT_HDR && !memcmp(b, "IMPM", 4) && it_tab(b) <= n) return IT_FIT;
-  if (n >= S3_HDR && !memcmp(b + 0x2C, "SCRM", 4) && it_tab3(b) <= n)
+static int kind(const u8 * b, sz n, uint64_t size) {
+  if (n >= IT_HDR && !memcmp(b, "IMPM", 4) && it_tab(b) <= size)
+    return IT_FIT;
+  if (n >= S3_HDR && !memcmp(b + 0x2C, "SCRM", 4) && it_tab3(b) <= size)
     return IT_FS3M;
   if (n >= XM_SIG && !memcmp(b, "Extended Module: ", XM_SIG)) return IT_FXM;
   return 0;
 }
 
+int it_kind(const u8 * b, sz n) { return kind(b, n, n); }
+
+int it_sniff(const char * path) {
+  u8 b[IT_HDR];
+  uint64_t size;
+  int n = bf_peek(path, b, sizeof b, &size);
+  return n > 0 ? kind(b, (sz) n, size) : 0;
+}
+
+void it_lims(const it_lay * L, u32 * lo) {
+  lo[IK_INS] = 0;  lo[IK_SHD] = L->inn;  lo[IK_PAT] = L->inn + L->sn;
+  lo[IK_SMP] = lo[IK_PAT] + L->pn;  lo[IK_MSG] = L->ne - 1;  lo[IK_N] = L->ne;
+}
+
 void it_lay_init(it_lay * L, const u8 * h, sz n, int f) {
-  u32 i;
+  u32 i, k, lo[IK_N + 1];
   memset(L, 0, sizeof *L);
   L->n = n;  L->f = f;
   L->on = rd16le(h + 0x20);
@@ -50,15 +65,11 @@ void it_lay_init(it_lay * L, const u8 * h, sz n, int f) {
   L->ne = L->inn + 2 * L->sn + L->pn + 1;
   L->e = xcalloc(L->ne, sizeof *L->e);
   L->ord = xmalloc(L->ne * sizeof *L->ord);
-  Fi(L->ne,
-    it_ent * e = L->e + i;
-    if (i < L->inn) { e->k = IK_INS;  e->i = i; }
-    else if (i < L->inn + L->sn) { e->k = IK_SHD;  e->i = i - L->inn; }
-    else if (i < L->inn + L->sn + L->pn) {
-      e->k = IK_PAT;  e->i = i - L->inn - L->sn;
-    } else if (i + 1 < L->ne) {
-      e->k = IK_SMP;  e->i = i - L->inn - L->sn - L->pn;
-    } else e->k = IK_MSG);
+  it_lims(L, lo);
+  Fk(IK_N,
+    for (i = lo[k]; i < lo[k + 1]; i++) {
+      L->e[i].k = (u8) k;  L->e[i].i = i - lo[k];
+    });
 }
 
 void it_lay_free(it_lay * L) {
@@ -116,7 +127,7 @@ static uint64_t pat3(const u8 * b, sz n, uint64_t off) {
   return r < 64 || q > n || q - off > 65537 ? 0 : q - off;
 }
 
-uint64_t it_smp_comp(const u8 * b, sz n, sz at, const u8 * s) {
+static uint64_t it_smp_comp(const u8 * b, sz n, sz at, const u8 * s) {
   uint64_t per = s[18] & 2 ? 0x4000 : 0x8000, ch = (s[18] >> 2 & 1) + 1,
            e = ((uint64_t) rd32le(s + 48) + per - 1) / per * ch,
            j, q = 0, m = at < n ? n - at : 0;

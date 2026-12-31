@@ -197,7 +197,6 @@ static pkc pcell(ix * x, pst * p, sz i, u32 r, u32 c, u32 R, pkc cur,
       if (h) return up;
     }
   }
-  if (!pres) return 0;
   {
     u32 abh = KP(ab) ? KH(ab) : 16, kph = KP(kp) ? KH(kp) : 16,
         uph = KP(up) ? KH(up) : 16, lfh = KP(lf) ? KH(lf) : 16;
@@ -456,6 +455,15 @@ static void psrc(ix * x, pst * p, const pent * E, const u32 * rs, u32 rows) {
   p->uh = p->ut = 0;
 }
 
+static int can(const u8 * src, sz len, u32 rows, pent * E, u32 * rs) {
+  int ne = unpack(src, len, rows, E, rs);
+  u8 * o = xmalloc((sz) rows * (64 * 7 + 1) + 1);
+  if (ne >= 0 && (repack(E, rs, rows, o) != len || memcmp(o, src, len)))
+    ne = -1;
+  xfree(o);
+  return ne;
+}
+
 static int ptn(ix * x, pst * p, it_ent * e) {
   mx * m = &x->b;
   zc * z = &x->z->z;
@@ -464,7 +472,7 @@ static int ptn(ix * x, pst * p, it_ent * e) {
   u32 rows, len = 0, mode = 1, nc = 0, i;
   pent * E = NULL;
   u32 * rs = NULL;
-  int ne = -1;
+  int ne;
   memset(hd, 0, sizeof hd);
   if (src) memcpy(hd, src, IT_PATH);
   rows = znum(x, rd16le(hd + 2), p->prv, 16, 0x6A0);
@@ -474,21 +482,13 @@ static int ptn(ix * x, pst * p, it_ent * e) {
     z->h[0] = ZH3(0x6A1, i, p->phd[4 + i]);
     z->h[1] = ZH2(0x6A2, i);
     hd[4 + i] = (u8) zsym(m, z, hd[4 + i], 8, ZH2(0x6A3, i), ZH2(0x6A4, i)));
-  if (src) {
-    len = rd16le(src);
-    if (rows <= IT_MAXROW) {
-      u8 * o;
-      E = xmalloc((len + 1) * sizeof *E);
-      rs = xmalloc((rows + 1) * sizeof *rs);
-      ne = unpack(src + IT_PATH, len, rows, E, rs);
-      o = xmalloc((sz) rows * (64 * 7 + 1) + 1);
-      if (ne >= 0 && repack(E, rs, rows, o) == len &&
-          !memcmp(o, src + IT_PATH, len))
-        mode = 0;
-      xfree(o);
-      if (!mode) Fi((u32) ne, nc = MAX(nc, E[i].ch + 1u));
-      if (nc > p->S) mode = 1;
-    }
+  if (src) len = rd16le(src);
+  if (src && rows <= IT_MAXROW) {
+    E = xmalloc((len + 1) * sizeof *E);
+    rs = xmalloc((rows + 1) * sizeof *rs);
+    ne = can(src + IT_PATH, len, rows, E, rs);
+    Fi((u32) MAX(ne, 0), nc = MAX(nc, E[i].ch + 1u));
+    mode = ne < 0 || nc > p->S;
   }
   z->n = 1;
   z->h[0] = ZH2(0x6A5, 0);
@@ -599,11 +599,8 @@ static int ptn3(ix * x, pst * p, it_ent * e) {
     fm = fld == len + 2 ? 0 : fld == len ? 1 : 2;
     E = xmalloc((len + 1) * sizeof *E);
     ne = can3(src + 2, len, E, rs);
-    if (ne >= 0) {
-      mode = 0;
-      Fi((u32) ne, nc = MAX(nc, E[i].ch + 1u));
-      if (nc > p->S) mode = 1;
-    }
+    Fi((u32) MAX(ne, 0), nc = MAX(nc, E[i].ch + 1u));
+    mode = ne < 0 || nc > p->S;
   }
   z->n = 1;
   z->h[0] = ZH2(0x6AD, p->pfm);
@@ -643,27 +640,20 @@ static u32 pscan(ix * x) {
     u32 rows, len, j;
     pent * E;
     u32 * rs;
-    u8 * o;
     int ne;
     if (e->st != IS_PRI) continue;
     if (x->f == IT_FS3M) {
-      u32 r3[65];
-      E = xmalloc(e->len * sizeof *E);
-      ne = can3(src + 2, e->len - 2, E, r3);
-      Fj((u32) MAX(ne, 0), S = MAX(S, E[j].ch + 1u));
-      xfree(E);
-      continue;
+      E = xmalloc(e->len * sizeof *E);  rs = xmalloc(65 * sizeof *rs);
+      ne = can3(src + 2, e->len - 2, E, rs);
+    } else {
+      rows = rd16le(src + 2);  len = rd16le(src);
+      if (rows > IT_MAXROW) continue;
+      E = xmalloc((len + 1) * sizeof *E);
+      rs = xmalloc((rows + 1) * sizeof *rs);
+      ne = can(src + IT_PATH, len, rows, E, rs);
     }
-    rows = rd16le(src + 2);  len = rd16le(src);
-    if (rows > IT_MAXROW) continue;
-    E = xmalloc((len + 1) * sizeof *E);
-    rs = xmalloc((rows + 1) * sizeof *rs);
-    ne = unpack(src + IT_PATH, len, rows, E, rs);
-    o = xmalloc((sz) rows * (64 * 7 + 1) + 1);
-    if (ne >= 0 && repack(E, rs, rows, o) == len &&
-        !memcmp(o, src + IT_PATH, len))
-      Fj((u32) ne, S = MAX(S, E[j].ch + 1u));
-    xfree(o);  xfree(E);  xfree(rs));
+    Fj((u32) MAX(ne, 0), S = MAX(S, E[j].ch + 1u));
+    xfree(E);  xfree(rs));
   return S;
 }
 

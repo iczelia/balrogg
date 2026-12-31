@@ -16,11 +16,10 @@
 
 enum { TI_NUM = 1, TI_STR, TI_GAP, TI_PAT };
 enum {
-  F_ST = 1, F_AL, F_RAW, F_OK, F_OF, F_OR, F_GAP, F_CLIP, F_CLN, F_ROWS,
-  F_PMODE, F_PLEN, F_NC, F_PRES, F_HAS, F_NOTE, F_INS, F_VOL, F_CMD, F_PAR,
-  F_CAN, F_MP, F_MASK, F_ZMODE, F_OLEN, F_ITZ
+  F_ST = 1, F_AL, F_RAW, F_OK, F_OF, F_OR, F_GAP, F_CLIP, F_CLN, F_ZMODE = 24,
+  F_OLEN, F_ITZ
 };
-enum { G_GAP, G_ORD, G_MSG, G_PAT, G_OPQ, G_ODD };
+enum { G_OPQ = 4, G_ODD };
 
 typedef struct { u8 ch, mp, m, has, f[5]; } pent;
 typedef struct {
@@ -44,14 +43,12 @@ static int spend(ix * x, uint64_t len) {
 }
 
 static void aq(mx * m) {
+  int i;
   if (m->q) return;
   m->q = acm_new(ACM_VLITE | ACM_APMS);
   m->d = acm_d(m->q);
   acm_bind(m->q, mx_code, m);
-  acm_class(m->q, TI_NUM, ACM_EAPM, 0);
-  acm_class(m->q, TI_STR, ACM_EAPM, 0);
-  acm_class(m->q, TI_GAP, ACM_EAPM, 0);
-  acm_class(m->q, TI_PAT, ACM_EAPM, 0);
+  Fi(4, acm_class(m->q, TI_NUM + i, ACM_EAPM, 0));
 }
 
 static u32 sym(mx * m, u32 v, u32 n, int f, acm_h c0, acm_h c1) {
@@ -155,8 +152,7 @@ static int order(ix * x) {
   u32 * bt = xcalloc((sz) L->ne + 1, sizeof *bt);
   u32 lo[IK_N + 1], t, i, pk = IK_N;
   int bad = 0;
-  lo[IK_INS] = 0;  lo[IK_SHD] = L->inn;  lo[IK_PAT] = L->inn + L->sn;
-  lo[IK_SMP] = lo[IK_PAT] + L->pn;  lo[IK_MSG] = L->ne - 1;  lo[IK_N] = L->ne;
+  it_lims(L, lo);
   Fi(L->ne, if (L->e[i].st == IS_PRI) bt_add(bt, L->ne, i, 1));
   for (t = 0; t < L->np && !bad; t++) {
     u32 j = m->dec ? 0 : L->ord[t], k = m->dec ? 0 : L->e[j].k, f, r = 0, b;
@@ -274,22 +270,18 @@ static sz repack(const pent * E, const u32 * rs, u32 rows, u8 * o) {
 
 #include "it/pt.c"
 
-static void pcm8(ix * x, const i16 * src, i16 * dst, sz n) {
-  u8 * a = xmalloc(n + 1), * b = x->b.dec ? xmalloc(n + 1) : NULL,
-     * c = src ? a : NULL;
+static void pcm(ix * x, const i16 * src, i16 * dst, sz n) {
+  mx * m = &x->b;
+  u8 * a, * b, * c;
   sz i;
-  if (!x->s8) x->s8 = x->b.sc->se == SE_LS ? smp_ls_new(&x->b)
-                                            : smp_fast_new(&x->b);
+  if (!n) return;
+  a = xmalloc(n + 1);  b = m->dec ? xmalloc(n + 1) : NULL;  c = src ? a : NULL;
+  if (!x->s8) x->s8 = m->sc->se == SE_LS ? smp_ls_new(m) : smp_fast_new(m);
   if (src) Fi(n, a[i] = (u8) src[i]);
-  if (x->b.sc->se == SE_LS) smp_ls_one(&x->b, x->s8, 0, c, b, n);
-  else smp_fast_one(&x->b, x->s8, 0, c, b, n);
+  if (m->sc->se == SE_LS) smp_ls_one(m, x->s8, 0, c, b, n);
+  else smp_fast_one(m, x->s8, 0, c, b, n);
   if (dst) Fi(n, dst[i] = (i8) (b ? b[i] : a[i]));
   xfree(a);  xfree(b);
-}
-
-static void pcm(ix * x, const i16 * src, i16 * dst, sz n) {
-  if (!n) return;
-  pcm8(x, src, dst, n);
 }
 
 static void chans(ix * x, const i16 * src, i16 * dst, sz nv, sz fr, int b16) {
@@ -309,8 +301,7 @@ static void chans(ix * x, const i16 * src, i16 * dst, sz nv, sz fr, int b16) {
 
 static int opaque(ix * x, it_ent * e) {
   mx * m = &x->b;
-  u32 len;
-  len = gnum(m, (u32) e->len, F_OLEN, 0, 0);
+  u32 len = gnum(m, (u32) e->len, F_OLEN, 0, 0);
   if (spend(x, len)) return -1;
   own(x, e, len);
   gbytes(m, e->d, len, G_OPQ);
@@ -446,22 +437,17 @@ static int body(ix * x) {
 }
 
 static void header(ix * x) {
-  mx * m = &x->b;
   u8 * h = x->h;
-  if (x->f == IT_FS3M) {
-    ist_tb(x);
-    rec(x, RK_S3H, h, S3_HDR, 0);
-    return;
-  }
-  if (!m->dec && rd16le(h + 0x36)) wr32le(h + 0x38, 0);
+  const int s3 = x->f == IT_FS3M;
+  if (!s3 && !x->b.dec && rd16le(h + 0x36)) wr32le(h + 0x38, 0);
   ist_tb(x);
-  rec(x, RK_HDR, h, IT_HDR, 0);
+  rec(x, s3 ? RK_S3H : RK_HDR, h, s3 ? S3_HDR : IT_HDR, 0);
 }
 
 static void tables(ix * x) {
-  if (x->f == IT_FIT) { ords(x, x->h + IT_HDR, x->L.on);  return; }
-  ords(x, x->h + S3_HDR, x->L.on);
-  if (x->h[0x35] == 0xFC) rec(x, RK_S3P, x->h + x->L.tab - 32, 32, 0);
+  const int it = x->f == IT_FIT;
+  ords(x, x->h + (it ? IT_HDR : S3_HDR), x->L.on);
+  if (!it && x->h[0x35] == 0xFC) rec(x, RK_S3P, x->h + x->L.tab - 32, 32, 0);
 }
 
 int it_cfg_ok(const it_cfg * c) {
@@ -473,7 +459,7 @@ static void init(ix * x, int dec, const it_cfg * c, int f) {
   memset(x, 0, sizeof *x);
   m->dec = dec;  x->f = f;
   m->sc = mod_scfg_get(c->s8);
-  x->s16c = c->s16;  x->stc = c->st;
+  x->s16c = c->s16;
   acm_prepare();
   x->z = ist_new(c->st);
 }
@@ -560,7 +546,7 @@ int it_decode(const u8 * a, sz alen, sz n, int s8, int f, u8 * out) {
   ix * x;
   u8 hd[IT_HDR];
   it_cfg c;
-  int bad = 0;
+  int bad;
   if (alen < 6 || rd32le(a + 2) != alen - 6 || f < IT_FIT || f > IT_FXM ||
       n < (f == IT_FIT ? IT_HDR : f == IT_FS3M ? S3_HDR : XM_SIG))
     return -1;
@@ -572,22 +558,20 @@ int it_decode(const u8 * a, sz alen, sz n, int s8, int f, u8 * out) {
   if (f == IT_FXM) {
     x->L.n = n;
     bad = xm_code(x, out) || rc_dec_spent(&x->b.r);
-    finish(x);
-    xfree(x);
-    return bad ? -1 : 0;
-  }
-  memset(hd, 0, sizeof hd);
-  x->h = hd;
-  header(x);
-  x->h = NULL;
-  if ((f == IT_FIT ? it_tab(hd) : it_tab3(hd)) > n) bad = 1;
-  else {
-    it_lay_init(&x->L, hd, n, f);
-    x->room = n - x->L.tab;
-    x->h = xcalloc(x->L.tab, 1);
-    memcpy(x->h, hd, f == IT_FIT ? IT_HDR : S3_HDR);
-    tables(x);
-    if (body(x) || place(x, out) || rc_dec_spent(&x->b.r)) bad = 1;
+  } else {
+    memset(hd, 0, sizeof hd);
+    x->h = hd;
+    header(x);
+    x->h = NULL;
+    bad = (f == IT_FIT ? it_tab(hd) : it_tab3(hd)) > n;
+    if (!bad) {
+      it_lay_init(&x->L, hd, n, f);
+      x->room = n - x->L.tab;
+      x->h = xcalloc(x->L.tab, 1);
+      memcpy(x->h, hd, f == IT_FIT ? IT_HDR : S3_HDR);
+      tables(x);
+      bad = body(x) || place(x, out) || rc_dec_spent(&x->b.r);
+    }
   }
   finish(x);
   xfree(x);

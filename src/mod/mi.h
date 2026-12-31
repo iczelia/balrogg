@@ -20,8 +20,7 @@
 #include "coder/rc.h"
 
 enum {
-  T_KIND, T_HDR, T_SNUM, T_NOTE, T_PITCH, T_PIDX, T_SMP, T_EFF, T_PAR, T_TAIL,
-  T_PCM
+  T_KIND, T_HDR, T_SNUM, T_NOTE, T_PITCH, T_PIDX, T_SMP, T_EFF, T_PAR, T_TAIL
 };
 
 #define NSYM (MOD_NSEMI + 1)

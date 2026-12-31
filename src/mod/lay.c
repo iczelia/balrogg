@@ -36,7 +36,7 @@ static const u16 SEMI[MOD_NSEMI - 1] = {
 
 static int dig(u8 c) { return c >= '0' && c <= '9' ? c - '0' : -1; }
 
-int mod_tag_index(const u8 * t) {
+static int mod_tag_index(const u8 * t) {
   int i, a = dig(t[0]), b = dig(t[1]);
   Fi(NFIXED, if (!memcmp(t, FIXED[i], 4)) return i);
   if (a > 0 && !memcmp(t + 1, "CHN", 3)) return T_CHN + a - 1;

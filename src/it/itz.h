@@ -60,7 +60,7 @@ int itz_decode(const u8 * s, sz n, u32 frames, int ch, int b16, int it215,
                i16 * pcm, itz_side * si);
 u8 * itz_encode(const i16 * pcm, const itz_side * si, sz * outn);
 
-int itz_side_put(const itz_side * si, const itz_io * io);
+void itz_side_put(const itz_side * si, const itz_io * io);
 int itz_side_get(itz_side * si, u32 frames, int ch, int b16,
                  int it215, const itz_io * io);
 

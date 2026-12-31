@@ -37,7 +37,6 @@ typedef struct {
 } mod_lay;
 
 int mod_tag_ch(const u8 * t);
-int mod_tag_index(const u8 * t);
 int mod_kind(const u8 * b, sz n, uint64_t size);
 u32 mod_p0(const u8 * h, int ns);
 u32 mod_pick_np(const u8 * h, int ns, int ch, uint64_t n);
@@ -60,6 +59,8 @@ int mod_sconfig(int scfg);
 int mod_sniff(const char * path);
 int mod_level_cfg(int level);
 int mod_level_scfg(int level);
+int mod_put(const char * in, const char * out, u8 * c, sz cl, sz n, int kind,
+            int a);
 int mod_pack(const char * in, const char * out, int cfg, int scfg);
 int mod_unpack(const char * in, const char * out);
 

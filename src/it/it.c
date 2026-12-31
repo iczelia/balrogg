@@ -15,19 +15,6 @@
 #include "it/it.h"
 #include "mod/mod.h"
 #include "fmt/arc.h"
-#include "sys/file.h"
-
-int it_sniff(const char * path) {
-  u8 b[IT_HDR];
-  uint64_t size;
-  int n = bf_peek(path, b, sizeof b, &size);
-  if (n == IT_HDR && !memcmp(b, "IMPM", 4) && it_tab(b) <= size)
-    return IT_FIT;
-  if (n >= S3_HDR && !memcmp(b + 0x2C, "SCRM", 4) && it_tab3(b) <= size)
-    return IT_FS3M;
-  if (n >= XM_SIG && it_kind(b, (sz) n) == IT_FXM) return IT_FXM;
-  return 0;
-}
 
 static const u8 LEVELS[BLR_NLEV][3] = {
   { 2, 1, 1 }, { 4, 1, 1 }, { 6, 1, 1 }, { 6, 2, 1 }, { 9, 2, 1 },
@@ -62,19 +49,12 @@ void it_level(int level, int fmt, it_cfg * c) {
 static const u8 KINDS[] = { 0, ARC_KIT, ARC_KS3M, ARC_KXM };
 
 int it_pack(const char * in, const char * out, const it_cfg * g, int f) {
-  sz n, cl = 0, hn;
-  u8 * b = slurp(in, &n), * c = NULL, h[ARC_HDRMAX];
-  int ok = n <= IT_MAXN && it_kind(b, n) == f && it_cfg_ok(g);
-  if (ok) {
+  sz n, cl = 0;
+  u8 * b = slurp(in, &n), * c = NULL;
+  if (n <= IT_MAXN && it_kind(b, n) == f && it_cfg_ok(g))
     cl = it_code(b, n, g, &c);
-    ok = cl < n;
-  }
   xfree(b);
-  if (!ok) { xfree(c);  return arc_store(in, out); }
-  hn = arc_head_put(h, KINDS[f], g->s8 - MOD_SCFG0, 0, n, arc_sum_get());
-  arc_put(out, h, hn, c, cl);
-  xfree(c);
-  return BLR_EXIT_OK;
+  return mod_put(in, out, c, cl, n, KINDS[f], g->s8 - MOD_SCFG0);
 }
 
 int it_unpack(const char * in, const char * out) {
@@ -84,14 +64,10 @@ int it_unpack(const char * in, const char * out) {
   int f = 0;
   if (!arc_head_get(a, al, &h))
     for (f = IT_FXM; f && KINDS[f] != h.kind; f--);
-  if (!f || h.b || h.size > IT_MAXN) {
-    xfree(a);  FATAL("%s: corrupt IT archive", in);
-  }
+  FATAL_UNLESS(f && !h.b && h.size <= IT_MAXN, "%s: corrupt IT archive", in);
   o = xcalloc((sz) h.size + 1, 1);
-  if (it_decode(a + h.len, al - h.len, (sz) h.size, MOD_SCFG0 + h.a, f, o)) {
-    xfree(o);  xfree(a);
-    FATAL("%s: corrupt IT archive", in);
-  }
+  FATAL_UNLESS(!it_decode(a + h.len, al - h.len, (sz) h.size, MOD_SCFG0 + h.a,
+                          f, o), "%s: corrupt IT archive", in);
   arc_put(out, NULL, 0, o, (sz) h.size);
   xfree(o);  xfree(a);
   return BLR_EXIT_OK;

@@ -516,7 +516,6 @@ void LS_ONE(mx * m, void * st, int si, const u8 * src, u8 * dst, sz n) {
   const u32 o = z->opt;
   sz i;
   int j, k;
-  (void) si;
   if (o & O_MM) z->kb = xgrow(z->kb, &z->kc, z->kl + n, 1, 65536);
   alpha(m, z, src, n);
   memset(z->hx, 0, sizeof z->hx);

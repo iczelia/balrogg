@@ -15,7 +15,6 @@
 #include "it/ii.h"
 #include "coder/squash.h"
 #include "sys/cpu.h"
-#include <string.h>
 
 #if defined(HAVE_SSE2) && defined(__SSE2__)
 #include <emmintrin.h>

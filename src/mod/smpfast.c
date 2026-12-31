@@ -15,7 +15,6 @@
 #include "mod/mi.h"
 #include "coder/squash.h"
 #include "sys/cpu.h"
-#include <string.h>
 
 #if defined(BLR_CM_AVX2)
 #include <immintrin.h>
@@ -492,7 +491,6 @@ static
 #endif
 void SF_ONE(mx * m, void * st, int si, const u8 * src, u8 * dst, sz n) {
   sfz * z = st;
-  (void) si;
   switch (z->opt) {
   case 3: ENG(FM | F_SEL, 0, 0, 0, 0, 0, 0);  break;
   case 5: ENG(FM, 32, 6, 0, 0, 0, 0);  break;

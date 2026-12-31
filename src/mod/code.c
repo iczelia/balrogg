@@ -96,23 +96,22 @@ static void header(mx * m, int ns, u8 * t) {
 }
 
 static int frame(mx * m, sz n) {
-  u8 * h = m->h;
-  int ns;
+  u8 * h = m->h, t[MOD_HDR31];
   u32 np = m->L.np, p0;
   acm_dec * d = m->d;
+  int ns;
+  sz hl;
   d->cx[0] = 0;
   use(m, T_KIND, 1, 0, 0, 0, 0);
   d->apm[0] = 0;
   ns = acm_bit(m->q, m->L.ns == 31, 32768, 1) ? 31 : 15;
-  { u8 t[MOD_HDR31];
-    sz hl = ns == 31 ? MOD_HDR31 : MOD_HDR15;
-    memcpy(t, h, hl);
-    if (!m->dec) mod_xform(t, ns, 0);
-    header(m, ns, t);
-    mod_xform(t, ns, 1);
-    memcpy(h, t, hl);
-    if (ns == 31 && !mod_tag_ch(h + 1080)) return -1; }
-  if (n < (ns == 31 ? MOD_HDR31 : MOD_HDR15)) return -1;
+  hl = ns == 31 ? MOD_HDR31 : MOD_HDR15;
+  memcpy(t, h, hl);
+  if (!m->dec) mod_xform(t, ns, 0);
+  header(m, ns, t);
+  mod_xform(t, ns, 1);
+  memcpy(h, t, hl);
+  if ((ns == 31 && !mod_tag_ch(h + 1080)) || n < hl) return -1;
   p0 = mod_p0(h, ns);
   if (!num(m, np == p0, 2, F_NP0, 0, 0, 0)) {
     int neg = (int) num(m, np < p0, 2, F_NPS, 0, 0, 0);
@@ -210,8 +209,7 @@ void rt_init(rtrk * t, sz ncell, sz rowc) {
 void rt_row(rtrk * t, const mx * m, sz i) {
   u32 hk = 0, k;
   if (i % t->rowc || i < t->rowc) return;
-  for (k = 0; k < (u32) t->rowc; k++)
-    hk = chash(hk, ckey(m, i - t->rowc + k), 32);
+  Fk((u32) t->rowc, hk = chash(hk, ckey(m, i - t->rowc + k), 32));
   hk >>= 32 - t->mb;
   if (t->rp != NOC && t->rok) { t->rp += t->rowc;  t->rml++; }
   else { t->rp = t->rt[hk] ? t->rt[hk] - 1 : NOC;  t->rml = 0; }
@@ -219,17 +217,17 @@ void rt_row(rtrk * t, const mx * m, sz i) {
   t->rok = 1;
 }
 
-static void init(mx * m, int dec, u8 * h, int cfg) {
+static void init(mx * m, int dec, u8 * h, int cfg, int scfg) {
+  static const u8 EC[] = { T_HDR, T_KIND, T_SNUM, T_TAIL };
   int i;
   memset(m, 0, sizeof *m);
+  memset(h, 0, MOD_HDR31);
   m->dec = dec;  m->h = h;  m->cf = &CFG[cfg - MOD_CFG0];
+  m->sc = &SCFG[scfg - MOD_SCFG0];
   m->q = acm_new(ACM_VLITE | ACM_APMS);
   m->d = acm_d(m->q);
   acm_bind(m->q, mx_code, m);
-  acm_class(m->q, T_HDR, ACM_EAPM, 0);
-  acm_class(m->q, T_KIND, ACM_EAPM, 0);
-  acm_class(m->q, T_SNUM, ACM_EAPM, 0);
-  acm_class(m->q, T_TAIL, ACM_EAPM, 0);
+  Fi(4, acm_class(m->q, EC[i], ACM_EAPM, 0));
   Fi(60, { int s = mod_semi(EXT[i]);  if (!m->std[s]) m->std[s] = EXT[i]; });
 }
 
@@ -242,10 +240,9 @@ static void rest(mx * m) {
   const mod_lay * L = &m->L;
   sz pb = L->ncell * 4, pr = L->plen - pb;
   u8 tmp[4];
-  if (pr) {
+  if (pr)
     bytes(m, m->out ? m->out + L->pat + pb : tmp,
           m->in ? m->in + L->pat + pb : NULL, pr, 1);
-  }
   if (L->tlen) {
     u8 * t = m->out ? m->out + L->tail : xmalloc(L->tlen);
     bytes(m, t, m->in ? m->in + L->tail : NULL, L->tlen, 2);
@@ -256,10 +253,8 @@ static void rest(mx * m) {
 static void samples(mx * m) {
   const mod_lay * L = &m->L;
   const int ls = m->sc->se == SE_LS;
-  void * st;
+  void * st = ls ? smp_ls_new(m) : smp_fast_new(m);
   int i;
-  st = ls ? smp_ls_new(m) : smp_fast_new(m);
-  m->ty = T_PCM;
   Fi(L->ns,
     const u8 * src = m->in ? m->in + L->sat[i] : NULL;
     u8 * dst = m->out ? m->out + L->sat[i] : NULL;
@@ -274,10 +269,8 @@ static void body(mx * m) {
   sz nc = m->L.ncell + 1;
   m->nt = xmalloc(nc);  m->sm = xmalloc(nc);
   m->ef = xmalloc(nc);  m->pa = xmalloc(nc);
-  switch (m->cf->pe) {
-  case PE_FAST: pat_fast(m);  break;
-  default: pat_cm(m);
-  }
+  if (m->cf->pe == PE_FAST) pat_fast(m);
+  else pat_cm(m);
   rest(m);
   samples(m);
 }
@@ -289,10 +282,8 @@ sz mod_code(const u8 * b, sz n, int cfg, int scfg, u8 ** out) {
   sz len;
   FATAL_UNLESS(ns && mod_config(cfg) && mod_sconfig(scfg),
                "internal: not a MOD");
-  memset(h, 0, sizeof h);
+  init(m, 0, h, cfg, scfg);
   memcpy(h, b, ns == 31 ? MOD_HDR31 : MOD_HDR15);
-  init(m, 0, h, cfg);
-  m->sc = &SCFG[scfg - MOD_SCFG0];
   rc_enc_init(&m->e);
   m->in = b;
   mod_layout(&m->L, b, ns, 0, n);
@@ -316,23 +307,20 @@ sz mod_code(const u8 * b, sz n, int cfg, int scfg, u8 ** out) {
 int mod_decode(const u8 * a, sz alen, sz n, int cfg, u8 * out) {
   mx * m;
   u8 h[MOD_HDR31];
-  int bad = 0;
-  sz cl = alen >= 5 ? rd32le(a + 1) : 0;
-  int scfg = alen >= 5 ? MOD_SCFG0 + a[0] : 0;
-  if (alen < 5 || cl > alen - 5 || !mod_config(cfg) || !mod_sconfig(scfg))
+  int bad;
+  if (alen < 5 || rd32le(a + 1) != alen - 5 || !mod_config(cfg) ||
+      !mod_sconfig(MOD_SCFG0 + a[0]))
     return -1;
   m = xmalloc(sizeof *m);
-  memset(h, 0, sizeof h);
-  init(m, 1, h, cfg);
-  m->sc = &SCFG[scfg - MOD_SCFG0];
-  rc_dec_init(&m->r, a + 5, cl);
+  init(m, 1, h, cfg, MOD_SCFG0 + a[0]);
+  rc_dec_init(&m->r, a + 5, alen - 5);
   m->out = out;
   m->L.ns = 31;
-  if (frame(m, n) || alphabet(m)) bad = 1;
-  else {
+  bad = frame(m, n) || alphabet(m);
+  if (!bad) {
     memcpy(out, h, m->L.hdr);
     body(m);
-    if (rc_dec_spent(&m->r) || alen - 5 != cl) bad = 1;
+    bad = rc_dec_spent(&m->r);
   }
   finish(m);
   xfree(m);

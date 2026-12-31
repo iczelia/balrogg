@@ -37,37 +37,35 @@ int mod_level_cfg(int level) {
   return MOD_CFG0 + LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
 }
 
-int mod_pack(const char * in, const char * out, int cfg, int scfg) {
-  sz n, cl = 0, hn;
-  u8 * b = slurp(in, &n), * c = NULL, h[ARC_HDRMAX];
-  int ok = n <= MOD_MAXN && mod_kind(b, n, n) && mod_config(cfg) &&
-           mod_sconfig(scfg);
-  if (ok) {
-    cl = mod_code(b, n, cfg, scfg, &c);
-    ok = cl < n;
-  }
-  xfree(b);
-  if (!ok) { xfree(c);  return arc_store(in, out); }
-  hn = arc_head_put(h, ARC_KMOD, cfg - MOD_CFG0, 0, n, arc_sum_get());
-  arc_put(out, h, hn, c, cl);
+int mod_put(const char * in, const char * out, u8 * c, sz cl, sz n, int kind,
+            int a) {
+  u8 h[ARC_HDRMAX];
+  if (!c || cl >= n) { xfree(c);  return arc_store(in, out); }
+  arc_put(out, h, arc_head_put(h, kind, a, 0, n, arc_sum_get()), c, cl);
   xfree(c);
   return BLR_EXIT_OK;
+}
+
+int mod_pack(const char * in, const char * out, int cfg, int scfg) {
+  sz n, cl = 0;
+  u8 * b = slurp(in, &n), * c = NULL;
+  if (n <= MOD_MAXN && mod_kind(b, n, n) && mod_config(cfg) &&
+      mod_sconfig(scfg))
+    cl = mod_code(b, n, cfg, scfg, &c);
+  xfree(b);
+  return mod_put(in, out, c, cl, n, ARC_KMOD, cfg - MOD_CFG0);
 }
 
 int mod_unpack(const char * in, const char * out) {
   sz al;
   u8 * a = slurp(in, &al), * o;
   arc_head h;
-  int cfg;
-  if (arc_head_get(a, al, &h) || h.kind != ARC_KMOD || h.b ||
-      !mod_config(cfg = MOD_CFG0 + h.a) || h.size > MOD_MAXN) {
-    xfree(a);  FATAL("%s: corrupt MOD archive", in);
-  }
+  FATAL_UNLESS(!arc_head_get(a, al, &h) && h.kind == ARC_KMOD && !h.b &&
+               mod_config(MOD_CFG0 + h.a) && h.size <= MOD_MAXN,
+               "%s: corrupt MOD archive", in);
   o = xcalloc((sz) h.size + 1, 1);
-  if (mod_decode(a + h.len, al - h.len, (sz) h.size, cfg, o)) {
-    xfree(o);  xfree(a);
-    FATAL("%s: corrupt MOD archive", in);
-  }
+  FATAL_UNLESS(!mod_decode(a + h.len, al - h.len, (sz) h.size,
+                           MOD_CFG0 + h.a, o), "%s: corrupt MOD archive", in);
   arc_put(out, NULL, 0, o, (sz) h.size);
   xfree(o);  xfree(a);
   return BLR_EXIT_OK;

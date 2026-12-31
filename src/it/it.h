@@ -33,7 +33,7 @@
 #define XM_SHD    40
 
 enum { IK_INS, IK_SHD, IK_PAT, IK_SMP, IK_MSG, IK_N };
-enum { IS_NONE, IS_PRI, IS_ZERO, IS_ALIAS, IS_RAW, IS_N };
+enum { IS_NONE, IS_PRI, IS_ZERO, IS_ALIAS, IS_RAW };
 enum { IT_FIT = 1, IT_FS3M, IT_FXM };
 
 typedef struct {
@@ -63,6 +63,7 @@ static INLINE u32 it_esmp(const it_lay * L, u32 i) {
 int it_kind(const u8 * b, sz n);
 sz it_tab(const u8 * h);
 sz it_tab3(const u8 * h);
+void it_lims(const it_lay * L, u32 * lo);
 void it_lay_init(it_lay * L, const u8 * h, sz n, int f);
 void it_lay_free(it_lay * L);
 int it_smp_has(int f, const u8 * s);
@@ -71,7 +72,6 @@ u32 it_smp_fr(int f, const u8 * s);
 int it_smp_b16(int f, const u8 * s);
 uint64_t it_smp_raw(int f, const u8 * s);
 void it_smp_set(int f, u8 * s, u32 v);
-uint64_t it_smp_comp(const u8 * b, sz n, sz at, const u8 * s);
 void it_parse(it_lay * L, const u8 * b);
 void it_offsets(const it_lay * L, u8 * h);
 

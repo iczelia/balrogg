@@ -216,10 +216,7 @@ static int setup(itz_side * si, u32 frames, int ch, int b16,
   si->it215 = !!it215;  *nexp = (u32) e;
   si->ev = xmalloc(16 * sizeof (itz_ev));
   si->cev = 16;
-  if (e) {
-    si->blk = xcalloc((sz) e, sizeof (itz_blk));
-    si->cblk = (u32) e;
-  }
+  if (e) si->blk = xcalloc((sz) e, sizeof (itz_blk));
   return 0;
 }
 
@@ -411,8 +408,7 @@ int itz_decode(const u8 * s, sz n, u32 frames, int ch, int b16, int it215,
     b->ev0 = ne;  ne += b->nev;
   }
   si->nev = ne;
-  for (j = 0; j < si->nblk; j++) if (!(si->blk[j].flag & ITZ_F_TRUNC))
-    si->blk[j].len = 0;
+  Fj(si->nblk, if (!(si->blk[j].flag & ITZ_F_TRUNC)) si->blk[j].len = 0);
   r = 0;
 out:
   xfree(c.d);  xfree(c.m);  xfree(c.t);  xfree(c.mt);
@@ -558,7 +554,7 @@ out:
   return o.b;
 }
 
-int itz_side_put(const itz_side * si, const itz_io * io) {
+void itz_side_put(const itz_side * si, const itz_io * io) {
   u32 j, k, pv;
   io->put(io->u, ITZ_K_ALG, (u32) si->alg);
   io->put(io->u, ITZ_K_MISS, si->miss);
@@ -580,11 +576,9 @@ int itz_side_put(const itz_side * si, const itz_io * io) {
     if (b->flag & ITZ_F_TAIL) {
       io->put(io->u, ITZ_K_XB, b->xb);
       io->put(io->u, ITZ_K_PAD, b->pad);
-      for (k = 0; k < b->xb; k++)
-        io->put(io->u, ITZ_K_TBYTE, si->tb[b->tb0 + k]);
+      Fk(b->xb, io->put(io->u, ITZ_K_TBYTE, si->tb[b->tb0 + k]));
     }
   }
-  return 0;
 }
 
 int itz_side_get(itz_side * si, u32 frames, int ch, int b16,
