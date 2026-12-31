@@ -166,7 +166,7 @@ opa * opa_new(int flags) {
   FATAL_UNLESS(pt < NOPT && (!pt || OPT[pt].spm),
                "opus: no ACM engine assignment %d", pt);
   memset(m, 0, sizeof *m);
-  m->q = acm_new(flags & OPA_LITE ? ACM_VLITE : ACM_OPUSG | ACM_W16);
+  m->q = acm_new(flags & OPA_LITE ? ACM_VLITE : ACM_OPUSG);
   Fi(D_N,
     if (OPT[pt].eng >> 2 * i & 3 || OPT[pt].cap[i])
       acm_class(m->q, i, (int) (OPT[pt].eng >> 2 * i & 3), OPT[pt].cap[i]));

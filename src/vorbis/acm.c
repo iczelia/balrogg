@@ -104,7 +104,7 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
 vba * vba_new(void) {
   vba * m = xmalloc(sizeof *m);
   memset(m, 0, sizeof *m);
-  m->q = acm_new(ACM_VORBISG | ACM_W16 | ACM_SMALL);
+  m->q = acm_new(ACM_VORBISG | ACM_SMALL);
   m->mmb = xcalloc((sz) MM_K + 1, 1);
   m->mmt = xcalloc((sz) 1 << MM_HB, sizeof *m->mmt);
   m->ci = 6;  m->pi[0] = 0;  m->pi[1] = 1;  m->p2[0] = 2;  m->p2[1] = 3;

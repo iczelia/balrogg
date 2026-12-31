@@ -42,7 +42,6 @@ typedef struct {
 
 void acm_prepare(void);
 enum { ACM_VLITE, ACM_OPUSG, ACM_VORBISG };
-#define ACM_W16   0x100
 #define ACM_APMS  0x200
 #define ACM_SMALL 0x400
 acm * acm_new(int prof);

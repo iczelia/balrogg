@@ -154,9 +154,8 @@ acm * acm_new(int prof) {
   int apms;
   acm_prepare();
   memset(q, 0, sizeof *q);
-  q->w16 = (prof & ACM_W16) != 0;  apms = (prof & ACM_APMS) != 0;
-  q->small = (prof & ACM_SMALL) != 0;
-  prof &= ~(ACM_W16 | ACM_APMS | ACM_SMALL);
+  apms = (prof & ACM_APMS) != 0;  q->small = (prof & ACM_SMALL) != 0;
+  prof &= ~(ACM_APMS | ACM_SMALL);
   if (prof == ACM_OPUSG) {
     q->lrmin = 262;  q->lr2 = 131;  q->apw = 50;  q->flim = 40;
   } else if (prof == ACM_VORBISG) {
@@ -165,7 +164,7 @@ acm * acm_new(int prof) {
     q->lrmin = 264;  q->lr2 = 208;  q->apw = 100;  q->flim = 20;
   }
   q->conf = prof == ACM_VLITE ? 3 : GATEN;
-  q->lite = prof == ACM_VLITE;
+  q->lite = prof == ACM_VLITE;  q->w16 = !q->lite;
   tb = (sz) 1 << (q->small ? STBITS : q->lite ? LTBITS : TBITS);
   mr = mrows(q);  ar = arows(q);
   if (!apms) {
