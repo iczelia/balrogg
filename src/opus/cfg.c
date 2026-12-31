@@ -79,7 +79,6 @@ static const struct { short id;  ocfg c; } OCFGS[] = {
   { 335, RULE(FASK, 4, 1, 4, 1, 0, 4, R9) },
   { 336, SIDE(FNK, 0) }, { 339, SIDE(FNK, 6) },
   { 342, ACM(OF_ACML | OF_ACMN) }, { 344, ACMT(OF_ACML | OF_ACMN | OF_ACMQ) },
-  { 348, ACMT(OF_ACML | OF_ACMQ) }, { 357, ACMT(OF_ACMX | OF_ACMW) },
   { 358, ACMT(OF_ACMX | OF_ACMW | OF_ACMF) },
   { 362, ACMT(OF_ACMX | OF_ACMW | AP(4)) }, { 365, FLATN(F1, 0) },
   { 372, FZ(0) }, { 373, FZ(1) }, { 374, FZ(2) }, { 375, FZ(3) },
