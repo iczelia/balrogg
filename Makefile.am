@@ -266,7 +266,8 @@ EXTRA_DIST = \
   contrib/mux-memory.sh contrib/cmpref.sh \
   contrib/gitlog-to-changelog contrib/check-win95-pe.sh contrib/cross.sh \
   contrib/check-win-pe.sh contrib/check-win-unicode.py contrib/check-shared.sh \
-  contrib/golden.sh \
+  contrib/golden.sh contrib/wasi-run.sh \
+  contrib/wasm/balrogg.mjs contrib/wasm/check.mjs \
   contrib/dos/fdauto.bat contrib/dos/fdconfig.sys \
   contrib/dos/install-freedos.sh contrib/dos/qemu-exit.c \
   contrib/dos/run-suite.sh \
