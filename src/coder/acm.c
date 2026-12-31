@@ -32,6 +32,8 @@
 #define SMLIM   1023
 #define GATEN   12
 
+typedef char acm_dot16_fits[NIN16 / 8 * 32768 * ACM_XMAX <= INT_MAX ? 1 : -1];
+
 #define SMP0(b) ((u16) (acm_squash(((int) (b) - 8) * 256 + 128) << 4))
 
 typedef struct { u16 chk, n, p, q;  u8 st; } slot;

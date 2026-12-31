@@ -22,6 +22,7 @@
 #define ACM_NLSEL 2
 #define ACM_NTY   16
 #define ACM_WLIM  (1 << 30)
+#define ACM_XMAX  2047
 
 typedef uint64_t acm_h;
 
