@@ -55,24 +55,18 @@ int blr_main(int argc, char ** argv);
 
 #define BLR_DEFLEV 8
 
-static void banner(FILE * to) {
+static void usage(FILE * to) {
   fprintf(to,
     "balrogg " PACKAGE_VERSION " -- demonically compacting audio recompressor\n"
-    "Written by Kamila Szewczyk <k@iczelia.net>.\n"
-    "License GNU GPL version 3.\n");
-}
-
-static void usage(FILE * to) {
-  banner(to);
-  fprintf(to,
     "\n"
-    "usage: balrogg [-1..-%d] e IN OUT      compress IN to OUT; - is stdin or stdout\n"
+    "Usage: balrogg [-1..-%d] e IN OUT      compress IN to OUT; - is stdin or stdout\n"
     "       balrogg d IN OUT                expand IN to OUT\n"
     "       balrogg [-1..-%d] -b e|d FILE... process files in parallel\n"
     "       balrogg -h | -v\n"
     "\n"
     "  -1 .. -%-6d effort: higher levels are slower and compress better;\n"
     "                the default is -%d\n"
+    "  --level=N     effort level N, the same as -N\n"
     "  -b, --batch   process every remaining path\n"
     "  -f, --force   overwrite existing outputs\n"
     "  -j, --jobs=N  process N files at once\n"
@@ -85,15 +79,23 @@ static void usage(FILE * to) {
     "  -h, --help    show help        -v, --version   show version\n"
     "\n"
     "Exit codes  0 success, 1 refused input, 2 usage, 3 I/O error,\n"
-    "4 internal error.\n", BLR_NLEV, BLR_NLEV, BLR_NLEV, BLR_DEFLEV);
+    "4 internal error.\n"
+    "\n"
+    "Report bugs to: " PACKAGE_BUGREPORT "\n"
+    "balrogg home page: <" PACKAGE_URL ">\n",
+    BLR_NLEV, BLR_NLEV, BLR_NLEV, BLR_DEFLEV);
 }
 
 static void version(void) {
-  banner(stdout);
-  printf("Build host %s.\n", BLR_HOST_TRIPLE);
-  printf("Copyright (C) 2022-2027 Kamila Szewczyk.\n"
+  printf("balrogg " PACKAGE_VERSION "\n"
+         "Copyright (C) 2026-2027 Kamila Szewczyk.\n"
+         "License GPLv3: GNU GPL version 3 <https://gnu.org/licenses/gpl.html>\n"
          "This is free software: you are free to change and redistribute it.\n"
-         "There is NO WARRANTY, to the extent permitted by law.\n");
+         "There is NO WARRANTY, to the extent permitted by law.\n"
+         "\n"
+         "Written by Kamila Szewczyk.\n"
+         "\n");
+  printf("Build host %s.\n", BLR_HOST_TRIPLE);
   printf("Ogg Opus mode: %s\n", opus_mode_version());
   printf("SIMD: %s built, %s dispatched\n", blr_simd_built(),
          cm_dispatched());
@@ -843,6 +845,12 @@ static int do_batch(int enc, const char * self, const char * lev,
   return p.status;
 }
 
+static int parse_level(const char * s) {
+  sz n = strlen(s);
+  int l = n && n <= 2 && strspn(s, "0123456789") == n ? atoi(s) : 0;
+  return l <= BLR_NLEV ? l : 0;
+}
+
 static int parse_jobs(const char * s, int * jobs) {
   char * end;
   unsigned long n;
@@ -894,17 +902,18 @@ int main(int argc, char ** argv) {
 #endif
 
   for (i = k = 1; i < argc; i++) {
-    const char * a = argv[i];
+    const char * a = argv[i], * l = NULL;
     if (!strcmp(a, "--")) { while (i < argc) argv[k++] = argv[i++];  break; }
     if (a[0] == '-' && a[1] >= '0' && a[1] <= '9' &&
-        strspn(a + 1, "0123456789") == strlen(a + 1)) {
-      level = strlen(a + 1) <= 2 ? atoi(a + 1) : 0;
-      if (level < 1 || level > BLR_NLEV) {
-        fprintf(stderr, "balrogg: invalid level %s; use -1 to -%d\n", a,
-                BLR_NLEV);
-        return BLR_EXIT_USAGE;
-      }
-    } else argv[k++] = argv[i];
+        strspn(a + 1, "0123456789") == strlen(a + 1)) l = a + 1;
+    else if (!strncmp(a, "--level=", 8)) l = a + 8;
+    else if (!strcmp(a, "--level")) l = i + 1 < argc ? argv[++i] : "";
+    if (!l) { argv[k++] = a;  continue; }
+    if (!(level = parse_level(l))) {
+      fprintf(stderr, "balrogg: invalid level '%s'; use -1 to -%d\n", l,
+              BLR_NLEV);
+      return BLR_EXIT_USAGE;
+    }
   }
   argc = k;
 

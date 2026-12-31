@@ -10,7 +10,13 @@
     GNU General Public License for more details.
 
     You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+    The setup headers in this file were written by libtheora,
+    https://www.theora.org, and use the 3-clause BSD license in
+    src/theora/COPYING:
+
+    Copyright (C) 2002-2009 Xiph.org Foundation  */
 
 #include "theora/known.h"
 

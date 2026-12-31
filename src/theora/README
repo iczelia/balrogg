@@ -1,0 +1,7 @@
+Ogg Theora
+==========
+
+The zig-zag orders, mode alphabets, token extra bits and run length tables in
+frame.c and code.c are those of libtheora 1.2.0, and the setup headers in
+known.c were written by libtheora. They use the 3-clause BSD license in
+COPYING. Upstream is https://www.theora.org.

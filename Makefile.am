@@ -247,9 +247,10 @@ BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 
 EXTRA_DIST = \
   bootstrap build-aux/version.sh README.md NOTICE CITATION.cff src/balrogg.rc src/balrogg.ico \
-  balrogg.pc.in CONTRIBUTING.md \
+  balrogg.pc.in CONTRIBUTING \
   src/libbalrogg.def \
   src/opus/parse/README src/opus/parse/COPYING src/speex/README src/speex/COPYING \
+  src/theora/README src/theora/COPYING \
   $(BLR_FMT_PARTS) $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
   tests/t_harness.h tests/data tests/regress \
   fuzz/harness.h fuzz/fzcfg.h fuzz/fuzz_dec.c fuzz/fuzz_enc.c \
@@ -430,16 +431,17 @@ print-distfiles:
 	  esac; \
 	done
 
-##  Record the version and date, and write the ChangeLog from the git history or keep the one of an unpacked package.
+##  Record the version and date in the package.
 dist-hook:
 	@echo '$(VERSION)' > "$(distdir)/.tarball-version"
 	@echo '$(BLR_DATE)' > "$(distdir)/.tarball-date"
-	@if test -e "$(top_srcdir)/.git"; then \
+
+##  Write the ChangeLog from the git history, or keep the one of an unpacked package.
+ChangeLog:
+	$(AM_V_GEN)if test -e "$(top_srcdir)/.git"; then \
 	  $(top_srcdir)/contrib/gitlog-to-changelog --srcdir="$(top_srcdir)" \
-	    --format='%s%n%n%b%n' > "$(distdir)/ChangeLog.tmp" && \
-	  mv "$(distdir)/ChangeLog.tmp" "$(distdir)/ChangeLog"; \
-	elif test -f "$(top_srcdir)/ChangeLog"; then \
-	  cp "$(top_srcdir)/ChangeLog" "$(distdir)/ChangeLog"; \
-	else \
-	  echo "dist-hook: no git history and no ChangeLog" >&2; exit 1; \
+	    --format='%s%n%n%b%n' > $@.tmp && mv $@.tmp $@; \
+	elif test ! -f "$(srcdir)/$@"; then \
+	  echo "$@: no git history and no ChangeLog" >&2; exit 1; \
 	fi
+.PHONY: ChangeLog

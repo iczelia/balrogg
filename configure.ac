@@ -13,7 +13,8 @@ dnl  You should have received a copy of the GNU General Public License
 dnl  along with this program. If not, see <http://www.gnu.org/licenses/>.
 
 AC_PREREQ([2.70])
-AC_INIT([balrogg], m4_esyscmd_s([build-aux/version.sh]), [https://github.com/iczelia/balrogg])
+AC_INIT([balrogg], m4_esyscmd_s([build-aux/version.sh]), [k@iczelia.net], [],
+        [https://github.com/iczelia/balrogg])
 AC_CONFIG_HEADERS([config.h])
 AC_COPYRIGHT([Copyright (C) 2026-2027 Kamila Szewczyk])
 AC_LANG([C])
@@ -21,7 +22,7 @@ AC_CONFIG_MACRO_DIR([m4])
 AC_CONFIG_AUX_DIR([build-aux])
 
 AC_CANONICAL_HOST
-AM_INIT_AUTOMAKE([-Wall foreign color-tests subdir-objects dist-xz])
+AM_INIT_AUTOMAKE([1.16.4 -Wall gnu color-tests subdir-objects dist-xz])
 
 AC_PROG_CC
 AC_USE_SYSTEM_EXTENSIONS

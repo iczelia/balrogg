@@ -39,7 +39,7 @@ FILESUBTYPE 0
       VALUE "FileDescription", BLR_DESCRIPTION "\0"
       VALUE "FileVersion", PACKAGE_VERSION "\0"
       VALUE "InternalName", BLR_NAME "\0"
-      VALUE "LegalCopyright", "Copyright (C) 2022-2027 Kamila Szewczyk\0"
+      VALUE "LegalCopyright", "Copyright (C) 2026-2027 Kamila Szewczyk\0"
       VALUE "OriginalFilename", BLR_NAME ".exe\0"
       VALUE "ProductName", "balrogg\0"
       VALUE "ProductVersion", PACKAGE_VERSION "\0"

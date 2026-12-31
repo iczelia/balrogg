@@ -1,10 +1,10 @@
 # The balrogg library
 
-GitHub Releases has the library with its header for Windows, Linux (glibc 2.28 or
-later) and macOS, as `libbalrogg-*.zip`.
+GitHub Releases has the library with its header for GNU/Linux (glibc 2.28 or
+later), Windows and macOS, as `libbalrogg-*.zip`.
 
 `make shared` builds `libbalrogg.so.0` with the link `libbalrogg.so`
-(`libbalrogg.dll` on Windows, `libbalrogg.0.dylib` on macOS). Configure with
+(`libbalrogg.0.dylib` on macOS, `libbalrogg.dll` on Windows). Configure with
 `--enable-shared-lib` to build it with `make`; `make install` then installs it with
 `balrogg.pc` for pkg-config. `make check-shared` tests it. The API is in
 [src/balrogg.h](../src/balrogg.h). Use a separate handle for each thread.

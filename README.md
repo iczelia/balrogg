@@ -93,4 +93,4 @@ Batch mode returns the highest nonzero status reported by any file.
 ## Contributing
 
 Contributions are accepted conditional on the terms outlined in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING](CONTRIBUTING).

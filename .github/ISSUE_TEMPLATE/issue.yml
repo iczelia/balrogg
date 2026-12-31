@@ -23,5 +23,5 @@ body:
         - label: >-
             Code, patches and other material I post in this issue are
             contributions under the agreement in
-            [CONTRIBUTING.md](https://github.com/iczelia/balrogg/blob/trunk/CONTRIBUTING.md).
+            [CONTRIBUTING](https://github.com/iczelia/balrogg/blob/trunk/CONTRIBUTING).
           required: true

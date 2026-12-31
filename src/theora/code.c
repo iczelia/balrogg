@@ -10,7 +10,13 @@
     GNU General Public License for more details.
 
     You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+    The inverse zig-zag order in this file is from libtheora,
+    https://www.theora.org, and uses the 3-clause BSD license in
+    src/theora/COPYING:
+
+    Copyright (C) 2002-2009 Xiph.org Foundation  */
 
 #include "theora/mi.h"
 

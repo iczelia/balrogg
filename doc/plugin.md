@@ -12,8 +12,8 @@ normally followed by a general-purpose method such as LZMA2.
 7z x out.7z
 ```
 
-GitHub Releases has the codec for Windows (`balrogg-7z-win-*.dll`) and Linux
-(`balrogg-7z-linux-*.so`, glibc 2.28 or later). It works with 7-Zip 23 or later and
+GitHub Releases has the codec for GNU/Linux (`balrogg-7z-linux-*.so`, glibc 2.28 or
+later) and Windows (`balrogg-7z-win-*.dll`). It works with 7-Zip 23 or later and
 7-Zip-zstd. Put it in a `Codecs` folder next to `7z.so` or `7z.dll`; the standalone
 `7zz` does not load codecs. Put BLR first in the chain. In the 7-Zip window, enter
 `0=BLR 1=LZMA2` under Parameters. The codec is also needed to extract the archives.
@@ -99,7 +99,7 @@ Peak memory for one file of a few MB:
 
 A Matroska piece needs up to 32 MiB more than its codec.
 
-Peak memory of the 7z process, with 7-Zip 26.06 on Linux and `-m1=Copy`:
+Peak memory of the 7z process, with 7-Zip 26.06 on GNU/Linux and `-m1=Copy`:
 
 | Input | Budget | `-mmt1` pack / test | `-mmt8` pack / test |
 | --- | --- | --- | --- |

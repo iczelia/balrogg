@@ -10,7 +10,20 @@
     GNU General Public License for more details.
 
     You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+    The codebooks and gain tables in this file are from libspeex 1.2.1,
+    https://www.speex.org, and use the 3-clause BSD license in
+    src/speex/COPYING:
+
+    Copyright 2002-2008 Xiph.org Foundation
+    Copyright 2002-2008 Jean-Marc Valin
+    Copyright 2005-2007 Analog Devices Inc.
+    Copyright 2005-2008 Commonwealth Scientific and Industrial Research
+                        Organisation (CSIRO)
+    Copyright 1993, 2002, 2006 David Rowe
+    Copyright 2003 EpicGames
+    Copyright 1992-1994 Jutta Degener, Carsten Bormann  */
 
 #include "speex/sx.h"
 
