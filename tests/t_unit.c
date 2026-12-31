@@ -512,34 +512,54 @@ static void t_packed(void) {
   CHECK(!bad, "%d lazy initializations differ", bad);
 }
 
-static int head_same(const arc_head * a, int kind, int x, int y) {
+static int head_same(const arc_head * a, int kind, int x, int y,
+                     const fmeta * m) {
   return a->kind == kind && a->a == x && a->b == y && a->size == 12345 &&
-         a->crc == 0xDEADBEEFu;
+         a->crc == 0xDEADBEEFu && a->meta.has == m->has &&
+         (!(m->has & FM_TIME) || (a->meta.sec == m->sec &&
+                                  a->meta.nsec == m->nsec)) &&
+         (!(m->has & FM_MODE) || a->meta.mode == m->mode) &&
+         (!(m->has & FM_OWNER) || (a->meta.uid == m->uid &&
+                                   a->meta.gid == m->gid));
 }
 
 static void t_heads(void) {
+  blr_op * o = blr_cur_op;
+  fmeta save = o->meta;
   u8 h[ARC_HDRMAX];
   arc_head r;
+  unsigned has;
   int k, bad = 0;
   sz n;
   xt_section_begin("archive headers");
-  for (k = 1; k < ARC_KN; k++) {
-    int b = k == ARC_KOGG ? ARC_FGAPS | ARC_FOPUS : k == ARC_KSTORE ? 0 : 5;
-    n = arc_head_put(h, k, k == ARC_KSTORE ? 0 : 200, b, 12345, 0xDEADBEEFu);
-    if (n != arc_head_len() || arc_head_get(h, n, &r) || r.len != n ||
-        !head_same(&r, k, k == ARC_KSTORE ? 0 : 200, b) ||
-        arc_head_get(h, n - 1, &r) != ARC_ETRUNC) bad++;
-  }
+  o->meta.sec = -(INT64_C(1) << 40);  o->meta.nsec = 999999999u;
+  o->meta.mode = 07777;  o->meta.uid = 0xFFFFFFFFu;  o->meta.gid = 3;
+  for (has = 0; has <= FM_ALL; has++)
+    for (k = 1; k < ARC_KN; k++) {
+      int b = k == ARC_KOGG ? ARC_FGAPS | ARC_FOPUS : k == ARC_KSTORE ? 0 : 5;
+      o->meta.has = has;
+      n = arc_head_put(h, k, k == ARC_KSTORE ? 0 : 200, b, 12345, 0xDEADBEEFu);
+      if (n != arc_head_len() || arc_head_get(h, n, &r) || r.len != n ||
+          !head_same(&r, k, k == ARC_KSTORE ? 0 : 200, b, &o->meta) ||
+          arc_head_get(h, n - 1, &r) != ARC_ETRUNC) bad++;
+    }
   CHECK(!bad, "%d header shapes failed to round-trip", bad);
+  o->meta.has = FM_ALL;
   n = arc_head_put(h, ARC_KMP3, 1, 2, 12345, 0xDEADBEEFu);
-  h[ARC_AT_META] = 1;
-  CHECK(arc_head_get(h, n, &r) == ARC_EBAD, "a nonzero detail byte is refused");
+  h[ARC_AT_META] |= 8;
+  CHECK(arc_head_get(h, n, &r) == ARC_EBAD, "a reserved detail bit is refused");
+  h[ARC_AT_META] &= 7;  h[ARC_HDRMIN + 8] = 0xFF;  h[ARC_HDRMIN + 11] = 0xFF;
+  CHECK(arc_head_get(h, n, &r) == ARC_EBAD, "a nanosecond count above 1e9 is refused");
   arc_head_put(h, ARC_KN, 0, 0, 0, 0);
   CHECK(arc_head_get(h, n, &r) == ARC_EKIND, "an unknown kind is refused");
   arc_head_put(h, ARC_KOGG, 0, ARC_FOPUS | ARC_FSPEEX, 0, 0);
   CHECK(arc_head_get(h, n, &r) == ARC_EBAD, "Opus and Speex flags together are refused");
   h[ARC_MAGLEN] = 1;
   CHECK(arc_head_get(h, n, &r) == ARC_EVER, "another version is refused");
+  o->nest = 1;
+  CHECK(arc_head_put(h, ARC_KMP3, 0, 0, 0, 0) == ARC_HDRMIN,
+        "nested archives keep no details");
+  o->nest = 0;  o->meta = save;
 }
 
 static void t_container(void) {

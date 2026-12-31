@@ -17,6 +17,7 @@
 
 #include "sys/common.h"
 #include "sys/file.h"
+#include "sys/op.h"
 
 #define ARC_MAGIC     "BALROGG"
 #define ARC_MAGLEN    (sizeof ARC_MAGIC - 1)
@@ -28,7 +29,7 @@
 #define ARC_AT_SIZE   (ARC_MAGLEN + 5)
 #define ARC_AT_SUM    (ARC_MAGLEN + 13)
 #define ARC_HDRMIN    (ARC_MAGLEN + 17)
-#define ARC_HDRMAX    ARC_HDRMIN
+#define ARC_HDRMAX    (ARC_HDRMIN + 24)
 #define ARC_CHUNK     ((sz) 1 << 20)
 
 enum {
@@ -45,6 +46,7 @@ typedef struct {
   int kind, a, b;
   uint64_t size;  u32 crc;
   sz len;
+  fmeta meta;
 } arc_head;
 
 typedef struct { blr_file * file;  sz off, len;  int owned; } arc_stream;

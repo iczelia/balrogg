@@ -35,6 +35,21 @@ int arc_is_nest(const u8 * h, sz n) {
   return k == ARC_KMKV || k == ARC_KMKVP || k == ARC_KTHEO;
 }
 
+static sz meta_len(unsigned has) {
+  return (has & FM_TIME ? 12 : 0) + (has & FM_MODE ? 4 : 0) +
+         (has & FM_OWNER ? 8 : 0);
+}
+
+static int meta_get(const u8 * h, fmeta * m) {
+  sz at = 0;
+  if (m->has & FM_TIME) {
+    m->sec = (int64_t) rd64le(h);  m->nsec = rd32le(h + 8);  at = 12;
+  }
+  if (m->has & FM_MODE) { m->mode = rd32le(h + at);  at += 4; }
+  if (m->has & FM_OWNER) { m->uid = rd32le(h + at);  m->gid = rd32le(h + at + 4); }
+  return m->nsec < 1000000000u && m->mode <= 07777;
+}
+
 int arc_head_get(const u8 * h, sz n, arc_head * r) {
   memset(r, 0, sizeof *r);
   if (n < ARC_MAGLEN || memcmp(h, ARC_MAGIC, ARC_MAGLEN)) return ARC_ENOT;
@@ -42,10 +57,13 @@ int arc_head_get(const u8 * h, sz n, arc_head * r) {
   if (h[ARC_MAGLEN] != ARC_VERSION) return ARC_EVER;
   if (n < ARC_HDRMIN) return ARC_ETRUNC;
   r->kind = h[ARC_AT_KIND];  r->a = h[ARC_AT_A];  r->b = h[ARC_AT_B];
+  r->meta.has = h[ARC_AT_META];
   r->size = rd64le(h + ARC_AT_SIZE);  r->crc = rd32le(h + ARC_AT_SUM);
   if (!r->kind || r->kind >= ARC_KN) return ARC_EKIND;
-  if (h[ARC_AT_META]) return ARC_EBAD;
-  r->len = ARC_HDRMIN;
+  if (r->meta.has & ~(unsigned) FM_ALL) return ARC_EBAD;
+  r->len = ARC_HDRMIN + meta_len(r->meta.has);
+  if (n < r->len) return ARC_ETRUNC;
+  if (!meta_get(h + ARC_HDRMIN, &r->meta)) return ARC_EBAD;
   if (r->kind == ARC_KSTORE && (r->a || r->b)) return ARC_EBAD;
   if (r->kind == ARC_KOGG && ((r->b & ~ARC_FALL) ||
                               (r->b & ARC_FOPUS && r->b & ARC_FSPEEX)))
@@ -60,14 +78,26 @@ int arc_peek(const char * path, arc_head * r) {
   return arc_head_get(b, (sz) n, r);
 }
 
-sz arc_head_len(void) { return ARC_HDRMIN; }
+static unsigned meta_has(void) {
+  return blr_cur_op->nest ? 0 : blr_cur_op->meta.has & FM_ALL;
+}
+
+sz arc_head_len(void) { return ARC_HDRMIN + meta_len(meta_has()); }
 
 sz arc_head_put(u8 * h, int kind, int a, int b, uint64_t size, u32 crc) {
+  const fmeta * m = &blr_cur_op->meta;
+  unsigned has = meta_has();
+  sz at = ARC_HDRMIN;
   memcpy(h, ARC_MAGIC, ARC_MAGLEN);
   h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_AT_KIND] = (u8) kind;
-  h[ARC_AT_A] = (u8) a;  h[ARC_AT_B] = (u8) b;  h[ARC_AT_META] = 0;
+  h[ARC_AT_A] = (u8) a;  h[ARC_AT_B] = (u8) b;  h[ARC_AT_META] = (u8) has;
   wr64le(h + ARC_AT_SIZE, size);  wr32le(h + ARC_AT_SUM, crc);
-  return ARC_HDRMIN;
+  if (has & FM_TIME) {
+    wr64le(h + at, (uint64_t) m->sec);  wr32le(h + at + 8, m->nsec);  at += 12;
+  }
+  if (has & FM_MODE) { wr32le(h + at, m->mode);  at += 4; }
+  if (has & FM_OWNER) { wr32le(h + at, m->uid);  wr32le(h + at + 4, m->gid);  at += 8; }
+  return at;
 }
 
 void arc_put(const char * out, const u8 * h, sz hn, const u8 * b, sz n) {

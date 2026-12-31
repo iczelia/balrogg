@@ -128,7 +128,7 @@ static blr_vfile * vpush(vsave * s, const char * a, const u8 * d, sz n,
   vf[o->nvf].name = a;  vf[o->nvf].data = d;  vf[o->nvf].len = n;
   vf[o->nvf + 1].name = b;  vf[o->nvf + 1].out = 1;
   s->vf = o->vf;  s->nvf = o->nvf;
-  o->vf = vf;  o->nvf += 2;
+  o->vf = vf;  o->nvf += 2;  o->nest++;
   return vf + s->nvf + 1;
 }
 
@@ -136,7 +136,7 @@ static void vpop(vsave * s) {
   blr_op * o = blr_cur_op;
   blr_vfile * vf = o->vf;
   if (s->nvf) memcpy(s->vf, vf, (sz) s->nvf * sizeof *vf);
-  o->vf = s->vf;  o->nvf = s->nvf;
+  o->vf = s->vf;  o->nvf = s->nvf;  o->nest--;
   xfree(vf);
 }
 
@@ -349,6 +349,7 @@ static int mkv_pack(const char * in, const char * out, int level) {
   o = bf_open(out, 1);
   bf_write(o, 0, h, arc_head_put(h, ARC_KMKV, w.t.codec, 0, f->len,
                                  arc_sum_get()));
+  blr_cur_op->nest++;
   while (ps < f->len && !rc) {
     uint64_t c;
     sz np, at = o->len;
@@ -362,6 +363,7 @@ static int mkv_pack(const char * in, const char * out, int level) {
     mkv_walk_drop(&w, np);
     ps = c;
   }
+  blr_cur_op->nest--;
   bf_close(o);  bf_close(f);
   mkv_walk_free(&w);  xfree(v.b);
   return rc;
@@ -570,6 +572,11 @@ int blr_code(int enc, const char * in, const char * out, int level,
   if (!rc && enc) rc = store_larger(in, out);
   if (!rc && !enc) rc = check_sum(in, out);
   if (!rc && enc && flags & BLR_VERIFY) rc = verify(in, out);
+  if (!rc && !enc) {
+    arc_head h;
+    arc_peek(in, &h);
+    blr_cur_op->meta = h.meta;
+  }
   if (rc) bf_doomed_remove();
   bf_doom(NULL);
   return rc;
