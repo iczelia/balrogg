@@ -24,6 +24,7 @@
 #include "sys/crc.h"
 #include "fmt/ogg.h"
 #include "fmt/mkv.h"
+#include "fmt/wem.h"
 #include "mod/mod.h"
 #include "dispatch.h"
 
@@ -54,7 +55,7 @@
 
 enum { T_END = 0, T_RAW = 1, T_CODED = 2 };
 enum { K_NONE, K_OGG, K_MP3, K_MOD, K_IT, K_S3M, K_XM, K_MKV, K_VORBIS, K_OPUS,
-       K_SPEEX, K_N };
+       K_SPEEX, K_WEM, K_N };
 
 typedef struct {
   mkv_track t;
@@ -109,7 +110,8 @@ static const unsigned char ANC[256] = {
   [0x1A] = 1, ['!'] = 4, ['.'] = 4, ['0'] = 6, ['1'] = 6, ['2'] = 6,
   ['3'] = 6, ['4'] = 6, ['5'] = 6, ['6'] = 6, ['7'] = 6, ['8'] = 6, ['9'] = 6,
   ['A'] = 4, ['C'] = 2, ['D'] = 4, ['E'] = 1, ['F'] = 2, ['H'] = 4, ['I'] = 1,
-  ['L'] = 2, ['M'] = 2, ['N'] = 6, ['O'] = 3, ['S'] = 4, ['T'] = 6, [0xFF] = 1
+  ['L'] = 2, ['M'] = 2, ['N'] = 6, ['O'] = 3, ['R'] = 1, ['S'] = 4, ['T'] = 6,
+  [0xFF] = 1
 };
 
 void blrf_options_default(blrf_options * o) {
@@ -268,7 +270,7 @@ static size_t fresh(const unsigned char * p, size_t n) {
 static size_t model_mib(int kind, int level) {
   int hi = level > 12, mid = level > 8;
   switch (kind) {
-  case K_VORBIS: case K_OGG: case K_MKV: return hi ? 260 : 120;
+  case K_VORBIS: case K_OGG: case K_MKV: case K_WEM: return hi ? 260 : 120;
   case K_OPUS: return hi ? 160 : mid ? 64 : 24;
   case K_MP3: case K_SPEEX: return 24;
   default: return hi ? 160 : 96;
@@ -682,6 +684,11 @@ static int64_t mod_size(const unsigned char * p, size_t avail) {
   return (int64_t) end;
 }
 
+static int64_t wem_size(const unsigned char * p, size_t avail) {
+  if (!wem_sniff(p, avail)) return 0;
+  return (int64_t) (p[3] == 'X' ? rd32b(p + 4) : rd32l(p + 4)) + 8;
+}
+
 static int anchor(const unsigned char * p, size_t avail, int eof) {
   if (avail < LOOK && !eof) return -1;
   if (avail >= 4) {
@@ -691,6 +698,8 @@ static int anchor(const unsigned char * p, size_t avail, int eof) {
     if (p[0] == 'I' && !memcmp(p, "IMPM", 4)) return K_IT;
     if (p[0] == 0x1A && p[1] == 0x45 && p[2] == 0xDF && p[3] == 0xA3)
       return K_MKV;
+    if (p[0] == 'R' && (!memcmp(p, "RIFF", 4) || !memcmp(p, "RIFX", 4)))
+      return K_WEM;
   }
   if (avail >= 17 && p[0] == 'E' && !memcmp(p, "Extended Module: ", 17))
     return K_XM;
@@ -937,6 +946,7 @@ static int probe(blrf * f, uint64_t * end, int * kind) {
   case K_IT: s = it_size(p, avail);  break;
   case K_S3M: s = s3m_size(p, avail);  break;
   case K_XM: s = xm_size(p, avail);  break;
+  case K_WEM: s = wem_size(p, avail);  break;
   default: s = mod_size(p, avail);  break;
   }
   if (s < 0) {
@@ -1020,7 +1030,7 @@ static void scan(blrf * f) {
     if (r == P_YES && cend - f->pos >= CANDMIN) {
       if (f->raw < f->pos) raw_item(f, f->raw, (size_t) (f->pos - f->raw));
       cand_item(f, f->pos, (size_t) (cend - f->pos),
-                kind == K_OGG || kind == K_MP3,
+                kind == K_OGG || kind == K_MP3 || kind == K_WEM,
                 kind == K_OGG ? f->okind : kind);
       f->pos = f->raw = cend;
     } else f->pos++;
