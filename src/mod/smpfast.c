@@ -232,58 +232,10 @@ static INLINE int nn_step(nnr * f, int * e, int pk, const int n,
   return t;
 }
 
-typedef struct { u32 lo, rg, cd;  int cy; } lrc;
-
-static INLINE void lnorm(mx * m, lrc * c, const int dec) {
-  if (dec)
-    while (c->rg < RC_TOP) { c->cd = c->cd << 8 | rc_get(&m->r);  c->rg <<= 8; }
-  else
-    while (c->rg < RC_TOP) {
-      m->e.low = c->lo;  m->e.carry = c->cy;
-      rc_shift(&m->e);
-      c->lo = m->e.low;  c->cy = m->e.carry;
-      c->rg <<= 8;
-    }
-}
-
-static INLINE void laddlo(lrc * c, u32 v) {
-  u32 lo = c->lo + v;
-  c->cy |= lo < c->lo;
-  c->lo = lo;
-}
-
 static INLINE int lbit(mx * m, lrc * c, const int dec, u32 * s, int bit) {
-  u32 st = *s, p = rc_packed_prob(st), sp;
-  if (dec) {
-    lnorm(m, c, dec);
-    sp = (c->rg >> 16) * p;
-    bit = c->cd >= sp;
-    c->cd -= bit ? sp : 0;
-    c->rg = bit ? c->rg - sp : sp;
-  } else {
-    sp = (c->rg >> 16) * p;
-    laddlo(c, bit ? sp : 0);
-    c->rg = bit ? c->rg - sp : sp;
-    lnorm(m, c, dec);
-  }
-  *s = rc_adapt_packed(st, 127, bit);
+  bit = lbp(m, c, dec, rc_packed_prob(*s), bit);
+  *s = rc_adapt_packed(*s, 127, bit);
   return bit;
-}
-
-static INLINE u32 lraw(mx * m, lrc * c, const int dec, u32 v, int k) {
-  u32 r, q;
-  if (dec) {
-    lnorm(m, c, dec);
-    r = c->rg >> k;  q = c->cd / r;
-    if (q >> k) q = (1u << k) - 1;
-    c->cd -= q * r;  c->rg = r;
-    return q;
-  }
-  r = c->rg >> k;
-  laddlo(c, r * v);
-  c->rg = r;
-  lnorm(m, c, dec);
-  return v;
 }
 
 static INLINE u32 ltree(mx * m, lrc * c, const int dec, u32 * t, u32 v,

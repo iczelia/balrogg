@@ -579,64 +579,10 @@ static INLINE int qlog(i32 e) {
   return MIN(q, NQ - 1);
 }
 
-typedef struct { u32 lo, rg, cd;  int cy; } lrc;
-
-static INLINE void lnorm(mx * m, lrc * c, const int dec) {
-  if (dec)
-    while (c->rg < RC_TOP) { c->cd = c->cd << 8 | rc_get(&m->r);  c->rg <<= 8; }
-  else
-    while (c->rg < RC_TOP) {
-      m->e.low = c->lo;  m->e.carry = c->cy;
-      rc_shift(&m->e);
-      c->lo = m->e.low;  c->cy = m->e.carry;
-      c->rg <<= 8;
-    }
-}
-
-static INLINE int lbp(mx * m, lrc * c, const int dec, u32 p, int bit) {
-  u32 sp;
-  if (dec) {
-    lnorm(m, c, dec);
-    sp = (c->rg >> 16) * p;
-    bit = c->cd >= sp;
-    c->cd -= bit ? sp : 0;
-    c->rg = bit ? c->rg - sp : sp;
-  } else {
-    u32 lo;
-    sp = (c->rg >> 16) * p;
-    lo = c->lo + (bit ? sp : 0);
-    c->cy |= lo < c->lo;
-    c->lo = lo;
-    c->rg = bit ? c->rg - sp : sp;
-    lnorm(m, c, dec);
-  }
-  return bit;
-}
-
 static INLINE int lbit(mx * m, lrc * c, const int dec, u32 * s, int bit) {
   bit = lbp(m, c, dec, rc_packed_prob(*s), bit);
   *s = rc_adapt_packed(*s, 60, bit);
   return bit;
-}
-
-static INLINE u32 lraw(mx * m, lrc * c, const int dec, u32 v, int k) {
-  u32 r, q;
-  if (dec) {
-    lnorm(m, c, dec);
-    r = c->rg >> k;  q = c->cd / r;
-    if (q >> k) q = (1u << k) - 1;
-    c->cd -= q * r;  c->rg = r;
-    return q;
-  }
-  r = c->rg >> k;
-  {
-    u32 lo = c->lo + r * v;
-    c->cy |= lo < c->lo;
-    c->lo = lo;
-  }
-  c->rg = r;
-  lnorm(m, c, dec);
-  return v;
 }
 
 static INLINE int lmix(mx * m, lrc * c, const int dec, u32 ** cs, int nc,
