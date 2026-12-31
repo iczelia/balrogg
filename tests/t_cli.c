@@ -94,8 +94,8 @@ static const struct { const char * name, * msg, * msg32; } ARCREG[] = {
   { "k01-mod-claims-64m.blr", "corrupt MOD archive", NULL },
   { "k02-xm-claims-64m.blr", "corrupt IT archive", NULL },
   { "k03-s3m-clip-of-empty-sample.blr", "corrupt IT archive", NULL },
-  { "k04-mod-stored-cfg.blr", "corrupt MOD archive", NULL },
-  { "k05-xm-stored-cfg.blr", "corrupt IT archive", NULL },
+  { "k04-mod-stored-cfg.blr", "corrupt archive header", NULL },
+  { "k05-xm-stored-cfg.blr", "corrupt archive header", NULL },
   { "k06-xm-trailing-bytes.blr", "corrupt IT archive", NULL },
   { "t02-theora-trailing-bytes.blr", "corrupt Theora archive", NULL },
   { NULL, NULL, NULL }
@@ -565,8 +565,9 @@ static void t_archive_version(void) {
     CHECK(xt_run(args, log) == 0, "codec %d writes current format", i);
     data = slurp(arc, &n);
     cur = ARC_VERSION;
-    CHECK(n >= ARC_HDRLEN && data[ARC_MAGLEN] == cur &&
-          data[ARC_MAGLEN + 1] == (i ? ARC_KOPUS : 0),
+    CHECK(n >= ARC_HDRMIN && data[ARC_MAGLEN] == cur &&
+          data[ARC_AT_KIND] == ARC_KOGG &&
+          (data[ARC_AT_B] & ARC_FOPUS) == (i ? ARC_FOPUS : 0),
           "codec %d writes version %d", i, ARC_VERSION);
     Fj((int) ARRAY_LEN(versions),
       v = versions[j];
@@ -576,21 +577,21 @@ static void t_archive_version(void) {
             xt_file_contains(log, "unsupported archive version"),
             "codec %d rejects version %d", i, v));
     data[ARC_MAGLEN] = (u8) cur;
-    { static const int kinds[] = { 0x03, 0x0C, 0x30, 0xFF };
+    { static const int kinds[] = { 0, ARC_KN, 0x80, 0xFF };
       Fj((int) ARRAY_LEN(kinds),
-        data[ARC_MAGLEN + 1] = (u8) kinds[j];  spew(bad, data, n);
+        data[ARC_AT_KIND] = (u8) kinds[j];  spew(bad, data, n);
         sprintf(args, "d \"%s\" \"%s\"", bad, out);
         CHECK(xt_run(args, log) == BLR_EXIT_REFUSED,
               "codec %d rejects archive kind %d", i, kinds[j]));
-      data[ARC_MAGLEN + 1] = (u8) (i ? ARC_KOPUS : 0); }
-    { u8 cfg = data[ARC_MAGLEN + 2];
+      data[ARC_AT_KIND] = ARC_KOGG; }
+    { u8 cfg = data[ARC_AT_A];
       Fj(2,
-        data[ARC_MAGLEN + 2] = (u8) (j ? 255 : 1);  spew(bad, data, n);
+        data[ARC_AT_A] = (u8) (j ? 255 : 1);  spew(bad, data, n);
         sprintf(args, "d \"%s\" \"%s\"", bad, out);
         CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
               xt_file_contains(log, "configuration"),
-              "codec %d rejects configuration byte %d", i, data[ARC_MAGLEN + 2]));
-      data[ARC_MAGLEN + 2] = cfg; }
+              "codec %d rejects configuration byte %d", i, data[ARC_AT_A]));
+      data[ARC_AT_A] = cfg; }
     xfree(data));
   xt_unlink(arc);  xt_unlink(bad);  xt_unlink(out);  xt_unlink(log);
 }
@@ -702,8 +703,8 @@ static void t_mp3_damaged(void) {
     b = slurp(arc, &n);
     d = xmalloc(n);
     Fk(8,
-      sz len = n, at = n / 2, z = ARC_MP3HDR + ARC_SUMLEN, e = ARC_MAGLEN + 2;
-      sz top = ARC_MAGLEN + 4 + 3;
+      sz len = n, at = n / 2, z = ARC_HDRMIN, e = ARC_AT_A;
+      sz top = ARC_AT_SIZE + 3;
       int rc;
       memcpy(d, b, n);
       switch (k) {
@@ -733,9 +734,7 @@ static void t_mp3_damaged(void) {
 }
 
 static sz sum_at(const u8 * a, sz n) {
-  if (!arc_is(a, n)) return 0;
-  return arc_is_mp3(a, n) || arc_is_flac(a, n) || arc_is_theora(a, n) ? ARC_MP3HDR
-       : n > ARC_HDRLEN ? ARC_HDRLEN + ARC_LENLEN : 0;
+  return n >= ARC_HDRMIN && arc_is(a, n) ? ARC_AT_SUM : 0;
 }
 
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
@@ -951,7 +950,7 @@ static void t_checksum(void) {
     if (xt_run(args, log)) { CHECK(0, "%s: encode", FX[k]);  continue; }
     a = slurp(arc, &n);  b = slurp(fx, &m);
     at = sum_at(a, n);
-    CHECK(at && n >= at + ARC_SUMLEN && rd32le(a + at) == crc32c(0, b, m),
+    CHECK(at && n >= at + 4 && rd32le(a + at) == crc32c(0, b, m),
           "%s: the archive records the CRC-32C of the file", FX[k]);
     xt_unlink(out);
     sprintf(args, "d \"%s\" \"%s\"", arc, out);
@@ -1224,7 +1223,7 @@ static void t_constructed(void) {
   xt_unlink(log);  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);
 }
 
-static void put_length(u8 * a, sz at, sz len) { wr64le(a + at - ARC_LENLEN, len); }
+static void put_length(u8 * a, sz len) { wr64le(a + ARC_AT_SIZE, len); }
 
 static void t_recorded_length(void) {
   char args[8192];
@@ -1248,18 +1247,17 @@ static void t_recorded_length(void) {
   sprintf(args, "-17 e \"%s\" \"%s\"", in, arc);
   if (xt_run(args, log)) { CHECK(0, "64 copies of a link encode");  goto done; }
   a = slurp(arc, &an);
-  at = sum_at(a, an);
-  len = (sz) rd64le(a + at - ARC_LENLEN);
+  len = (sz) rd64le(a + ARC_AT_SIZE);
   CHECK(len == o.n, "the archive records the length of the original");
   CHECK(an < 2 * n, "the copies are replayed");
-  put_length(a, at, 2 * n);  spew(bad, a, an);
+  put_length(a, 2 * n);  spew(bad, a, an);
   xt_unlink(out);
   sprintf(args, "d \"%s\" \"%s\"", bad, out);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "exceeds the recorded length") &&
         xt_file_size(out) < 0,
         "replays past the recorded length are refused and leave no output");
-  put_length(a, at, o.n + 1);  spew(bad, a, an);
+  put_length(a, o.n + 1);  spew(bad, a, an);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "bytes decoded, expected") &&
         xt_file_size(out) < 0,
@@ -1362,10 +1360,10 @@ static int odd_rt(const char * in, const char * what, int gaps) {
     return 0;
   }
   a = slurp(arc, &n);
-  CHECK(n > ARC_MAGLEN + 1 && a[ARC_MAGLEN] == ARC_VERSION &&
-        (a[ARC_MAGLEN + 1] & ARC_KGAPS) == (gaps ? ARC_KGAPS : 0),
-        "%s: archive kind %d, %s gaps", what,
-        n > ARC_MAGLEN + 1 ? a[ARC_MAGLEN + 1] : -1, gaps ? "with" : "without");
+  CHECK(n >= ARC_HDRMIN && arc_is(a, n) && a[ARC_AT_KIND] == ARC_KOGG &&
+        (a[ARC_AT_B] & ARC_FGAPS) == (gaps ? ARC_FGAPS : 0),
+        "%s: archive flags %d, %s gaps", what,
+        n >= ARC_HDRMIN ? a[ARC_AT_B] : -1, gaps ? "with" : "without");
   xfree(a);
   sprintf(args, "d \"%s\" \"%s\"", arc, out);
   ok = xt_run(args, log) == 0 && xt_same_file(in, out);
@@ -1718,15 +1716,26 @@ static void t_levels(void) {
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
-static int arc_kind(const char * path) {
+static int kind_of(const char * path) {
   sz n;
   u8 * a;
+  arc_head h;
   int k;
   if (xt_file_size(path) < 0) return -1;
   a = slurp(path, &n);
-  k = n > ARC_MAGLEN + 1 ? a[ARC_MAGLEN + 1] : -1;
+  k = arc_head_get(a, n, &h) ? -1
+    : h.kind << 8 | (h.kind == ARC_KOGG ? h.b : 0);
   xfree(a);
   return k;
+}
+
+static long hlen_of(const char * path) {
+  sz n;
+  u8 * a = slurp(path, &n);
+  arc_head h;
+  long r = arc_head_get(a, n, &h) ? -1 : (long) h.len;
+  xfree(a);
+  return r;
 }
 
 static int rt_kind(const char * in, const char * lev, long * size) {
@@ -1741,7 +1750,7 @@ static int rt_kind(const char * in, const char * lev, long * size) {
     xt_unlink(log);  xt_unlink(arc);
     return k;
   }
-  k = arc_kind(arc);
+  k = kind_of(arc);
   if (size) *size = xt_file_size(arc);
   sprintf(args, "d \"%s\" \"%s\"", arc, out);
   if (xt_run(args, log) || !xt_same_file(in, out)) k = -2;
@@ -1749,9 +1758,9 @@ static int rt_kind(const char * in, const char * lev, long * size) {
   return k;
 }
 
-#define K_OGG(k) ((k) >= 0 && !((k) & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)))
-#define K_SPX(k) ((k) >= 0 && ((k) & ~(ARC_KGAPS | ARC_KEXT)) == ARC_KSPX)
-#define K_THEO(k) ((k) == ARC_KTHEO)
+#define K_OGG(k) ((k) >= 0 && (k) >> 8 == ARC_KOGG && !((k) & ARC_FSPEEX))
+#define K_SPX(k) ((k) >= 0 && (k) >> 8 == ARC_KOGG && (k) & ARC_FSPEEX)
+#define K_THEO(k) ((k) >= 0 && (k) >> 8 == ARC_KTHEO)
 
 static void disguise(u8 * b, sz n) {
   sz at = 0, got;
@@ -1849,7 +1858,7 @@ static void t_leading(void) {
     ob_put(&o, t, tl);  ob_put(&o, a, na);
     spew(in, o.b, o.n);
     k = rt_kind(in, "-4", &tagged);
-    CHECK(K_OGG(k) && !(k & ARC_KOPUS) && k & ARC_KGAPS,
+    CHECK(K_OGG(k) && !(k & ARC_FOPUS) && k & ARC_FGAPS,
           "Vorbis after a %lu-byte ID3v2 tag: kind %d", (unsigned long) tl, k);
     CHECK(tagged <= plain + (long) (tl + tl / 50) + 128,
           "Vorbis after an ID3v2 tag: %ld bytes, %ld without the tag",
@@ -1861,7 +1870,7 @@ static void t_leading(void) {
   ob_put(&o, t, 100);  ob_put(&o, op, no);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KGAPS,
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FGAPS,
         "Opus after 100 junk bytes: kind %d", k);
   xfree(o.b);
 
@@ -1874,7 +1883,7 @@ static void t_leading(void) {
   xfree(o.b);
 
   k = rt_kind(xt_fixture(xt_data, "cbr128_tags.mp3"), "-4", NULL);
-  CHECK(k == ARC_KMP3, "an MP3 file with an ID3v2 tag: kind %d", k);
+  CHECK(k >> 8 == ARC_KMP3, "an MP3 file with an ID3v2 tag: kind %d", k);
   xfree(a);  xfree(op);  xfree(t);
   xt_unlink(in);
 }
@@ -1901,7 +1910,7 @@ static void t_cut_packets(void) {
   xt_section_begin("cli cut packets");
   Fi(2,
     k = rt_kind(xt_fixture(xt_data, CUT[i]), "-4", NULL);
-    CHECK(K_OGG(k) && k & ARC_KEXT, "%s: kind %d", CUT[i], k));
+    CHECK(K_OGG(k) && k & ARC_FEXT, "%s: kind %d", CUT[i], k));
   for (f = 0; f < (int) ARRAY_LEN(FX); f++) {
     sz n, he, cut, at = 0, got;
     u8 * b = slurp(xt_fixture(xt_data, FX[f].name), &n);
@@ -1918,7 +1927,7 @@ static void t_cut_packets(void) {
       spew(in, o.b, cut);
       k = rt_kind(in, "-4", NULL);
       tries++;
-      ok += K_OGG(k);  ext += K_OGG(k) && k & ARC_KEXT;
+      ok += K_OGG(k);  ext += K_OGG(k) && k & ARC_FEXT;
       if (!K_OGG(k))
         CHECK(0, "%s cut at %lu of %lu: kind %d", FX[f].name,
               (unsigned long) cut, (unsigned long) o.n, k);
@@ -1940,7 +1949,7 @@ static void t_cut_packets(void) {
       ob_put(&o, t, nt);
       spew(in, o.b, o.n);
       k = rt_kind(in, "-4", NULL);
-      CHECK(j > 0 && K_OGG(k) && k & ARC_KEXT,
+      CHECK(j > 0 && K_OGG(k) && k & ARC_FEXT,
             "a link cut inside a packet, then another link: kind %d", k);
       xfree(t);
     }
@@ -2003,7 +2012,7 @@ static void t_mixed(void) {
   interleave(&o, a, na, x, nx);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", &sm);
-  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && !(k & ARC_KGAPS),
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && !(k & ARC_FGAPS),
         "interleaved Vorbis and Opus: kind %d", k);
   CHECK(sm <= sa + sx + 64, "interleaved Vorbis and Opus: %ld bytes, "
         "%ld and %ld apart", sm, sa, sx);
@@ -2013,7 +2022,7 @@ static void t_mixed(void) {
   interleave(&o, x, nx, a, na);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT,
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT,
         "interleaved Opus and Vorbis: kind %d", k);
   xfree(o.b);
 
@@ -2021,7 +2030,7 @@ static void t_mixed(void) {
   ob_put(&o, v, nv);  ob_put(&o, x, nx);  ob_put(&o, a, na);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", &sm);
-  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && !(k & ARC_KGAPS),
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && !(k & ARC_FGAPS),
         "a chain of Vorbis, Opus and Vorbis: kind %d", k);
   CHECK(sm <= sa + sx + sv + 96, "a chain of Vorbis, Opus and Vorbis: "
         "%ld bytes, %ld apart", sm, sa + sx + sv);
@@ -2035,7 +2044,7 @@ static void t_mixed(void) {
   ob_put(&o, r.b, r.n);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT,
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT,
         "a chain of two links, each Vorbis and Opus: kind %d", k);
   xfree(r.b);
   rt_kind(in, "-1", &sm);
@@ -2050,7 +2059,7 @@ static void t_mixed(void) {
     { u8 * c = xmalloc(nt);
       memcpy(c, tvo, nt);  disguise(c, nt);  spew(in, c, nt);  xfree(c); }
     k = rt_kind(in, i ? "-8" : "-1", &sm);
-    CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && k & ARC_KGAPS,
+    CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && k & ARC_FGAPS,
           "an unknown stream, Vorbis and Opus from a muxer at %s: kind %d",
           i ? "-8" : "-1", k);
     CHECK(sv < sm, "Theora takes %ld bytes, %ld as an unknown stream", sv, sm));
@@ -2067,7 +2076,7 @@ static void t_mixed(void) {
   disguise(tvo, nt);
   Fi(2,
     k = rt_kind(xt_fixture(xt_data, "mux_vs.ogg"), i ? "-8" : "-1", NULL);
-    CHECK(K_SPX(k) && k & ARC_KEXT, "Vorbis and Speex at %s: kind %d",
+    CHECK(K_SPX(k) && k & ARC_FEXT, "Vorbis and Speex at %s: kind %d",
           i ? "-8" : "-1", k);
     k = rt_kind(xt_fixture(xt_data, "sp_vbr.spx"), i ? "-20" : "-2", NULL);
     CHECK(K_SPX(k), "Speex at %s: kind %d", i ? "-20" : "-2", k));
@@ -2139,7 +2148,7 @@ static void t_mux(void) {
   interleave(&o, a, na, b, nb);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", &sm);
-  CHECK(K_OGG(k) && k & ARC_KEXT && !(k & ARC_KOPUS),
+  CHECK(K_OGG(k) && k & ARC_FEXT && !(k & ARC_FOPUS),
         "two interleaved Vorbis streams: kind %d", k);
   CHECK(sm <= sa + sb + 64, "two interleaved Vorbis streams: %ld bytes, "
         "%ld and %ld apart", sm, sa, sb);
@@ -2149,7 +2158,7 @@ static void t_mux(void) {
   interleave(&o, x, nx, y, ny);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KEXT && k & ARC_KOPUS,
+  CHECK(K_OGG(k) && k & ARC_FEXT && k & ARC_FOPUS,
         "two interleaved Opus streams: kind %d", k);
   xfree(o.b);
 
@@ -2158,7 +2167,7 @@ static void t_mux(void) {
   disguise(tv, nt);
   spew(in, tv, nt);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KGAPS, "an unknown stream and Vorbis: kind %d", k);
+  CHECK(K_OGG(k) && k & ARC_FGAPS, "an unknown stream and Vorbis: kind %d", k);
 
   np = page_list(tv, nt, at, 256);
   o.b = NULL;  o.n = o.cap = 0;
@@ -2166,14 +2175,14 @@ static void t_mux(void) {
   ob_put(&o, tv + at[2], nt - at[2]);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(np > 4 && K_OGG(k) && k & ARC_KGAPS,
+  CHECK(np > 4 && K_OGG(k) && k & ARC_FGAPS,
         "Vorbis before an unknown stream: kind %d", k);
   { u8 * c = xmalloc(o.n);
     memcpy(c, o.b, o.n);  ob_put(&o, c, nt);  xfree(c); }
   reserial(o.b + nt, nt, 0x33UL);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KGAPS, "a chain of two multiplexed links: kind %d", k);
+  CHECK(K_OGG(k) && k & ARC_FGAPS, "a chain of two multiplexed links: kind %d", k);
   xfree(o.b);  xfree(tv);
 
   tv = slurp(xt_fixture(xt_data, "theora_vorbis.ogv"), &nt);
@@ -2205,14 +2214,14 @@ static void t_mux(void) {
     ob_put(&o, a + at[1], na - at[1]);
     spew(in, o.b, o.n);
     k = rt_kind(in, "-4", NULL);
-    CHECK(K_OGG(k) && k & ARC_KGAPS, "Skeleton and Vorbis: kind %d", k);
+    CHECK(K_OGG(k) && k & ARC_FGAPS, "Skeleton and Vorbis: kind %d", k);
     xfree(o.b); }
 
   o.b = NULL;  o.n = o.cap = 0;
   interleave(&o, a, na, x, nx);
   spew(in, o.b, o.n);
   k = rt_kind(in, "-4", NULL);
-  CHECK(K_OGG(k) && k & ARC_KOPUS && k & ARC_KEXT && !(k & ARC_KGAPS),
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && !(k & ARC_FGAPS),
         "Vorbis with an Opus stream codes both: kind %d", k);
   xfree(o.b);
   xfree(a);  xfree(b);  xfree(tv);  xfree(x);  xfree(y);
@@ -2302,8 +2311,9 @@ static void t_stored(void) {
   ob_put(&o, op + at[2], at[3] - at[2]);
   spew(in, o.b, o.n);
   sprintf(args, "-8 e \"%s\" \"%s\"", in, arc);
-  { int rc = xt_run(args, log), k = rc ? -1 : arc_kind(arc);
-    CHECK(!rc && k == ARC_KSTORE && xt_file_size(arc) == (long) (o.n + ARC_OGGHDR),
+  { int rc = xt_run(args, log), k = rc ? -1 : kind_of(arc);
+    CHECK(!rc && k >> 8 == ARC_KSTORE &&
+          xt_file_size(arc) == (long) o.n + hlen_of(arc),
           "an Opus file of random comments is stored: kind %d, %ld bytes of %lu",
           k, xt_file_size(arc), (unsigned long) o.n); }
   sprintf(args, "d \"%s\" \"%s\"", arc, out);
@@ -2323,7 +2333,7 @@ static void t_stored(void) {
         "a cut stored file is refused");
   sprintf(args, "-8 e \"%s\" \"%s\"", xt_fixture(xt_data, "lowbr.ogg"), arc);
   { int rc = xt_run(args, log);
-    CHECK(!rc && arc_kind(arc) == 0, "a file that shrinks is not stored"); }
+    CHECK(!rc && kind_of(arc) >> 8 == ARC_KOGG, "a file that shrinks is not stored"); }
   xfree(a);  xfree(op);  xfree(tags);  xfree(o.b);
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
@@ -2443,9 +2453,11 @@ static sz find4(const u8 * b, sz n, sz from, const char * id) {
 }
 
 static int mkv_pieces(const char * path) {
-  sz n, at = 23;
+  sz n, at;
   u8 * b = slurp(path, &n);
+  arc_head h;
   int k = 0;
+  at = arc_head_get(b, n, &h) ? n + 1 : h.len;
   while (at + 8 <= n) {
     uint64_t m = rd64le(b + at);
     if (m > n - at - 8) { k = 0;  break; }

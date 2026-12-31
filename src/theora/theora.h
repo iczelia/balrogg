@@ -18,7 +18,6 @@
 #include "sys/common.h"
 
 int theora_sniff(const char * path);
-int theora_is_archive(const char * path);
 int theora_pack(const char * in, const char * out, int level);
 int theora_unpack(const char * in, const char * out);
 

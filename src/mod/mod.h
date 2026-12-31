@@ -60,7 +60,6 @@ int mod_decode(const u8 * a, sz alen, sz n, int cfg, u8 * out);
 int mod_config(int cfg);
 int mod_sconfig(int scfg);
 int mod_sniff(const char * path);
-int mod_is_archive(const char * path);
 int mod_level_cfg(int level);
 int mod_level_scfg(int level);
 int mod_pack(const char * in, const char * out, int cfg, int scfg);

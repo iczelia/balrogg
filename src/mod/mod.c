@@ -16,24 +16,11 @@
 #include "fmt/arc.h"
 #include "sys/file.h"
 
-#define MDA_HDR (ARC_MODHDR + ARC_SUMLEN)
-enum { MDE_STORE, MDE_CM };
-
-static int peek(const char * path, u8 * b, sz max, uint64_t * size) {
-  return bf_peek(path, b, max, size);
-}
-
 int mod_sniff(const char * path) {
   u8 b[MOD_HDR31];
   uint64_t size;
-  int n = peek(path, b, sizeof b, &size);
+  int n = bf_peek(path, b, sizeof b, &size);
   return n > 0 && mod_kind(b, (sz) n, size) != 0;
-}
-
-int mod_is_archive(const char * path) {
-  u8 b[ARC_HDRLEN];
-  int n = peek(path, b, sizeof b, NULL);
-  return n > 0 && arc_is_mod(b, (sz) n);
 }
 
 static const u8 LEVELS[BLR_NLEV] = {
@@ -50,71 +37,38 @@ int mod_level_cfg(int level) {
   return MOD_CFG0 + LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
 }
 
-static void put_head(u8 * h, int eng, int cfg, uint64_t n) {
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KMOD;
-  h[ARC_MAGLEN + 2] = (u8) eng;  h[ARC_MAGLEN + 3] = (u8) (cfg - MOD_CFG0);
-  wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + ARC_MODHDR, arc_sum_get());
-}
-
-static void emit(const char * out, const u8 * h, const u8 * b, sz n) {
-  FILE * f;
-  int bad = 0;
-  if (bf_virtual(out)) {
-    blr_file * o = bf_open(out, 1);
-    if (h) bf_write(o, 0, h, MDA_HDR);
-    if (n) bf_write(o, o->len, b, n);
-    bf_close(o);  return;
-  }
-  f = bf_fopen(out, "wb");
-  if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", out);
-  if (h && bf_fwrite(h, MDA_HDR, f) != MDA_HDR) bad = 1;
-  if (!bad && n && bf_fwrite(b, n, f) != n) bad = 1;
-  if (bf_fclose(f)) bad = 1;
-  if (bad) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
-}
-
 int mod_pack(const char * in, const char * out, int cfg, int scfg) {
-  sz n, cl = 0;
-  u8 * b = slurp(in, &n), * c = NULL, h[MDA_HDR];
+  sz n, cl = 0, hn;
+  u8 * b = slurp(in, &n), * c = NULL, h[ARC_HDRMAX];
   int ok = n <= MOD_MAXN && mod_kind(b, n, n) && mod_config(cfg) &&
            mod_sconfig(scfg);
   if (ok) {
     cl = mod_code(b, n, cfg, scfg, &c);
     ok = cl < n;
   }
-  put_head(h, ok ? MDE_CM : MDE_STORE, ok ? cfg : MOD_CFG0, n);
-  emit(out, h, ok ? c : b, ok ? cl : n);
-  xfree(b);  xfree(c);
+  xfree(b);
+  if (!ok) { xfree(c);  return arc_store(in, out); }
+  hn = arc_head_put(h, ARC_KMOD, cfg - MOD_CFG0, 0, n, arc_sum_get());
+  arc_put(out, h, hn, c, cl);
+  xfree(c);
   return BLR_EXIT_OK;
 }
 
 int mod_unpack(const char * in, const char * out) {
   sz al;
   u8 * a = slurp(in, &al), * o;
-  uint64_t n;
-  int eng, cfg;
-  if (al < MDA_HDR || !arc_is_mod(a, al)) {
-    xfree(a);  FATAL("%s: not a MOD archive", in);
+  arc_head h;
+  int cfg;
+  if (arc_head_get(a, al, &h) || h.kind != ARC_KMOD || h.b ||
+      !mod_config(cfg = MOD_CFG0 + h.a) || h.size > MOD_MAXN) {
+    xfree(a);  FATAL("%s: corrupt MOD archive", in);
   }
-  eng = a[ARC_MAGLEN + 2];  cfg = MOD_CFG0 + a[ARC_MAGLEN + 3];
-  n = rd64le(a + ARC_MAGLEN + 4);
-  if (eng == MDE_STORE) {
-    FATAL_UNLESS(cfg == MOD_CFG0, "%s: corrupt MOD archive", in);
-    FATAL_UNLESS(n == al - MDA_HDR, "%s: stored length mismatch", in);
-    emit(out, NULL, a + MDA_HDR, (sz) n);
-    xfree(a);
-    return BLR_EXIT_OK;
-  }
-  FATAL_UNLESS(eng == MDE_CM && mod_config(cfg),
-               "%s: unknown MOD engine %d/%d", in, eng, cfg);
-  FATAL_UNLESS(n <= MOD_MAXN, "%s: corrupt MOD archive", in);
-  o = xcalloc((sz) n + 1, 1);
-  if (mod_decode(a + MDA_HDR, al - MDA_HDR, (sz) n, cfg, o)) {
+  o = xcalloc((sz) h.size + 1, 1);
+  if (mod_decode(a + h.len, al - h.len, (sz) h.size, cfg, o)) {
     xfree(o);  xfree(a);
     FATAL("%s: corrupt MOD archive", in);
   }
-  emit(out, NULL, o, (sz) n);
+  arc_put(out, NULL, 0, o, (sz) h.size);
   xfree(o);  xfree(a);
   return BLR_EXIT_OK;
 }

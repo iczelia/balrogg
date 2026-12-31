@@ -20,7 +20,6 @@
 #include "fmt/ogg.h"
 #include "sys/op.h"
 
-#define THA_HDR  (ARC_MODHDR + ARC_SUMLEN)
 #define PGMAX    (OGG_HDRMIN + OGG_MAXSEG + OGG_MAXSEG * OGG_MAXSEG)
 #define NSLOT    4
 #define NINNER   8
@@ -104,12 +103,6 @@ int theora_sniff(const char * path) {
     at += n);
   xfree(b);  bf_close(f);
   return r;
-}
-
-int theora_is_archive(const char * path) {
-  u8 b[ARC_HDRLEN];
-  int n = bf_peek(path, b, sizeof b, NULL);
-  return n > 0 && arc_is_theora(b, (sz) n);
 }
 
 static sz page_at(blr_file * f, sz at, ogg_page * p, u8 * img, int * cut) {
@@ -620,7 +613,7 @@ static void run_dec(tx * x) {
 
 int theora_pack(const char * in, const char * out, int level) {
   tx * x = xcalloc(1, sizeof *x);
-  u8 h[THA_HDR + 1], b[8];
+  u8 h[ARC_HDRMAX], b[8];
   int i, map[NINNER], cfg = tm_level_cfg(level);
   sz j;
   x->in = bf_open(in, 0);  x->size = x->in->len;
@@ -631,12 +624,8 @@ int theora_pack(const char * in, const char * out, int level) {
   x->out = bf_open(out, 1);
   Fi(NINNER, map[i] = 0;  if (x->sub[i]) map[i] = x->nsub++);
   Fj(x->nsr, if (x->sr[j].kind == S_SUB) x->sr[j].k = map[x->sr[j].k]);
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KTHEO;
-  h[ARC_MAGLEN + 2] = (u8) cfg;  h[ARC_MAGLEN + 3] = 0;
-  wr64le(h + ARC_MAGLEN + 4, x->size);  wr32le(h + ARC_MODHDR, arc_sum_get());
-  h[THA_HDR] = (u8) x->nsub;
-  bf_write(x->out, 0, h, sizeof h);
+  bf_write(x->out, 0, h, arc_head_put(h, ARC_KTHEO, cfg, x->nsub,
+                                      x->size, arc_sum_get()));
   Fi(NINNER,
     if (x->sub[i]) {
       wr64le(b, x->subn[i]);
@@ -660,31 +649,30 @@ int theora_pack(const char * in, const char * out, int level) {
 
 int theora_unpack(const char * in, const char * out) {
   tx * x = xcalloc(1, sizeof *x);
-  u8 h[THA_HDR + 1], b[8];
+  u8 h[ARC_HDRMAX], b[8];
+  arc_head a;
   uint64_t n;
-  sz at = THA_HDR + 1;
+  sz at;
   int i, j, rc = BLR_EXIT_OK;
   x->dec = 1;
   x->in = bf_open(in, 0);
-  FATAL_UNLESS(x->in->len >= at, "%s: not a Theora archive", in);
-  bf_read(x->in, 0, h, at);
-  n = rd64le(h + ARC_MAGLEN + 4);
-  FATAL_UNLESS(arc_is_theora(h, at) && !h[ARC_MAGLEN + 3] &&
-               tm_cfg_ok(h[ARC_MAGLEN + 2]) && h[THA_HDR] <= NINNER,
+  bf_read(x->in, 0, h, MIN(x->in->len, sizeof h));
+  FATAL_UNLESS(!arc_head_get(h, MIN(x->in->len, sizeof h), &a) &&
+               a.kind == ARC_KTHEO && tm_cfg_ok(a.a) && a.b <= NINNER,
                "%s: corrupt Theora archive", in);
-  FATAL_UNLESS(n < SIZE_MAX / 4, "%s: too large for this build", in);
-  x->size = (sz) n;  x->nsub = h[THA_HDR];
+  FATAL_UNLESS(a.size < SIZE_MAX / 4, "%s: too large for this build", in);
+  x->size = (sz) a.size;  x->nsub = a.b;  at = a.len;
   Fi(x->nsub,
-    u8 * a;
+    u8 * p;
     FATAL_UNLESS(x->in->len - at >= 8, "%s: corrupt Theora archive", in);
     bf_read(x->in, at, b, 8);
     n = rd64le(b);  at += 8;
     FATAL_UNLESS(n && n <= x->in->len - at, "%s: corrupt Theora archive", in);
-    a = xmalloc((sz) n);
-    bf_read(x->in, at, a, (sz) n);  at += (sz) n;
-    FATAL_UNLESS(!arc_is_nest(a, (sz) n), "%s: corrupt Theora archive", in);
-    rc = blr_mem_dec(a, (sz) n, x->sub + i, x->subn + i);
-    xfree(a);
+    p = xmalloc((sz) n);
+    bf_read(x->in, at, p, (sz) n);  at += (sz) n;
+    FATAL_UNLESS(!arc_is_nest(p, (sz) n), "%s: corrupt Theora archive", in);
+    rc = blr_mem_dec(p, (sz) n, x->sub + i, x->subn + i);
+    xfree(p);
     if (rc) {
       Fj(i, xfree(x->sub[j]));
       bf_close(x->in);  xfree(x);
@@ -698,7 +686,7 @@ int theora_unpack(const char * in, const char * out) {
   bf_cap(x->out, x->size);
   x->img = xmalloc(PGMAX);
   rc_dec_file(&x->d, x->in, at, (sz) n);
-  x->m = tm_new(h[ARC_MAGLEN + 2], NULL, &x->d);
+  x->m = tm_new(a.a, NULL, &x->d);
   blr_progress_begin(in, "decoding", x->size);
   run_dec(x);
   blr_progress_end();

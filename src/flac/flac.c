@@ -19,12 +19,9 @@
 #include "coder/acm.h"
 #include "sys/op.h"
 
-#define FLA_HDR (ARC_MODHDR + ARC_SUMLEN)
-#define FE_OGG  0x80
 #define FL_PEEK ((sz) 1 << 20)
 #define FL_WIN  ((sz) 1 << 22)
 
-enum { FE_STORE, FE_CODE };
 enum { EL_FRAME, EL_RAW, EL_META, EL_END, EL_MAP = EL_END };
 enum { NM_LEN, NM_PRE, NM_META, NM_RAW, NM_STR, NM_PIC, NM_SEEK, NM_SEEK2,
        NM_PAGES, NM_N };
@@ -706,13 +703,6 @@ static void ogg_dec(fx * x) {
   xfree(page);
 }
 
-static void put_head(u8 * h, int eng, int cfg, uint64_t n) {
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KFLAC;
-  h[ARC_MAGLEN + 2] = (u8) eng;  h[ARC_MAGLEN + 3] = (u8) (cfg - FLAC_CFG0);
-  wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + ARC_MODHDR, arc_sum_get());
-}
-
 int flac_kind(const u8 * b, sz n) {
   sz at = 0, l;
   while ((l = id3_len(b + at, n - at)) && l <= n - at) at += l;
@@ -738,13 +728,6 @@ int flac_sniff(const char * path) {
   return k;
 }
 
-int flac_is_archive(const char * path) {
-  u8 b[ARC_HDRLEN + 1];
-  int n = bf_peek(path, b, sizeof b, NULL);
-  if (n < (int) sizeof b || !arc_is_flac(b, (sz) n)) return 0;
-  return b[ARC_MAGLEN + 2] & FE_OGG ? FLAC_OGG : FLAC_NATIVE;
-}
-
 static void fx_init(fx * x, int cfg) {
   int i;
   memset(x, 0, sizeof *x);
@@ -763,9 +746,9 @@ static void fx_free(fx * x) {
 
 int flac_pack(const char * in, const char * out, int cfg) {
   fx * x;
-  u8 h[FLA_HDR], t[8];
+  u8 h[ARC_HDRMAX], t[8];
   sz len;
-  int kind, ogg;
+  int kind;
   blr_file * f;
   FATAL_UNLESS(flac_config(cfg), "no FLAC configuration %d", cfg);
   f = bf_open(in, 0);
@@ -783,17 +766,16 @@ int flac_pack(const char * in, const char * out, int cfg) {
     blr_say("%s: not a valid FLAC stream", in);
     return BLR_EXIT_REFUSED;
   }
-  ogg = kind == FLAC_OGG ? FE_OGG : 0;
   x = xmalloc(sizeof *x);
   fx_init(x, cfg);
   x->in = f;  x->kind = kind;  x->path = in;
   x->budget = (uint64_t) f->len * 64 + ((uint64_t) 1 << 26);
   x->out = bf_open(out, 1);
-  put_head(h, FE_CODE | ogg, cfg, len);
-  bf_write(x->out, 0, h, FLA_HDR);
+  bf_write(x->out, 0, h, arc_head_put(h, ARC_KFLAC, cfg - FLAC_CFG0, kind, len,
+                                      arc_sum_get()));
   rc_enc_file(&x->e, x->out);
   x->rc.e = &x->e;  x->rc.d = NULL;
-  if (ogg) ogg_enc(x);
+  if (kind == FLAC_OGG) ogg_enc(x);
   else native_enc(x);
   wr64le(t, rc_enc_finish(&x->e));
   bf_write(x->out, x->out->len, t, 8);
@@ -804,35 +786,34 @@ int flac_pack(const char * in, const char * out, int cfg) {
 
 int flac_unpack(const char * in, const char * out) {
   blr_file * f = bf_open(in, 0);
-  u8 h[FLA_HDR], t[8];
-  uint64_t n;
-  int eng, cfg;
+  u8 h[ARC_HDRMAX], t[8];
+  arc_head a;
+  sz hl;
+  int cfg;
   fx * x;
-  if (f->len < FLA_HDR) { bf_close(f);  FATAL("%s: not a FLAC archive", in); }
-  bf_read(f, 0, h, FLA_HDR);
-  if (!arc_is(h, FLA_HDR) || h[ARC_MAGLEN + 1] != ARC_KFLAC) {
+  bf_read(f, 0, h, MIN(f->len, sizeof h));
+  if (arc_head_get(h, MIN(f->len, sizeof h), &a) || a.kind != ARC_KFLAC) {
     bf_close(f);  FATAL("%s: not a FLAC archive", in);
   }
-  eng = h[ARC_MAGLEN + 2];  cfg = FLAC_CFG0 + h[ARC_MAGLEN + 3];
-  n = rd64le(h + ARC_MAGLEN + 4);
-  FATAL_UNLESS(n <= SIZE_MAX, "%s: too large for this build", in);
-  FATAL_UNLESS((eng & ~FE_OGG) == FE_CODE && flac_config(cfg),
-               "%s: unknown FLAC engine %d/%d", in, eng, cfg);
-  FATAL_UNLESS(f->len >= FLA_HDR + 8, "%s: truncated archive", in);
+  cfg = FLAC_CFG0 + a.a;  hl = a.len;
+  FATAL_UNLESS(a.size <= SIZE_MAX, "%s: too large for this build", in);
+  FATAL_UNLESS((a.b == FLAC_NATIVE || a.b == FLAC_OGG) && flac_config(cfg),
+               "%s: unknown FLAC engine %d/%d", in, a.b, cfg);
+  FATAL_UNLESS(f->len >= hl + 8, "%s: truncated archive", in);
   bf_read(f, f->len - 8, t, 8);
-  FATAL_UNLESS(rd64le(t) == f->len - FLA_HDR - 8,
+  FATAL_UNLESS(rd64le(t) == f->len - hl - 8,
                "%s: invalid FLAC archive length", in);
   x = xmalloc(sizeof *x);
   fx_init(x, cfg);
   x->in = f;  x->path = in;
   x->out = bf_open(out, 1);
-  bf_cap(x->out, (sz) n);
-  rc_dec_file(&x->d, f, FLA_HDR, f->len - FLA_HDR - 8);
+  bf_cap(x->out, (sz) a.size);
+  rc_dec_file(&x->d, f, hl, f->len - hl - 8);
   x->rc.d = &x->d;  x->rc.e = NULL;
-  x->ogg = (eng & FE_OGG) != 0;
+  x->ogg = a.b == FLAC_OGG;
   if (x->ogg) ogg_dec(x);
   else native_dec(x);
-  FATAL_UNLESS(x->out->len == n && !rc_dec_spent(&x->d),
+  FATAL_UNLESS(x->out->len == a.size && !rc_dec_spent(&x->d),
                "%s: corrupt FLAC archive", in);
   rc_dec_free(&x->d);
   bf_close(x->out);  bf_close(f);

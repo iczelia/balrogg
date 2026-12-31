@@ -21,7 +21,6 @@
 int mp3_config(int n);
 int mp3_level_cfg(int level);
 int mp3_sniff(const u8 * b, sz n, int eof);
-int mp3_is_archive(const char * path);
 int mp3_pack(const char * in, const char * out, int cfg);
 extern sz mp3_window;
 int mp3_unpack(const char * in, const char * out);

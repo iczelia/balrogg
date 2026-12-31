@@ -349,8 +349,8 @@ static void t_stored(const char * data, const char * bin) {
   o.level = 1;
   h = blr_new(&o);
   if (!h || !x.b) { CHECK(0, "stored set up");  blr_free(h);  free(x.b);  return; }
-  CHECK(blr_encode(h, x.b, x.n, &out, &n) == BLR_OK && n == x.n + 22 &&
-        ((unsigned char *) out)[8] == 0x81,
+  CHECK(blr_encode(h, x.b, x.n, &out, &n) == BLR_OK && n == x.n + 24 &&
+        ((unsigned char *) out)[8] == 1,
         "a file that does not shrink is stored (%lu of %lu bytes)",
         (unsigned long) n, (unsigned long) x.n);
   a.b = out;  a.n = n;
@@ -368,7 +368,7 @@ static void t_stored(const char * data, const char * bin) {
           "a stored archive decodes to a write callback");
     free(k.b.b);
   }
-  if (out && n > 23) {
+  if (out && n > 25) {
     ((unsigned char *) out)[n - 1] ^= 1;
     CHECK(blr_decode(h, out, n, &dec, &m) != BLR_OK && !dec,
           "a damaged stored archive is refused: %s", blr_message(h));

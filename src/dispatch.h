@@ -23,8 +23,7 @@ enum {
 };
 
 int blr_sniff(const char * path);
-int blr_is_opus_archive(const char * path);
-int blr_is_mkv_archive(const char * path);
+const char * blr_archive_ext(const char * path);
 
 #include "fmt/mkv.h"
 int blr_code_piece(const char * in, const char * out, int level,

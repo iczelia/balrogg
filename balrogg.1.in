@@ -60,7 +60,7 @@ Compress
 to
 .IR output .
 Files that are not recognized or cannot be reproduced exactly are refused.
-A file whose archive would be larger than the file is stored with a 22-byte
+A file whose archive would be larger than the file is stored with a 24-byte
 header.
 .TP
 .B d

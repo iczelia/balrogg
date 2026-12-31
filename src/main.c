@@ -17,16 +17,7 @@
 #endif
 #include "sys/yarg.h"
 #include "vorbis/vorbis.h"
-#include "fmt/arc.h"
-#include "fmt/ogg.h"
 #include "opus/opus.h"
-#include "speex/speex.h"
-#include "mp3/l12.h"
-#include "mp3/mp3.h"
-#include "mod/mod.h"
-#include "it/it.h"
-#include "flac/flac.h"
-#include "theora/theora.h"
 #include "sys/cpu.h"
 #include "sys/crc.h"
 #include "sys/prof.h"
@@ -579,18 +570,7 @@ static char * out_name(int enc, const char * in) {
   stem = dot && (!sep || dot > sep) ? (sz) (dot - in) : n;
   s = xmalloc(stem + 5);
   memcpy(s, in, stem);
-  strcpy(s + stem, enc ? ".blr" : blr_is_opus_archive(in) ? ".opu"
-                  : blr_is_mkv_archive(in) ? ".mkv"
-                  : l12_is_archive(in) ? ".mp2"
-                  : mp3_is_archive(in) ? ".mp3"
-                  : mod_is_archive(in) ? ".mod"
-                  : theora_is_archive(in) ? ".ogv"
-                  : it_is_archive(in) == IT_FS3M ? ".s3m"
-                  : it_is_archive(in) == IT_FXM ? ".xm"
-                  : it_is_archive(in) ? ".it"
-                  : spx_is_archive(in) ? ".spx"
-                  : flac_is_archive(in) == FLAC_OGG ? ".oga"
-                  : flac_is_archive(in) ? ".fla" : ".ogg");
+  strcpy(s + stem, enc ? ".blr" : blr_archive_ext(in));
   return s;
 }
 #else

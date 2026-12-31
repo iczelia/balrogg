@@ -326,12 +326,6 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
 
 int spx_level_cfg(int level) { return level - 1; }
 
-int spx_is_archive(const char * path) {
-  u8 b[ARC_HDRLEN];
-  const int n = bf_peek(path, b, sizeof b, NULL);
-  return n >= (int) ARC_HDRLEN && arc_is_speex(b, (sz) n);
-}
-
 void spx_sec_enc(ogg_demux * d, int i, archive * a, int cfg, const char * in) {
   ogg_sec * q = d->sec + i;
   q->cfg = cfg;

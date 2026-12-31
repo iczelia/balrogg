@@ -86,7 +86,6 @@ sz it_code(const u8 * b, sz n, const it_cfg * c, u8 ** out);
 int it_decode(const u8 * a, sz alen, sz n, int s8, int f, u8 * out);
 
 int it_sniff(const char * path);
-int it_is_archive(const char * path);
 int it_pack(const char * in, const char * out, const it_cfg * c, int f);
 int it_unpack(const char * in, const char * out);
 

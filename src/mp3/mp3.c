@@ -18,8 +18,6 @@
 #include "mp3/z.h"
 #include "mp3/l12m.h"
 
-#define MPA_HDR     ARC_MP3HDR
-#define MPA_MAX     (MPA_HDR + ARC_SUMLEN)
 enum { MPE_STORE, MPE_Z = 3, MPE_WALK, MPE_SYM };
 
 #define MP_WIN  ((sz) 1 << 21)
@@ -1837,12 +1835,6 @@ int mp3_sniff(const u8 * b, sz n, int eof) {
   return 0;
 }
 
-int mp3_is_archive(const char * path) {
-  u8 b[ARC_HDRLEN];
-  int n = bf_peek(path, b, sizeof b, NULL);
-  return n > 0 && arc_is_mp3(b, (sz) n);
-}
-
 static int incompressible(const u8 * b, sz n) {
   sz c[256], i;
   i64 h = 0;
@@ -1891,15 +1883,10 @@ static mseg * segments(const u8 * b, sz n, sz lim, u8 * t, sz * nseg,
 }
 
 static sz put_head(u8 * h, int eng, int cfg, u64 n) {
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KMP3;
-  h[ARC_MAGLEN + 2] = (u8) eng;  h[ARC_MAGLEN + 3] = (u8) cfg;
-  wr64le(h + ARC_MAGLEN + 4, n);  wr32le(h + MPA_HDR, arc_sum_get());
-  return MPA_MAX;
+  return arc_head_put(h, ARC_KMP3, eng, cfg, n, arc_sum_get());
 }
-
 static void store(blr_file * fi, blr_file * fo) {
-  u8 h[MPA_MAX];
+  u8 h[ARC_HDRMAX];
   sz hl = put_head(h, MPE_STORE, 0, (u64) fi->len);
   bf_resize(fo, 0);
   bf_write(fo, 0, h, hl);
@@ -1954,7 +1941,7 @@ static u64 run_bytes(blr_file * fi) {
 static int pack_z(blr_file * fi, blr_file * fo, const char * in,
                   const char * out, int cfg) {
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
-  u8 h[MPA_MAX];
+  u8 h[ARC_HDRMAX];
   sz len = fi->len, hl;
   i64 junk = 0;
   int rc;
@@ -1996,7 +1983,7 @@ static int pack_walk(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   const int sym = c->eng == MP_SYM;
   sz win = mp3_window && mp3_window < MP_WIN ? mp3_window : MP_WIN;
   sz cap = win + MIN(win, MP_LOOK), fill = 0, hl, size;
-  u8 * b = xmalloc(cap), * t = xcalloc(cap + 8, 1), h[MPA_MAX];
+  u8 * b = xmalloc(cap), * t = xcalloc(cap + 8, 1), h[ARC_HDRMAX];
   u64 n = 0, n0 = 0;
   int eof = 0, first = 1;
   mcur ci, co;
@@ -2089,7 +2076,7 @@ int mp3_pack(const char * in, const char * out, int cfg) {
 }
 
 static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
-                       int eng, const mp_cfg * c) {
+                       int eng, const mp_cfg * c, sz hl) {
   const int sym = eng == MPE_SYM;
   sz cap = MP_WIN + MP_LOOK, scap = 0, ccap = 0;
   u8 * o = xmalloc(cap), * t = xmalloc(cap + 8), * cd = NULL, x;
@@ -2099,7 +2086,7 @@ static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
   mcur ci, co;
   mcod m;
   fz z;
-  ci.f = fi;  ci.at = MPA_MAX;  co.f = fo;  co.at = 0;
+  ci.f = fi;  ci.at = hl;  co.f = fo;  co.at = 0;
   mp_prepare(sym);
   if (sym) fz_init(&z, 1, n, (int) (c->cls & 1));
   else mc_init(&m, 1);
@@ -2165,15 +2152,15 @@ static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
 
 int mp3_unpack(const char * in, const char * out) {
   blr_file * fi = bf_open(in, 0), * fo;
-  u8 h[MPA_MAX];
+  u8 h[ARC_HDRMAX];
+  arc_head a;
   u64 n;
-  sz hl = MPA_MAX;
+  sz hl;
   int eng, cfg, r;
-  if (fi->len < MPA_MAX) FATAL("%s: not an MP3 archive", in);
-  bf_read(fi, 0, h, MPA_MAX);
-  if (!arc_is_mp3(h, MPA_MAX)) FATAL("%s: not an MP3 archive", in);
-  eng = h[ARC_MAGLEN + 2];  cfg = h[ARC_MAGLEN + 3];
-  n = rd64le(h + ARC_MAGLEN + 4);
+  bf_read(fi, 0, h, MIN(fi->len, sizeof h));
+  if (arc_head_get(h, MIN(fi->len, sizeof h), &a) || a.kind != ARC_KMP3)
+    FATAL("%s: not an MP3 archive", in);
+  eng = a.a;  cfg = a.b;  n = a.size;  hl = a.len;
   if (eng == MPE_STORE) {
     FATAL_UNLESS(!cfg, "%s: unknown MP3 configuration %d", in, cfg);
     FATAL_UNLESS((u64) (fi->len - hl) == n, "%s: stored length mismatch", in);
@@ -2189,7 +2176,7 @@ int mp3_unpack(const char * in, const char * out) {
                  CFGS[cfg].eng == (eng == MPE_SYM ? MP_SYM : MP_DIRECT),
                  "%s: unknown MP3 engine %d/%d", in, eng, cfg);
     fo = bf_open(out, 1);
-    unpack_walk(fi, fo, in, n, eng, &CFGS[cfg]);
+    unpack_walk(fi, fo, in, n, eng, &CFGS[cfg], hl);
   }
   r = BLR_EXIT_OK;
   bf_close(fo);  bf_close(fi);

@@ -16,9 +16,6 @@
 #include "mp3/l12m.h"
 #include "fmt/arc.h"
 
-#define L12_ENGINE  6
-#define L12_HDRLEN  (ARC_MP3HDR + ARC_SUMLEN)
-#define L12_CFG_AT  (ARC_MAGLEN + 3)
 #define L12_SAME    0xFFFE0C00u
 #define L12_FREEFIX 0xFFFEFC00u
 #define L12_MINFRAME 16
@@ -92,13 +89,6 @@ int l12_sniff(const u8 * b, sz n, int eof, int loose) {
     if (b[at] == 0xFF && (run_from(b, n, at, eof, want, &fb) || run_split(b, n, at)))
       return 1;
   return 0;
-}
-
-int l12_is_archive(const char * path) {
-  u8 b[L12_HDRLEN];
-  int n = bf_peek(path, b, sizeof b, NULL);
-  return n > (int) L12_CFG_AT && arc_is_mp3(b, (sz) n) &&
-         b[ARC_MAGLEN + 2] == L12_ENGINE;
 }
 
 typedef struct { blr_file * f;  u8 * b;  sz base, n; } win;
@@ -249,16 +239,12 @@ int l12_level_cfg(int level) { return LEVELS[CLAMP(level, 1, BLR_NLEV) - 1]; }
 
 int l12_pack(const char * in, const char * out, int cfg) {
   blr_file * fi = bf_open(in, 0), * fo = bf_open(out, 1);
-  u8 h[L12_HDRLEN];
+  u8 h[ARC_HDRMAX];
   codec * c = xcalloc(1, sizeof *c);
   rc_enc e;
   u8 t[8];
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KMP3;
-  h[ARC_MAGLEN + 2] = L12_ENGINE;  h[L12_CFG_AT] = (u8) cfg;
-  wr64le(h + ARC_MAGLEN + 4, fi->len);
-  wr32le(h + ARC_MP3HDR, arc_sum_get());
-  bf_write(fo, 0, h, L12_HDRLEN);
+  bf_write(fo, 0, h, arc_head_put(h, ARC_KMP3, L12_ENGINE, cfg, fi->len,
+                                  arc_sum_get()));
   blr_progress_begin(in, "encoding", fi->len);
   bf_sequential(fi);
   rc_enc_file(&e, fo);
@@ -275,25 +261,28 @@ int l12_pack(const char * in, const char * out, int cfg) {
 
 int l12_unpack(const char * in, const char * out) {
   blr_file * fi = bf_open(in, 0), * fo;
-  u8 h[L12_HDRLEN], t[8];
-  uint64_t size;
+  u8 h[ARC_HDRMAX], t[8];
+  arc_head a;
   codec * c;
   rc_dec d;
-  FATAL_UNLESS(fi->len >= L12_HDRLEN + 8, "%s: truncated archive", in);
-  bf_read(fi, 0, h, L12_HDRLEN);
+  sz hl;
+  bf_read(fi, 0, h, MIN(fi->len, sizeof h));
+  FATAL_UNLESS(!arc_head_get(h, MIN(fi->len, sizeof h), &a) &&
+               a.kind == ARC_KMP3 && a.a == L12_ENGINE &&
+               fi->len >= a.len + 8, "%s: corrupt MPEG audio archive", in);
+  hl = a.len;
   bf_read(fi, fi->len - 8, t, 8);
-  size = rd64le(h + ARC_MAGLEN + 4);
-  FATAL_UNLESS(l12_cfg_known(h[L12_CFG_AT]) && size <= SIZE_MAX,
-               "%s: unknown MPEG audio configuration %d", in, h[L12_CFG_AT]);
-  FATAL_UNLESS(rd64le(t) == fi->len - L12_HDRLEN - 8,
+  FATAL_UNLESS(l12_cfg_known(a.b) && a.size <= SIZE_MAX,
+               "%s: unknown MPEG audio configuration %d", in, a.b);
+  FATAL_UNLESS(rd64le(t) == fi->len - hl - 8,
                "%s: invalid MPEG audio archive length", in);
   fo = bf_open(out, 1);
   blr_progress_begin(in, "decoding", fi->len);
-  rc_dec_file(&d, fi, L12_HDRLEN, fi->len - L12_HDRLEN - 8);
+  rc_dec_file(&d, fi, hl, fi->len - hl - 8);
   c = xcalloc(1, sizeof *c);
   c->dec = 1;
-  c->m = l12_mdl_new(h[L12_CFG_AT], NULL, &d);
-  decode(c, &d, fo, (sz) size, in);
+  c->m = l12_mdl_new(a.b, NULL, &d);
+  decode(c, &d, fo, (sz) a.size, in);
   rc_dec_free(&d);
   l12_mdl_free(c->m);  xfree(c);
   bf_close(fo);  bf_close(fi);

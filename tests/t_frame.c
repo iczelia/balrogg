@@ -193,9 +193,9 @@ static void t_stored(const char * data) {
   crc = crc32c_bits(0, in.b, in.n);
   { unsigned char v = BLRF_VERSION;
     put(&fr, "BLRF", 4);  put(&fr, &v, 1); }
-  put(&fr, "\2", 1);  put_var(&fr, in.n);  put_var(&fr, in.n + 22);
+  put(&fr, "\2", 1);  put_var(&fr, in.n);  put_var(&fr, in.n + 24);
   put_var(&fr, 1);
-  put(&fr, "BALROGG\0\x81\0", 10);
+  put(&fr, "BALROGG\0\1\0\0\0", 12);
   put_le(&fr, (unsigned long) in.n, 4);  put_le(&fr, 0, 4);
   put_le(&fr, crc, 4);
   first = fr.n;

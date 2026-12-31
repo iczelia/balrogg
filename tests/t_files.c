@@ -555,8 +555,8 @@ typedef struct { const char * in, * arc, * out;  int cfg; } l12_job;
 
 static int l12_body(void * p) {
   l12_job * j = p;
-  return l12_pack(j->in, j->arc, j->cfg) || !l12_is_archive(j->arc) ||
-         l12_unpack(j->arc, j->out);
+  return l12_pack(j->in, j->arc, j->cfg) ||
+         strcmp(blr_archive_ext(j->arc), ".mp2") || l12_unpack(j->arc, j->out);
 }
 
 static void l12_rt(const char * in, const char * name) {
@@ -846,7 +846,8 @@ static void theora_rt(const char * in, const char * name, int lev, long * size) 
   const char * arc = xt_tmp("t.blr"), * out = xt_tmp("t.out");
   int r = code_run(1, in, arc, lev);
   if (size) *size = 0;
-  CHECK(!r && theora_is_archive(arc) && !code_run(0, arc, out, lev) &&
+  CHECK(!r && !strcmp(blr_archive_ext(arc), ".ogv") &&
+        !code_run(0, arc, out, lev) &&
         xt_same_file(in, out), "%s: not lossless at -%d", name, lev);
   if (size) *size = xt_file_size(arc);
   xt_unlink(arc);  xt_unlink(out);
@@ -1031,7 +1032,7 @@ static void t_theora_splits(void) {
 
 static void t_theora_nested(void) {
   const char * arc = xt_tmp("n.blr"), * out = xt_tmp("n.out");
-  sz n, k, i, h = ARC_MODHDR + ARC_SUMLEN + 1;
+  sz n, k, i, h = ARC_HDRMIN;
   u8 * a, * b;
   xt_section_begin("theora archive in a theora archive");
   CHECK(!code_run(1, xt_fixture(xt_data, "th_420.ogv"), arc, 1), "it encodes");
@@ -1040,7 +1041,7 @@ static void t_theora_nested(void) {
   b = xmalloc(k * (h + 8) + n);
   Fi(k,
     memcpy(b + i * (h + 8), a, h);
-    b[i * (h + 8) + h - 1] = 1;
+    b[i * (h + 8) + ARC_AT_B] = 1;
     wr64le(b + i * (h + 8) + h, (k - 1 - i) * (h + 8) + n));
   memcpy(b + k * (h + 8), a, n);
   spew(arc, b, k * (h + 8) + n);
@@ -1058,7 +1059,8 @@ static int spx_same(const char * in, int cfg, sz * size) {
   xt_unlink(arc);  xt_unlink(out);
   spx_pack(in, arc, &c);
   *size = (sz) xt_file_size(arc);
-  ok = spx_is_archive(arc) && !spx_unpack(arc, out) && xt_same_file(in, out);
+  ok = !strcmp(blr_archive_ext(arc), ".spx") && !spx_unpack(arc, out) &&
+       xt_same_file(in, out);
   xt_unlink(arc);  xt_unlink(out);
   return ok;
 }
@@ -1080,8 +1082,8 @@ static void t_speex(void) {
   xt_files_free(files);
 }
 
-#define SPX_SUM8  0x80903403UL
-#define SPX_SUM20 0x59C7A954UL
+#define SPX_SUM8  0x60D45218UL
+#define SPX_SUM20 0xBA4FB55AUL
 
 static void t_speex_same(void) {
   char ** files = xt_files(".spx"), ** p;
@@ -1091,13 +1093,14 @@ static void t_speex_same(void) {
   for (p = files; *p; p++) Fi(2,
     const char * arc = xt_tmp("x.blr");
     ogg_cfgs c;
+    arc_head h;
     u8 * b;
     sz n;
     memset(&c, 0, sizeof c);
     c.speex = i ? BLR_NLEV - 1 : 7;
     spx_pack(*p, arc, &c);
     b = slurp(arc, &n);
-    sum[i] = crc32c(sum[i], b, n);
+    if (!arc_head_get(b, n, &h)) sum[i] = crc32c(sum[i], b + h.len, n - h.len);
     xfree(b);  xt_unlink(arc));
   xt_files_free(files);
   CHECK(sum[0] == SPX_SUM8 && sum[1] == SPX_SUM20,

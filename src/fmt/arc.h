@@ -21,27 +21,31 @@
 #define ARC_MAGIC     "BALROGG"
 #define ARC_MAGLEN    (sizeof ARC_MAGIC - 1)
 #define ARC_VERSION   0
-#define ARC_HDRLEN    (ARC_MAGLEN + 3)
-#define ARC_SUMLEN    4
-#define ARC_LENLEN    8
-#define ARC_KMP3      0x01
-#define ARC_KGAPS     0x02
-#define ARC_KOPUS     0x04
-#define ARC_KMOD      0x08
-#define ARC_KIT       0x10
-#define ARC_KS3M      0x20
-#define ARC_KSPX      0x21
-#define ARC_KXM       0x40
-#define ARC_KEXT      0x80
-#define ARC_KSTORE    0x81
-#define ARC_KMKV      0x83
-#define ARC_KMKVP     0x8B
-#define ARC_KFLAC     0x89
-#define ARC_KTHEO     0x91
-#define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
-#define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
-#define ARC_MODHDR    ARC_MP3HDR
+#define ARC_AT_KIND   (ARC_MAGLEN + 1)
+#define ARC_AT_A      (ARC_MAGLEN + 2)
+#define ARC_AT_B      (ARC_MAGLEN + 3)
+#define ARC_AT_META   (ARC_MAGLEN + 4)
+#define ARC_AT_SIZE   (ARC_MAGLEN + 5)
+#define ARC_AT_SUM    (ARC_MAGLEN + 13)
+#define ARC_HDRMIN    (ARC_MAGLEN + 17)
+#define ARC_HDRMAX    ARC_HDRMIN
 #define ARC_CHUNK     ((sz) 1 << 20)
+
+enum {
+  ARC_KSTORE = 1, ARC_KOGG = 2, ARC_KMP3 = 3, ARC_KMOD = 4, ARC_KIT = 5,
+  ARC_KS3M = 6, ARC_KXM = 7, ARC_KMKV = 8, ARC_KMKVP = 9, ARC_KFLAC = 10,
+  ARC_KTHEO = 11, ARC_KN
+};
+enum {
+  ARC_FOPUS = 1, ARC_FSPEEX = 2, ARC_FGAPS = 4, ARC_FEXT = 8, ARC_FALL = 15
+};
+enum { ARC_OK = 0, ARC_ENOT, ARC_ETRUNC, ARC_EVER, ARC_EKIND, ARC_EBAD };
+
+typedef struct {
+  int kind, a, b;
+  uint64_t size;  u32 crc;
+  sz len;
+} arc_head;
 
 typedef struct { blr_file * file;  sz off, len;  int owned; } arc_stream;
 
@@ -58,23 +62,16 @@ typedef struct {
 
 void arc_sum_set(u32 crc);
 u32 arc_sum_get(void);
-int arc_sum_peek(const u8 * h, sz n, u32 * crc);
 int arc_is(const u8 * h, sz n);
-int arc_known(const u8 * h, sz n);
-int arc_is_mp3(const u8 * h, sz n);
-int arc_is_mod(const u8 * h, sz n);
-int arc_is_it(const u8 * h, sz n);
-int arc_is_s3m(const u8 * h, sz n);
-int arc_is_xm(const u8 * h, sz n);
-int arc_is_stored(const u8 * h, sz n);
+int arc_kind(const u8 * h, sz n);
+int arc_is_nest(const u8 * h, sz n);
+int arc_head_get(const u8 * h, sz n, arc_head * r);
+int arc_peek(const char * path, arc_head * r);
+sz arc_head_len(void);
+sz arc_head_put(u8 * h, int kind, int a, int b, uint64_t size, u32 crc);
+void arc_put(const char * out, const u8 * h, sz hn, const u8 * b, sz n);
 int arc_store(const char * in, const char * out);
 int arc_unstore(const char * in, const char * out);
-int arc_is_mkv(const u8 * h, sz n);
-int arc_is_mkv_piece(const u8 * h, sz n);
-int arc_is_flac(const u8 * h, sz n);
-int arc_is_speex(const u8 * h, sz n);
-int arc_is_theora(const u8 * h, sz n);
-int arc_is_nest(const u8 * h, sz n);
 
 void arc_init(archive * a, int opus, int cfg);
 void arc_begin(archive * a, blr_file * output);

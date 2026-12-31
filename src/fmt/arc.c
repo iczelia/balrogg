@@ -22,80 +22,59 @@ void arc_sum_set(u32 crc) { blr_cur_op->sum = crc; }
 u32 arc_sum_get(void) { return blr_cur_op->sum; }
 
 int arc_is(const u8 * h, sz n) {
-  return n >= ARC_HDRLEN && !memcmp(h, ARC_MAGIC, ARC_MAGLEN) &&
+  return n > ARC_MAGLEN && !memcmp(h, ARC_MAGIC, ARC_MAGLEN) &&
          h[ARC_MAGLEN] == ARC_VERSION;
 }
 
-int arc_known(const u8 * h, sz n) {
-  int k;
-  if (!arc_is(h, n)) return 0;
-  k = h[ARC_MAGLEN + 1];
-  return !(k & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)) || arc_is_speex(h, n) ||
-         k == ARC_KMP3 || k == ARC_KMOD || k == ARC_KIT || k == ARC_KS3M ||
-         k == ARC_KXM || k == ARC_KSTORE || k == ARC_KMKV || k == ARC_KMKVP ||
-         k == ARC_KFLAC || k == ARC_KTHEO;
-}
-
-int arc_is_mp3(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMP3;
-}
-
-int arc_is_mod(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMOD;
-}
-
-int arc_is_it(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KIT;
-}
-
-int arc_is_s3m(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KS3M;
-}
-
-int arc_is_xm(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KXM;
-}
-
-int arc_is_stored(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KSTORE;
-}
-
-int arc_is_mkv(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMKV;
-}
-
-int arc_is_mkv_piece(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KMKVP;
-}
-
-int arc_is_flac(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KFLAC;
-}
-
-int arc_is_theora(const u8 * h, sz n) {
-  return arc_is(h, n) && h[ARC_MAGLEN + 1] == ARC_KTHEO;
+int arc_kind(const u8 * h, sz n) {
+  return n > ARC_AT_KIND && arc_is(h, n) ? h[ARC_AT_KIND] : 0;
 }
 
 int arc_is_nest(const u8 * h, sz n) {
-  return arc_is_mkv(h, n) || arc_is_mkv_piece(h, n) || arc_is_theora(h, n);
+  int k = arc_kind(h, n);
+  return k == ARC_KMKV || k == ARC_KMKVP || k == ARC_KTHEO;
 }
 
-int arc_is_speex(const u8 * h, sz n) {
-  return arc_is(h, n) && (h[ARC_MAGLEN + 1] & ~(ARC_KGAPS | ARC_KEXT)) == ARC_KSPX;
+int arc_head_get(const u8 * h, sz n, arc_head * r) {
+  memset(r, 0, sizeof *r);
+  if (n < ARC_MAGLEN || memcmp(h, ARC_MAGIC, ARC_MAGLEN)) return ARC_ENOT;
+  if (n == ARC_MAGLEN) return ARC_ETRUNC;
+  if (h[ARC_MAGLEN] != ARC_VERSION) return ARC_EVER;
+  if (n < ARC_HDRMIN) return ARC_ETRUNC;
+  r->kind = h[ARC_AT_KIND];  r->a = h[ARC_AT_A];  r->b = h[ARC_AT_B];
+  r->size = rd64le(h + ARC_AT_SIZE);  r->crc = rd32le(h + ARC_AT_SUM);
+  if (!r->kind || r->kind >= ARC_KN) return ARC_EKIND;
+  if (h[ARC_AT_META]) return ARC_EBAD;
+  r->len = ARC_HDRMIN;
+  if (r->kind == ARC_KSTORE && (r->a || r->b)) return ARC_EBAD;
+  if (r->kind == ARC_KOGG && ((r->b & ~ARC_FALL) ||
+                              (r->b & ARC_FOPUS && r->b & ARC_FSPEEX)))
+    return ARC_EBAD;
+  return ARC_OK;
 }
 
-int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
-  sz at;
-  if (!arc_is(h, n)) return 0;
-  if (arc_is_mp3(h, n)) at = ARC_MP3HDR;
-  else if (arc_is_mod(h, n) || arc_is_it(h, n) || arc_is_s3m(h, n) ||
-           arc_is_xm(h, n) || arc_is_mkv(h, n) || arc_is_mkv_piece(h, n) ||
-           arc_is_flac(h, n) || arc_is_theora(h, n))
-    at = ARC_MODHDR;
-  else at = ARC_HDRLEN + ARC_LENLEN;
-  if (n < at + ARC_SUMLEN) return 0;
-  *crc = rd32le(h + at);
-  return 1;
+int arc_peek(const char * path, arc_head * r) {
+  u8 b[ARC_HDRMAX];
+  int n = bf_peek(path, b, sizeof b, NULL);
+  if (n < 0) { memset(r, 0, sizeof *r);  return ARC_ENOT; }
+  return arc_head_get(b, (sz) n, r);
+}
+
+sz arc_head_len(void) { return ARC_HDRMIN; }
+
+sz arc_head_put(u8 * h, int kind, int a, int b, uint64_t size, u32 crc) {
+  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
+  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_AT_KIND] = (u8) kind;
+  h[ARC_AT_A] = (u8) a;  h[ARC_AT_B] = (u8) b;  h[ARC_AT_META] = 0;
+  wr64le(h + ARC_AT_SIZE, size);  wr32le(h + ARC_AT_SUM, crc);
+  return ARC_HDRMIN;
+}
+
+void arc_put(const char * out, const u8 * h, sz hn, const u8 * b, sz n) {
+  blr_file * o = bf_open(out, 1);
+  if (hn) bf_write(o, 0, h, hn);
+  if (n) bf_write(o, o->len, b, n);
+  bf_close(o);
 }
 
 void arc_init(archive * a, int opus, int cfg) {
@@ -113,7 +92,7 @@ void arc_free(archive * a) {
 }
 
 sz arc_size(const archive * a) {
-  sz i, n = ARC_OGGHDR + 4;
+  sz i, n = arc_head_len() + 4;
   Fi(a->n,
     sz len = a->s[i].len, chunks = 1 + (len - 1) / ARC_CHUNK;
     FATAL_UNLESS(len && chunks <= (SIZE_MAX - n) / 8 &&
@@ -123,15 +102,10 @@ sz arc_size(const archive * a) {
 }
 
 static sz header(const archive * a, u8 * h) {
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;
-  h[ARC_MAGLEN + 1] = (u8) ((a->gaps ? ARC_KGAPS : 0) |
-                            (a->opus ? ARC_KOPUS : 0) |
-                            (a->speex ? ARC_KSPX : 0) |
-                            (a->ext ? ARC_KEXT : 0));
-  h[ARC_MAGLEN + 2] = a->cfg;
-  wr64le(h + ARC_HDRLEN, a->size);  wr32le(h + ARC_HDRLEN + ARC_LENLEN, a->crc);
-  return ARC_OGGHDR;
+  return arc_head_put(h, ARC_KOGG, a->cfg,
+                      (a->opus ? ARC_FOPUS : 0) | (a->speex ? ARC_FSPEEX : 0) |
+                      (a->gaps ? ARC_FGAPS : 0) | (a->ext ? ARC_FEXT : 0),
+                      a->size, a->crc);
 }
 
 static void arc_slice(archive * a, blr_file * file, sz off, sz len) {
@@ -142,7 +116,7 @@ static void arc_slice(archive * a, blr_file * file, sz off, sz len) {
 }
 
 void arc_begin(archive * a, blr_file * output) {
-  u8 h[ARC_OGGHDR];
+  u8 h[ARC_HDRMAX];
   sz n;
   arc_size(a);  a->output = output;
   n = header(a, h);
@@ -199,76 +173,44 @@ static void chunk_read(archive * a, blr_file * file, sz pos) {
 }
 
 void arc_read(archive * a, blr_file * file) {
-  u8 h[ARC_HDRLEN], c[ARC_LENLEN + ARC_SUMLEN];
-  sz pos = ARC_HDRLEN;
-  FATAL_UNLESS(file->len >= ARC_HDRLEN, "not a balrogg archive");
-  bf_read(file, 0, h, sizeof h);
-  FATAL_UNLESS(!memcmp(h, ARC_MAGIC, ARC_MAGLEN), "not a balrogg archive");
-  FATAL_UNLESS(h[ARC_MAGLEN] == ARC_VERSION,
-               "unsupported archive version %u", h[ARC_MAGLEN]);
-  FATAL_UNLESS(arc_is_speex(h, sizeof h) ||
-               !(h[ARC_MAGLEN + 1] & ~(ARC_KGAPS | ARC_KOPUS | ARC_KEXT)),
-               "not an Ogg archive (kind %u)", h[ARC_MAGLEN + 1]);
-  arc_init(a, h[ARC_MAGLEN + 1] & ARC_KOPUS, h[ARC_MAGLEN + 2]);
-  a->speex = (u8) arc_is_speex(h, sizeof h);
-  a->gaps = !!(h[ARC_MAGLEN + 1] & ARC_KGAPS);
-  a->ext = !!(h[ARC_MAGLEN + 1] & ARC_KEXT);
-  FATAL_UNLESS(file->len - pos >= ARC_LENLEN + ARC_SUMLEN,
-               "truncated archive header");
-  bf_read(file, pos, c, sizeof c);  pos += sizeof c;
-  a->size = rd64le(c);
-  FATAL_UNLESS((sz) a->size == a->size,
-               "the file is too large for this build");
-  a->crc = rd32le(c + ARC_LENLEN);
-  chunk_read(a, file, pos);
+  u8 b[ARC_HDRMAX];
+  arc_head h;
+  sz n = MIN(file->len, sizeof b);
+  bf_read(file, 0, b, n);
+  FATAL_UNLESS(!arc_head_get(b, n, &h) && h.kind == ARC_KOGG,
+               "not an Ogg archive");
+  arc_init(a, h.b & ARC_FOPUS, h.a);
+  a->speex = !!(h.b & ARC_FSPEEX);
+  a->gaps = !!(h.b & ARC_FGAPS);  a->ext = !!(h.b & ARC_FEXT);
+  a->size = h.size;  a->crc = h.crc;
+  FATAL_UNLESS((sz) a->size == a->size, "the file is too large for this build");
+  chunk_read(a, file, h.len);
 }
 
 int arc_store(const char * in, const char * out) {
   blr_file * src = bf_open(in, 0), * dst;
-  u8 h[ARC_OGGHDR];
-  memcpy(h, ARC_MAGIC, ARC_MAGLEN);
-  h[ARC_MAGLEN] = ARC_VERSION;  h[ARC_MAGLEN + 1] = ARC_KSTORE;
-  h[ARC_MAGLEN + 2] = 0;
-  wr64le(h + ARC_HDRLEN, src->len);
-  wr32le(h + ARC_HDRLEN + ARC_LENLEN, arc_sum_get());
+  u8 h[ARC_HDRMAX];
+  sz hn = arc_head_put(h, ARC_KSTORE, 0, 0, src->len, arc_sum_get());
   dst = bf_open(out, 1);
-  bf_write(dst, 0, h, sizeof h);
+  bf_write(dst, 0, h, hn);
   bf_copy(dst, src, 0, src->len);
   bf_close(dst);  bf_close(src);
   return BLR_EXIT_OK;
 }
 
 int arc_unstore(const char * in, const char * out) {
-  blr_file * src = bf_open(in, 0);
-  u8 h[ARC_OGGHDR], * b;
-  uint64_t n;
-  sz at;
-  FILE * f;
-  int bad = 0;
-  FATAL_UNLESS(src->len >= ARC_OGGHDR, "%s: truncated archive header", in);
-  bf_read(src, 0, h, sizeof h);
-  FATAL_UNLESS(arc_is_stored(h, sizeof h), "%s: not a stored archive", in);
-  FATAL_UNLESS(!h[ARC_MAGLEN + 2], "%s: corrupt stored archive", in);
-  n = rd64le(h + ARC_HDRLEN);
-  FATAL_UNLESS(n == src->len - ARC_OGGHDR,
+  blr_file * src = bf_open(in, 0), * dst;
+  u8 b[ARC_HDRMAX];
+  arc_head h;
+  sz n = MIN(src->len, sizeof b);
+  bf_read(src, 0, b, n);
+  FATAL_UNLESS(!arc_head_get(b, n, &h) && h.kind == ARC_KSTORE,
+               "%s: corrupt stored archive", in);
+  FATAL_UNLESS(h.size == src->len - h.len,
                "%s: stored length mismatch: expected %llu bytes, found %lu", in,
-               (unsigned long long) n, (unsigned long) (src->len - ARC_OGGHDR));
-  if (bf_virtual(out)) {
-    blr_file * dst = bf_open(out, 1);
-    bf_copy(dst, src, ARC_OGGHDR, src->len - ARC_OGGHDR);
-    bf_close(dst);  bf_close(src);
-    return BLR_EXIT_OK;
-  }
-  f = bf_fopen(out, "wb");
-  if (!f) FATAL_CODE(BLR_EXIT_IO, "cannot create %s", out);
-  b = xmalloc(BLR_IO_CHUNK);
-  for (at = ARC_OGGHDR; at < src->len && !bad; at += BLR_IO_CHUNK) {
-    sz k = MIN(BLR_IO_CHUNK, src->len - at);
-    bf_read(src, at, b, k);
-    if (bf_fwrite(b, k, f) != k) bad = 1;
-  }
-  xfree(b);  bf_close(src);
-  if (bf_fclose(f)) bad = 1;
-  if (bad) FATAL_CODE(BLR_EXIT_IO, "cannot write %s", out);
+               (unsigned long long) h.size, (unsigned long) (src->len - h.len));
+  dst = bf_open(out, 1);
+  bf_copy(dst, src, h.len, src->len - h.len);
+  bf_close(dst);  bf_close(src);
   return BLR_EXIT_OK;
 }
