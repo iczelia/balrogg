@@ -34,19 +34,6 @@ enum {
   D_HDR, D_HBIT, D_N
 };
 
-static const uint64_t VSET[] = { 0, 0x1E4D6A6EFULL, VZ_CX, VLITE_CX };
-enum { S0, S21, S13, S7 };
-
-typedef struct { u32 eng;  u8 zs, ss, gs; } vpt;
-#define VE(ty, e) ((u32) (e) << 2 * (ty))
-#define VLC (VE(D_Y01, ACM_ELITE) | VE(D_FCLS, ACM_ELITE) | \
-             VE(D_FVAL, ACM_ELITE) | VE(D_RCLS, ACM_ELITE))
-static const vpt VPT[] = {
-  [0] = { 0, S0, S0, S0 }, [1] = { 0, S21, S0, S21 },
-  [2] = { 0, S21, S0, S13 }, [7] = { VLC, S7, S7, S7 }
-};
-#define NVPT ((int) ARRAY_LEN(VPT))
-
 typedef struct {
   acm_h sig;
   u32 nv, dim, pw[25];
@@ -84,7 +71,7 @@ struct vba {
   acm * q;
   int lite;
   uint64_t cxm;
-  uint64_t cxz, cxs, cxg;
+  uint64_t cxz;
   frame f[7];
   int ci, pi[2], p2[2], p3[2], lastbf, bf, pm[2], nch;
   i32 avf[2][NCH][NBIN], avs[2][NCH][NBIN];
@@ -124,20 +111,12 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
   d->sel[7] = 0;  d->xon = 0;
 }
 
-vba * vba_new(int prof, int zset, int pt) {
+vba * vba_new(int prof, int zset) {
   vba * m = xmalloc(sizeof *m);
-  int i;
-  FATAL_UNLESS(pt >= 0 && pt < NVPT && (!pt || VPT[pt].zs),
-               "vorbis: no ACM engine assignment %d", pt);
   memset(m, 0, sizeof *m);
   m->lite = prof == ACM_VLITE;  m->cxm = m->lite ? VLITE_CX : ~(uint64_t) 0;
-  m->cxz = VPT[pt].zs ? VSET[VPT[pt].zs] : zset ? m->cxm & VZ_CX : m->cxm;
-  m->cxs = VPT[pt].ss ? VSET[VPT[pt].ss] : ~(uint64_t) 0;
-  m->cxg = VPT[pt].gs ? VSET[VPT[pt].gs] : m->cxz;
+  m->cxz = zset ? m->cxm & VZ_CX : m->cxm;
   m->q = acm_new(prof);
-  Fi(D_N,
-    int e = (int) (VPT[pt].eng >> 2 * i & 3);
-    if (e) acm_class(m->q, i, e, 0));
   m->mmhb = prof & ACM_SMALL ? MMS_HB : MM_HB;
   m->mmk = (prof & ACM_SMALL ? 1u << MMS_LB : MM_N) - 1;
   m->mmb = xcalloc((sz) m->mmk + 1, 1);
@@ -857,7 +836,7 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
       gok = 0, target = -999, dv, mag, sgn, nz;
   int64_t del = B->del, acc, gmu = 0, gsd = 1, xh;
   acm_h bs = B->sig, node;
-  int nzc, sext = !(m->cxz & ~m->cxs), gnew = m->cxg != m->cxz, rs = 0, rfa = 1;
+  int nzc, rs = 0, rfa = 1;
   FATAL_IF_HOT(nv > VB_MAXNV)("vorbis: %lu multiplicands", (unsigned long) nv);
   if (och >= NCH) och = NCH - 1;
   if (c >= NBIN) c = NBIN - 1;
@@ -953,10 +932,7 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
     sgn = target < 0;
     if (ms[0] && ms[2]) {
       d->ty = D_RSG;  node = PH2(0x4100, 2);
-      if (!sext) {
-        d->ncx = 0;  DIGIT_CX(m->cxm & m->cxs);  if (rs) RULE_CX();  gnew = 1;
-      }
-      else if (m->cxs & m->cxm & ~m->cxz) DIGIT_CX(m->cxm & m->cxs & ~m->cxz);
+      if (m->cxm & ~m->cxz) DIGIT_CX(m->cxm & ~m->cxz);
       if (gok) {
         int pn = ncdf(-1, del, gmu, gsd), pp = 4096 - ncdf(1, del, gmu, gsd);
         d->xin = gst(pn, pn + pp);
@@ -973,11 +949,6 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
         });
       if (!gt) break;
       if (ge > gt) {
-        if (gnew) {
-          d->ncx = 0;  DIGIT_CX(m->cxm & m->cxg);
-          if (rs) RULE_CX();
-          nzc = d->ncx;  gnew = 0;
-        }
         d->ty = D_RMG;  node = PH3(0x4100, 3, MIN(mag, 15));  d->ncx = nzc;
         if (gok) {
           int a = sgn ? ncdf(-(2 * mag + 1), del, gmu, gsd)

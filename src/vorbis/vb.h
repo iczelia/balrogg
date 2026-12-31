@@ -280,8 +280,6 @@ enum {
 #define VB_TX_ACML 0x80
 
 #define VB_T2_ACMZ 0x01
-#define VB_T2_PT   0x3E
-#define VB_T2_PT1  0x02
 #define VB_T2_RULE 0x40
 
 #define VB_T3_ZC   0x01
