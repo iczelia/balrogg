@@ -81,6 +81,7 @@ static void gbytes(mx * m, u8 * t, sz len, int id) {
   Fj(len,
     u32 p1 = j ? t[j - 1] : 256, p2 = j > 1 ? t[j - 2] : 256,
         p3 = j > 2 ? t[j - 3] : 256;
+    if (m->dec && !(j & 4095) && rc_dec_spent(&m->r)) return;
     use(m, TI_GAP, 0, PH2(id, p1 >> 4), 0, PH3(id, p1, p2),
         PH4(id, p1, p2, p3));
     t[j] = (u8) val(m, t[j], 256, PH3(TI_GAP, id, p1)));

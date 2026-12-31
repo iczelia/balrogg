@@ -399,6 +399,7 @@ static void zbytes(ix * x, u8 * t, sz n, u32 id) {
   Fj(n,
     u32 p1 = j ? t[j - 1] : 256, p2 = j > 1 ? t[j - 2] : 256,
         p3 = j > 2 ? t[j - 3] : 256;
+    if (m->dec && !(j & 4095) && rc_dec_spent(&m->r)) return;
     z->n = 4;
     z->h[0] = ZH2(id, p1);
     z->h[1] = ZH3(id, p1, p2);

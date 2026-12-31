@@ -350,6 +350,7 @@ static void rec(ix * x, int k, u8 * t, sz N, u32 idx) {
   u8 * rp = s->rp[k], * rq = s->rq[k], tr[IT_INS];
   u32 run = 0, peq = 1, aeq = 0, wh = 0;
   sz j;
+  if (m->dec && rc_dec_spent(&m->r)) return;
   for (j = 0; j < N; j++) {
     sz fs, alt;
     int cls, eq;

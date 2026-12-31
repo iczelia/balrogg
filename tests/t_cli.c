@@ -101,6 +101,9 @@ static const struct { const char * name, * msg, * msg32; } ARCREG[] = {
   { "k04-mod-stored-cfg.blr", "corrupt archive header", NULL },
   { "k05-xm-stored-cfg.blr", "corrupt archive header", NULL },
   { "k06-xm-trailing-bytes.blr", "corrupt IT archive", NULL },
+  { "k07-it-opaque-past-end.blr", "corrupt IT archive", NULL },
+  { "k08-xm-pattern-past-end.blr", "corrupt IT archive", NULL },
+  { "k09-it-structs-past-end.blr", "corrupt IT archive", NULL },
   { "t02-theora-trailing-bytes.blr", "corrupt Theora archive", NULL },
   { NULL, NULL, NULL }
 };
