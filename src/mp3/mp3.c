@@ -1962,15 +1962,6 @@ static int unpack_z(blr_file * fi, blr_file * fo, const char * in,
   return BLR_EXIT_OK;
 }
 
-static int pack_choose(blr_file * fi, blr_file * fo, const char * in,
-                       const char * out, int cfg) {
-  const mp_cfg * c = &CFGS[cfg - MP_CFG0];
-  int alt = (u64) fi->len <= (u64) c->nm << 15;
-  pack_f(fi, fo, in, out, MP_CFG0 + c->nb);
-  if (alt) pack_alt(fi, fo, in, out, MP_CFG0 + c->ns);
-  return BLR_EXIT_OK;
-}
-
 static int pack_walk(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   const mp_cfg * c = &CFGS[cfg - MP_CFG0];
   const int sym = c->eng == MP_SYM;
@@ -2052,8 +2043,6 @@ static int pack_walk(blr_file * fi, blr_file * fo, const char * in, int cfg) {
 static int pack_f(blr_file * fi, blr_file * fo, const char * in,
                   const char * out, int cfg) {
   FATAL_UNLESS(mp3_config(cfg), "no MP3 configuration %d", cfg);
-  if (CFGS[cfg - MP_CFG0].eng == MP_CHOOSE)
-    return pack_choose(fi, fo, in, out, cfg);
   if (CFGS[cfg - MP_CFG0].eng == MP_Z) return pack_z(fi, fo, in, out, cfg);
   return pack_walk(fi, fo, in, cfg);
 }

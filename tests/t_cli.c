@@ -520,7 +520,7 @@ static void t_progress(void) {
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }
 
-#define GOLD_N 195
+#define GOLD_N 197
 
 static void t_golden(void) {
   static const char * const GOLD[] = {
@@ -683,7 +683,7 @@ static void t_damaged(void) {
 }
 
 static void t_mp3_damaged(void) {
-  static const int CFG[] = { 400, 405, 440, 441, 442, 443, 444, 445, 446, 447 };
+  static const int CFG[] = { 400, 405, 440, 441, 442, 443, 444, 445, 447 };
   static const char * const FX[] = { "cbr128_tags.mp3", "lsf22_mono.mp3" };
   char args[8192];
   const char * log = xt_tmp("mdmg.log"), * arc = xt_tmp("mdmg.blr");

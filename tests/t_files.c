@@ -453,13 +453,12 @@ static void t_mp3_windows(void) {
     "cbr128_tags.mp3", "vbr_v4.mp3", "free_32k.mp3", "crc_lr48k.mp3"
   };
   const char * in = xt_tmp("win.mp3");
-  int cfg[4], i, j;
+  int cfg[3], i, j;
   sz w = mp3_window, n = 0, cap = 1 << 16;
   u8 * t = xmalloc(cap);
   xt_rng r;
   xt_section_begin("mp3 windows");
-  cfg[0] = MP_CFG0;  cfg[1] = MP_CFG0 + 5;
-  cfg[2] = MP_CFG0 + 45;  cfg[3] = MP_CFG0 + 46;
+  cfg[0] = MP_CFG0;  cfg[1] = MP_CFG0 + 5;  cfg[2] = MP_CFG0 + 45;
   xt_seed(&r, 11);
   Fj(3, Fi(4,
     sz k;
@@ -471,7 +470,7 @@ static void t_mp3_windows(void) {
   spew(in, t, n);
   Fi(3,
     mp3_window = (sz) 4096 << (2 * i);
-    mp3_rt(in, "a file of many windows", cfg, 4, NULL));
+    mp3_rt(in, "a file of many windows", cfg, 3, NULL));
   mp3_window = w;
   xt_unlink(in);
   xfree(t);
