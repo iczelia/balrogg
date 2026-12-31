@@ -69,7 +69,7 @@ static INLINE void ztrain(i32 * w, u32 * wn, const i32 * st, int n, int bit,
   i32 e = ((bit << 12) - p) * (1200 + 600000 / (200 + (i32) *wn));
   int i;
   if (*wn < 65535) (*wn)++;
-  Fi(n + 1, w[i] += (i32) (((int64_t) st[i] * e) >> 20));
+  Fi(n + 1, w[i] = acm_wadd(w[i], (i32) (((int64_t) st[i] * e) >> 20)));
 }
 
 static int zbit(mx * m, zc * z, u32 * const * c, int n, u32 ms, u32 as,
