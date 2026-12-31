@@ -60,14 +60,55 @@ cp "$build/src/main.c" "$tmp/in/sub/" 2>/dev/null ||
   cp "$data/../../src/main.c" "$tmp/in/sub/" 2>/dev/null || :
 
 fail=0
-( cd "$tmp" && "$z" a -bd -m0=BLR -m1=LZMA2 -mmt1 a1.7z in >/dev/null ) ||
-  { echo "check-7z: packing on one thread failed"; fail=1; }
-( cd "$tmp" && "$z" a -bd -m0=BLR:x=4 -m1=LZMA2 -mmt8 a8.7z in >/dev/null ) ||
-  { echo "check-7z: packing on eight threads failed"; fail=1; }
-( cd "$tmp" && "$z" a -bd -m0=BLR -m1=LZMA2 -mmt8 a8b.7z in >/dev/null ) ||
-  { echo "check-7z: packing on eight threads failed"; fail=1; }
-cmp -s "$tmp/a1.7z" "$tmp/a8b.7z" ||
-  { echo "check-7z: one and eight threads give different archives"; fail=1; }
+pack() {
+  a=$1;  shift
+  ( cd "$tmp" && "$z" a -bd "$@" "$a" in >/dev/null ) ||
+    { echo "check-7z: packing $a with $* failed"; fail=1; }
+}
+list() {
+  ( cd "$tmp" && "$z" l -slt "$1" 2>&1 ) | tr -d '\r' |
+    sed -n '/^Listing archive:/,$p' | sed '1d' | grep -v "^Path = $1\$"
+}
+show() {
+  [ -f "$tmp/$1" ] && [ -f "$tmp/$2" ] || return 0
+  s1=$(($(wc -c < "$tmp/$1")));  s2=$(($(wc -c < "$tmp/$2")))
+  set -- "$1" "$2" $(cmp -l "$tmp/$1" "$tmp/$2" 2>/dev/null |
+                     awk '$1 > 32 { n++; if (!at) at = $1 }
+                          END { print n + 0, at + 0 }')
+  at=$4;  [ "$at" != 0 ] || at=$(( (s1 < s2 ? s1 : s2) + 1 ))
+  echo "  $1 has $s1 bytes, $2 has $s2; after the start header $3 bytes" \
+       "differ, the first at offset $((at - 1))"
+  for f in "$1" "$2"; do
+    list "$f" > "$tmp/$f.l"
+    p=$(sed -n 's/^Physical Size = //p' "$tmp/$f.l" | head -n 1)
+    h=$(sed -n 's/^Headers Size = //p' "$tmp/$f.l" | head -n 1)
+    echo "  7z l -slt $f (packed streams from 32 to $((${p:-0} - ${h:-0}))):"
+    sed -e '/^----------$/,$d' -e '/^-*$/d' -e 's/^/    /' "$tmp/$f.l"
+  done
+  echo "  listing lines that differ:"
+  diff "$tmp/$1.l" "$tmp/$2.l" | head -n 40 | sed 's/^/    /'
+}
+pack a1.7z -m0=BLR -m1=LZMA2 -mmt1
+pack a8.7z -m0=BLR:x=4 -m1=LZMA2 -mmt8
+pack b1.7z -m0=BLR -mmt1
+pack b8.7z -m0=BLR -mmt8
+pack c8.7z -m0=BLR -m1=LZMA2:mt=1 -mmt8
+pack a8b.7z -m0=BLR -m1=LZMA2 -mmt8
+if ! cmp -s "$tmp/b1.7z" "$tmp/b8.7z"; then
+  echo "check-7z: one and eight threads give different BLR streams"
+  show b1.7z b8.7z;  fail=1
+fi
+if ! cmp -s "$tmp/a1.7z" "$tmp/c8.7z"; then
+  echo "check-7z: one and eight codec threads give different archives"
+  show a1.7z c8.7z;  fail=1
+fi
+if [ $fail = 0 ] && ! cmp -s "$tmp/a1.7z" "$tmp/a8b.7z"; then
+  pack a8c.7z -m0=BLR -m1=LZMA2 -mmt8
+  r=differ;  cmp -s "$tmp/a8b.7z" "$tmp/a8c.7z" && r=agree
+  echo "check-7z: the BLR streams agree, but 7-Zip's LZMA2 on eight" \
+       "threads changes the archive (two such runs $r)"
+  show a1.7z a8b.7z
+fi
 "$z" t "$tmp/a1.7z" >/dev/null 2>&1 ||
   { echo "check-7z: 7z t failed"; fail=1; }
 ( cd "$tmp/out" && "$z" x -bd ../a8.7z >/dev/null ) &&
