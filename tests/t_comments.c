@@ -337,7 +337,7 @@ static void retag(const char * in, const char * out, const bytes * tags,
     at += got;
   }
   FATAL_UNLESS(np >= 3 && !acc.n, "test: incomplete fixture packets");
-  spew(out, result.b, result.n);  xfree(b);  xfree(result.b);  xfree(acc.b);
+  xt_spew(out, result.b, result.n);  xfree(b);  xfree(result.b);  xfree(acc.b);
 }
 
 static void t_packets(void) {

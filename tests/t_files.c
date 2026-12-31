@@ -147,7 +147,7 @@ static void t_opus_chain(void) {
     CHECK(!opus_pack(xt_fixture(xt_data, names[i]), arc, 263),
           "%s: encode failed", names[i]);
     parts += xt_file_size(arc));
-  spew(in, joined, total);  xfree(joined);
+  xt_spew(in, joined, total);  xfree(joined);
   CHECK(!opus_pack(in, arc, 263), "chained Opus encode failed");
   CHECK(!opus_unpack(arc, out), "chained Opus decode failed");
   CHECK(xt_same_file(in, out), "chained Opus is not lossless");
@@ -186,7 +186,7 @@ static void t_no_eos(void) {
       sz total = (sz) (copies + 1) * n;
       Fk(copies + 1, memcpy(joined + (sz) k * n, b, n));
       clear_eos(joined, total, j);
-      spew(in, joined, total);
+      xt_spew(in, joined, total);
       vb_pack(in, arc, VB_ENDS[0]);  vb_unpack(arc, out);
       CHECK(xt_same_file(in, out), "%s without %s EOS, %d copies", names[i],
             j ? "any" : "a final", copies);
@@ -376,7 +376,7 @@ static void t_mp3_damage(void) {
     case 4: n = 4096;  Fj((int) n, t[j] = (u8) xt_next(&r, 256));  break;
     case 5: n = 0;  break;
     }
-    spew(in, t, n);
+    xt_spew(in, t, n);
     mp3_rt(in, i == 0 ? "a cut stream" : i == 1 ? "junk before frames"
                : i == 2 ? "joined streams" : i == 3 ? "flipped bytes"
                : i == 4 ? "random bytes" : "an empty file", cfg, 3, NULL));
@@ -393,7 +393,7 @@ static void t_mp3_short_frames(void) {
   cfg[0] = MP_CFG0 + 40;  cfg[1] = MP_CFG0 + 41;  cfg[2] = MP_CFG0 + 42;
   cfg[3] = MP_CFG0 + 43;  cfg[4] = MP_CFG0 + 44;
   Fi(1200, memcpy(t + 24 * i, H, 4));
-  spew(in, t, 1200 * 24);
+  xt_spew(in, t, 1200 * 24);
   mp3_rt(in, "frames of 24 bytes", cfg, 5, NULL);
   xt_unlink(in);
   xfree(t);
@@ -410,11 +410,11 @@ static void t_mp3_reservoir(void) {
     u8 * p = t + 37 * i;
     p[0] = 0xFF;  p[1] = 0xFB;  wr16be(p + 4, (u32) i << 7);
     p[36] = (u8) (i & 127));
-  spew(in, t, 511 * 37);
+  xt_spew(in, t, 511 * 37);
   mp3_rt(in, "511 bytes of trailing ancillary data", cfg, 2, NULL);
   t[36] = 0x55;  t[73] = 0x57;
   t[511 * 37 + 7] = 10;  t[511 * 37 + 10] = 8;
-  spew(in, t, 512 * 37);
+  xt_spew(in, t, 512 * 37);
   mp3_rt(in, "ten bits of scalefactors in the reservoir", cfg, 2, NULL);
   xfree(t);
   t = xcalloc(8192, 14);
@@ -423,7 +423,7 @@ static void t_mp3_reservoir(void) {
     p[0] = 0xFF;  p[1] = 0xF3;  p[3] = 0xC0;  p[4] = (u8) i;
     n += 13;
     if (j == 4095) { p[2] = 2;  t[n++] = 0x5A; }));
-  spew(in, t, n);
+  xt_spew(in, t, n);
   mp3_rt(in, "one padding byte every 4096 frames", cfg, 2, NULL);
   xt_unlink(in);
   xfree(t);
@@ -439,7 +439,7 @@ static void t_mp3_cut_start(void) {
   u8 * b = slurp(fx, &n);
   xt_section_begin("mp3 cut at the start");
   mp3_rt(fx, "vbr_v4.mp3", &cfg, 1, &whole);
-  spew(in, b + CUT, n - CUT);
+  xt_spew(in, b + CUT, n - CUT);
   mp3_rt(in, "vbr_v4.mp3 without its start", &cfg, 1, &tail);
   CHECK((double) tail / (double) (n - CUT) <
         (double) whole / (double) n + 0.05,
@@ -468,7 +468,7 @@ static void t_mp3_windows(void) {
     memcpy(t + n, b, k);  n += k;
     if (j) { int q;  for (q = 0; q < 300; q++) t[n++] = (u8) xt_next(&r, 256); }
     xfree(b)));
-  spew(in, t, n);
+  xt_spew(in, t, n);
   Fi(3,
     mp3_window = (sz) 4096 << (2 * i);
     mp3_rt(in, "a file of many windows", cfg, 2, NULL));
@@ -586,13 +586,13 @@ static void t_l12_cli(void) {
   xt_section_begin("mpeg audio layer I and II command line");
   xt_seed(&r, 19);
   n = l12_frames(t, 0xFFFD8400u, 0, -1, 24, 0, &r);
-  spew(in, t, n);
+  xt_spew(in, t, n);
   snprintf(cmd, sizeof cmd, "-f e %.300s %.300s", in, arc);
   CHECK(xt_run(cmd, log) == BLR_EXIT_OK, "Layer II file refused");
   snprintf(cmd, sizeof cmd, "-f d %.300s %.300s", arc, out);
   CHECK(xt_run(cmd, log) == BLR_EXIT_OK && xt_same_file(in, out), "Layer II file not restored");
   Fi(4096, t[i] = (u8) xt_next(&r, 256));
-  spew(in, t, 4096);
+  xt_spew(in, t, 4096);
   snprintf(cmd, sizeof cmd, "-f e %.300s %.300s", in, arc);
   CHECK(xt_run(cmd, log) == BLR_EXIT_REFUSED, "random bytes taken for Layer II");
   xfree(t);  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
@@ -618,7 +618,7 @@ static void t_l12(void) {
     CHECK(l12_sniff(t, n, 1, 0), "%s: not taken for MPEG audio", name);
     CHECK(!l12_sniff(t, n / 24 * 3, 0, 0), "%s: taken with too few frames", name);
     if (j == 10) n -= 100;
-    spew(in, t, n);
+    xt_spew(in, t, n);
     l12_rt(in, name)));
   xfree(t);  xt_unlink(in);
 }
@@ -719,7 +719,7 @@ static void t_l12_damage(void) {
               n += l12_frames(t + n, h, 0, -1, 1, j / 4 & 1 ? L12_LOUD : L12_FAINT, &r));
       break;
     }
-    spew(in, t, n);
+    xt_spew(in, t, n);
     l12_rt(in, NAME[i]));
   xfree(t);  xfree(a);  xfree(b);  xt_unlink(in);
 }
@@ -800,21 +800,21 @@ static void t_flac_damage(void) {
       break;
     case 6: n = 4096;  Fj((int) n, t[j] = (u8) xt_next(&r, 256));  break;
     }
-    spew(in, t, n);
+    xt_spew(in, t, n);
     flac_rt(in, i >> 1 == 0 ? "a cut stream" : i >> 1 == 1 ? "flipped bytes"
                 : i >> 1 == 2 ? "junk after the frames"
                 : i >> 1 == 3 ? "junk between frames"
                 : i >> 1 == 4 ? "a stream twice" : i >> 1 == 5
                 ? "damaged frame headers" : "random bytes", cfg, 2, NULL,
             i >> 1 == 1 || i >> 1 == 6));
-  spew(in, t, 0);
+  xt_spew(in, t, 0);
   CHECK(flac_pack(in, xt_tmp("f.blr"), cfg[0]) == BLR_EXIT_REFUSED,
         "an empty file is taken for FLAC");
   memcpy(t, "fLaC\200\0\0\042", 8);  memset(t + 8, 0, 34);
-  spew(in, t, 42);
+  xt_spew(in, t, 42);
   flac_rt(in, "a STREAMINFO of zeros", cfg, 2, NULL, 1);
   memcpy(t, "fLaC\0\0\0\042", 8);
-  spew(in, t, 42);
+  xt_spew(in, t, 42);
   CHECK(flac_pack(in, xt_tmp("f.blr"), cfg[0]) == BLR_EXIT_REFUSED,
         "metadata past the end of the file is taken");
   xt_unlink(in);  xt_unlink(xt_tmp("f.blr"));
@@ -931,7 +931,7 @@ static void t_theora_damage(void) {
         ogg_crc_set(t + at, len);
         break;
       }
-      spew(in, t, n);
+      xt_spew(in, t, n);
       theora_rt(in, WHAT[k], j & 1 ? 20 : j & 2 ? 8 : 1, NULL);
     }
     xfree(t);  xfree(a));
@@ -956,7 +956,7 @@ static void t_theora_archives(void) {
       u8 was = a[at];
       int rc;
       if (j % 5) a[at] ^= (u8) (1 + xt_next(&r, 255));
-      spew(bad, a, k);
+      xt_spew(bad, a, k);
       a[at] = was;
       xt_unlink(out);
       rc = code_run(0, bad, out, 1);
@@ -1022,7 +1022,7 @@ static void t_theora_splits(void) {
                        (uint64_t) (i + 1) << s.shift));
   CHECK(n && th_parse(&f, &s, f.out, n) && f.nsplit == s.nf - 1,
         "a picture with %d runs parses", f.nsplit);
-  spew(in, o, at);
+  xt_spew(in, o, at);
   theora_rt(in, "many runs", 1, NULL);
   theora_rt(in, "many runs", 5, NULL);
   xt_unlink(in);
@@ -1044,7 +1044,7 @@ static void t_theora_nested(void) {
     b[i * (h + 8) + ARC_AT_B] = 1;
     wr64le(b + i * (h + 8) + h, (k - 1 - i) * (h + 8) + n));
   memcpy(b + k * (h + 8), a, n);
-  spew(arc, b, k * (h + 8) + n);
+  xt_spew(arc, b, k * (h + 8) + n);
   CHECK(code_run(0, arc, out, 1) == BLR_EXIT_REFUSED, "it is refused");
   xt_unlink(arc);  xt_unlink(out);
   xfree(a);  xfree(b);

@@ -306,6 +306,11 @@ const char * xt_batch_name(int enc, const char * in) {
 
 void xt_unlink(const char * path) { remove(path); }
 
+void xt_spew(const char * path, const u8 * data, sz len) {
+  remove(path);
+  spew(path, data, len);
+}
+
 int xt_same_file(const char * a, const char * b) {
   sz an, bn;
   u8 * x, * y;

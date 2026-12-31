@@ -410,7 +410,7 @@ static int gen_make(const char * name, const char * path) {
   case GG_HEAD: gen_head(&o, a, na, GEN[k].size);  break;
   case GG_CUT: gput(&o, a, MIN(na, GEN[k].size));  break;
   }
-  spew(path, o.b, o.n);
+  xt_spew(path, o.b, o.n);
   xfree(o.b);  xfree(a);  xfree(b);
   return 1;
 }
@@ -599,7 +599,7 @@ static int keep(gw * w, const char * name, const char * src, const char * in,
   }
   snprintf(path, sizeof path, "%s/%s", w->dir, name);
   b = slurp(w->arc, &n);
-  spew(path, b, n);
+  xt_spew(path, b, n);
   xfree(b);
   fprintf(w->lst, "%s %s\n", name, src);
   gid_merge(w->cov, s);

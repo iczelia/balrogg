@@ -54,6 +54,7 @@ void xt_dos_name(const char * name, char * out, sz cap);
 const char * xt_tmp(const char * tag);
 const char * xt_batch_name(int enc, const char * in);
 void xt_unlink(const char * path);
+void xt_spew(const char * path, const u8 * data, sz len);
 
 int xt_same_file(const char * a, const char * b);
 long xt_file_size(const char * path);
