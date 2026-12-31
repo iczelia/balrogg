@@ -21,6 +21,8 @@
 #define CW_W   (CW_N + 3)
 #define CW_BAD 0xFFFFFFFFUL
 #define CW_U(U, n, k) (U)[(sz) (n) * CW_W + (k)]
+#define CW_VN  260
+#define CW_VK  132
 
 static u32 * cw_new(void) {
   u32 * U = xmalloc((sz) CW_W * CW_W * sizeof *U);
@@ -42,6 +44,53 @@ static void cw_x2(u32 * x2) {
   x2[0] = 1UL << 30;
   for (j = 1; j < 256; j++)
     x2[j] = (u32) (((uint64_t) x2[j - 1] * 1070838486U + (1U << 29)) >> 30);
+}
+
+static i32 cw_ilog2q(uint64_t v) {
+  int e, i;
+  uint64_t x;
+  i32 r;
+  if (!v) return 0;
+  e = (int) blr_ilog64(v) - 1;
+  x = e >= 31 ? v >> (e - 31) : v << (31 - e);
+  r = (i32) e << 16;
+  for (i = 15; i >= 0; i--) {
+    x = (x * x) >> 31;
+    if (x >= (uint64_t) 1 << 32) { x >>= 1;  r |= (i32) 1 << i; }
+  }
+  return r;
+}
+
+typedef struct { uint64_t m;  int e; } cw_sf;
+
+static cw_sf cw_sadd(cw_sf a, cw_sf b) {
+  cw_sf r;
+  if (!a.m) return b;
+  if (!b.m) return a;
+  if (a.e < b.e) { r = a;  a = b;  b = r; }
+  r.e = a.e;
+  r.m = a.e - b.e >= 63 ? a.m : a.m + (b.m >> (a.e - b.e));
+  if (r.m >> 62) { r.m >>= 1;  r.e++; }
+  return r;
+}
+
+static i32 * cw_lv(void) {
+  int i, k;
+  cw_sf * V = xmalloc((sz) CW_VN * CW_VK * sizeof *V);
+  i32 * LV = xmalloc((sz) CW_VN * CW_VK * sizeof *LV);
+  Fi(CW_VN,
+    Fk(CW_VK,
+      cw_sf v;
+      if (!i || !k) { v.m = i || !k ? (uint64_t) 1 << 61 : 0;  v.e = 0; }
+      else v = cw_sadd(cw_sadd(V[(sz) (i - 1) * CW_VK + k],
+                               V[(sz) i * CW_VK + k - 1]),
+                       V[(sz) (i - 1) * CW_VK + k - 1]);
+      V[(sz) i * CW_VK + k] = v;
+      LV[(sz) i * CW_VK + k] =
+        v.m ? cw_ilog2q(v.m) - ((i32) 61 << 16) + ((i32) v.e << 16)
+            : INT32_MIN / 2));
+  xfree(V);
+  return LV;
 }
 
 static u32 cw_V(const u32 * U, int n, int k) {

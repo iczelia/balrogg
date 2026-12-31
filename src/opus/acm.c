@@ -17,8 +17,6 @@
 
 #define PBIN  800
 #define EQ    10
-#define VN    260
-#define VK    132
 #define UN    CW_N
 #define QN    264
 
@@ -150,57 +148,10 @@ void opa_dynest(const i32 * L0, const i32 * L1, int C, int start, int end,
   }
 }
 
-static i32 ilog2q(uint64_t v) {
-  int e, i;
-  uint64_t x;
-  i32 r;
-  if (!v) return 0;
-  e = (int) blr_ilog64(v) - 1;
-  x = e >= 31 ? v >> (e - 31) : v << (31 - e);
-  r = (i32) e << 16;
-  for (i = 15; i >= 0; i--) {
-    x = (x * x) >> 31;
-    if (x >= (uint64_t) 1 << 32) { x >>= 1;  r |= (i32) 1 << i; }
-  }
-  return r;
-}
-
-typedef struct { uint64_t m;  int e; } sfl;
-
-static sfl sadd(sfl a, sfl b) {
-  sfl r;
-  if (!a.m) return b;
-  if (!b.m) return a;
-  if (a.e < b.e) { r = a;  a = b;  b = r; }
-  r.e = a.e;
-  r.m = a.e - b.e >= 63 ? a.m : a.m + (b.m >> (a.e - b.e));
-  if (r.m >> 62) { r.m >>= 1;  r.e++; }
-  return r;
-}
-
-static void tables(opa * m) {
-  int i, k;
-  sfl * V = xmalloc((sz) VN * VK * sizeof *V);
-  m->U = cw_new();
-  m->LV = xmalloc((sz) VN * VK * sizeof *m->LV);
-  Fi(VN,
-    Fk(VK,
-      sfl v;
-      if (!i || !k) { v.m = i || !k ? (uint64_t) 1 << 61 : 0;  v.e = 0; }
-      else v = sadd(sadd(V[(sz) (i - 1) * VK + k], V[(sz) i * VK + k - 1]),
-                    V[(sz) (i - 1) * VK + k - 1]);
-      V[(sz) i * VK + k] = v;
-      m->LV[(sz) i * VK + k] =
-        v.m ? ilog2q(v.m) - ((i32) 61 << 16) + ((i32) v.e << 16)
-            : INT32_MIN / 2));
-  xfree(V);
-  cw_x2(m->X2);
-}
-
 static i32 lv(const opa * m, int n, int k) {
   if (n < 0 || k < 0) return INT32_MIN / 2;
-  if (n >= VN || k >= VK) return INT32_MIN / 2;
-  return m->LV[(sz) n * VK + k];
+  if (n >= CW_VN || k >= CW_VK) return INT32_MIN / 2;
+  return m->LV[(sz) n * CW_VK + k];
 }
 
 static uint64_t xmass(const opa * m, i32 d) {
@@ -224,7 +175,7 @@ opa * opa_new(int flags) {
   m->ncmax = flags & OPA_CAP ? 12 : 0;
   m->spm = OPT[pt].spm ? OPT[pt].spm : flags & OPA_FS ? SP_FS : SP_ALL;
   m->lastfs = -1;
-  tables(m);
+  m->U = cw_new();  m->LV = cw_lv();  cw_x2(m->X2);
   return m;
 }
 
@@ -763,8 +714,8 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
                     int sk, int bp, int * y, int dec) {
   acm_dec * d = acm_d(m->q);
   int n1, n2, k1 = 0, i;
-  uint64_t pmf[VK + 1];
-  i32 lg[VK + 1], mx = INT32_MIN;
+  uint64_t pmf[CW_VK + 1];
+  i32 lg[CW_VK + 1], mx = INT32_MIN;
   if (k == 0) { Fi(n, y[off + i] = 0);  return; }
   if (n == 1) {
     int neg = code_sign(m, g, g->base + off, k, dec ? 0 : y[off] < 0);
@@ -772,7 +723,7 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
     return;
   }
   n1 = n >> 1;  n2 = n - n1;
-  FATAL_IF_HOT(k >= VK || n >= VN)
+  FATAL_IF_HOT(k >= CW_VK || n >= CW_VN)
     ("opus: PVQ geometry %d/%d beyond the model's tables", n, k);
   for (i = 0; i <= k; i++) {
     lg[i] = lv(m, n1, i) + lv(m, n2, k - i);

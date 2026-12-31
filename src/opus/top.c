@@ -31,8 +31,6 @@
 #define TX_T_FZ  4
 #define TX_T_GN  5
 #define TX_T_N   6
-#define TX_VN    260
-#define TX_VK    132
 #define TX_UN    CW_N
 #define TX_BKT   8
 #define TX_NWS   4
@@ -172,7 +170,7 @@ typedef struct tx_st {
   int sklast[4][OREC_S_SILK_SIGN + 1], skhist[4][OREC_S_SILK_SIGN + 1];
   short ths[OPA_PB][5][64];
   i16 conf[TX_CMAX + 1], rt[256], st[4096];
-  u16 rcp[TX_VK + 1];
+  u16 rcp[CW_VK + 1];
   uint64_t rq[TX_RQ];
   u16 rec[TX_CMAX + 1];
   i16 w[TX_NW][TX_NI];
@@ -233,34 +231,6 @@ static INLINE uint64_t tx_k(uint64_t a, uint64_t b) {
 
 static void rp_free(struct tx_rep * r);
 
-static i32 tx_ilog2q(uint64_t v) {
-  int e, i;
-  uint64_t x;
-  i32 r;
-  if (!v) return 0;
-  e = (int) blr_ilog64(v) - 1;
-  x = e >= 31 ? v >> (e - 31) : v << (31 - e);
-  r = (i32) e << 16;
-  for (i = 15; i >= 0; i--) {
-    x = (x * x) >> 31;
-    if (x >= (uint64_t) 1 << 32) { x >>= 1;  r |= (i32) 1 << i; }
-  }
-  return r;
-}
-
-typedef struct { uint64_t m;  int e; } tx_sf;
-
-static tx_sf tx_sadd(tx_sf a, tx_sf b) {
-  tx_sf r;
-  if (!a.m) return b;
-  if (!b.m) return a;
-  if (a.e < b.e) { r = a;  a = b;  b = r; }
-  r.e = a.e;
-  r.m = a.e - b.e >= 63 ? a.m : a.m + (b.m >> (a.e - b.e));
-  if (r.m >> 62) { r.m >>= 1;  r.e++; }
-  return r;
-}
-
 static i32 tx_l2t(int isin, int icos) {
   int lc = (int) blr_ilog((u32) icos), ls = (int) blr_ilog((u32) isin);
   i32 a, b;
@@ -278,23 +248,10 @@ static i32 tx_cos(int x) {
 }
 
 static void tx_tables(tx_st * z) {
-  int i, k;
-  tx_sf * V = xmalloc((sz) TX_VN * TX_VK * sizeof *V);
-  z->LV = xmalloc((sz) TX_VN * TX_VK * sizeof *z->LV);
-  Fi(TX_VN,
-    Fk(TX_VK,
-      tx_sf v;
-      if (!i || !k) { v.m = i || !k ? (uint64_t) 1 << 61 : 0;  v.e = 0; }
-      else v = tx_sadd(tx_sadd(V[(sz) (i - 1) * TX_VK + k],
-                               V[(sz) i * TX_VK + k - 1]),
-                       V[(sz) (i - 1) * TX_VK + k - 1]);
-      V[(sz) i * TX_VK + k] = v;
-      z->LV[(sz) i * TX_VK + k] =
-        v.m ? tx_ilog2q(v.m) - ((i32) 61 << 16) + ((i32) v.e << 16)
-            : INT32_MIN / 2));
-  xfree(V);
+  int i;
+  z->LV = cw_lv();
   cw_x2(z->X2);
-  z->pc = xcalloc((sz) TX_VN * TX_VK, sizeof *z->pc);
+  z->pc = xcalloc((sz) CW_VN * CW_VK, sizeof *z->pc);
   Fi(129,
     int th = i * 128;
     z->l2t[i] = !i ? -(1 << 20) : i == 128 ? 1 << 20
@@ -305,7 +262,7 @@ static void tx_tables(tx_st * z) {
 static void tx_free(tx_st * z) {
   sz i;
   if (!z) return;
-  Fi((sz) TX_VN * TX_VK, xfree(z->pc[i]));
+  Fi((sz) CW_VN * CW_VK, xfree(z->pc[i]));
   rp_free(z->rp);  xfree(z->h);
   bm_free(&z->map);  xfree(z->pc);  xfree(z->LV);  xfree(z);
 }
@@ -730,7 +687,7 @@ static int tx_coarse(tx_st * z, oprec * op, int b, int c, int dec) {
 }
 
 static int tx_vq(i32 v) {
-  int l = v > 32 ? (int) ((tx_ilog2q((uint64_t) v) - ((i32) 5 << 16)) >> 15) : 0;
+  int l = v > 32 ? (int) ((cw_ilog2q((uint64_t) v) - ((i32) 5 << 16)) >> 15) : 0;
   return MIN(l, 7);
 }
 
@@ -850,7 +807,7 @@ static int tx_ang(const tx_st * z, int64_t el, int64_t er) {
   if (el <= 0 && er <= 0) return -1;
   if (er <= 0) return 0;
   if (el <= 0) return 16384;
-  r = (tx_ilog2q((uint64_t) er) - tx_ilog2q((uint64_t) el)) / 64;
+  r = (cw_ilog2q((uint64_t) er) - cw_ilog2q((uint64_t) el)) / 64;
   while (hi - lo > 1) {
     int m = (lo + hi) / 2;
     if (z->l2t[m] <= r) lo = m;  else hi = m;
@@ -972,14 +929,14 @@ static int tx_grow(tx_tn * t, const u32 * cum, int lo, int hi, int * cnt) {
 }
 
 static const tx_tn * tx_prior(tx_st * z, int n, int k) {
-  tx_tn ** s = z->pc + (sz) n * TX_VK + k;
-  i32 lg[TX_VK + 1], mx = INT32_MIN;
-  u32 c[TX_VK + 2];
+  tx_tn ** s = z->pc + (sz) n * CW_VK + k;
+  i32 lg[CW_VK + 1], mx = INT32_MIN;
+  u32 c[CW_VK + 2];
   int n1 = n >> 1, n2 = n - n1, i, cnt = 0;
   if (*s) return *s;
   *s = xmalloc((sz) k * sizeof **s);
   for (i = 0; i <= k; i++) {
-    lg[i] = z->LV[(sz) n1 * TX_VK + i] + z->LV[(sz) n2 * TX_VK + k - i];
+    lg[i] = z->LV[(sz) n1 * CW_VK + i] + z->LV[(sz) n2 * CW_VK + k - i];
     if (lg[i] > mx) mx = lg[i];
   }
   c[0] = 0;
@@ -1203,7 +1160,7 @@ static tx_st * tx_new(int var) {
     z->conf[i] = (i16) (MIN(i, TX_CONF) * 256 / TX_CONF);
     z->rec[i] = (u16) (TX_RECN / (2 * MIN(i, TX_NMAX) + 3)));
   Fi(4096, z->st[i] = cm_str16[i * 16 + 8]);
-  Fi(TX_VK, z->rcp[i + 1] = (u16) (65535 / (i + 1)));
+  Fi(CW_VK, z->rcp[i + 1] = (u16) (65535 / (i + 1)));
   for (i = 1; i < TX_RQ; i++)
     z->rq[i] = (((uint64_t) 1 << 32) + (uint64_t) i - 1) / (uint64_t) i;
   Fi(256, z->rt[i] = (i16) (TX_RT0 + TX_RT1 * TX_RTH / (TX_RTH + i)));
@@ -1501,7 +1458,7 @@ static void tx_put(tx_st * z, const oprec * op, int b, int c, int v) {
 
 static int tx_pvq_ok(const oprec * op) {
   return orec_pvqN >= 1 && orec_pvqN <= TX_UN && orec_pvqK >= 1 &&
-         orec_pvqK < TX_VK && op->kind == OP_UINT &&
+         orec_pvqK < CW_VK && op->kind == OP_UINT &&
          op->nsym == cw_V(pvq_ut, orec_pvqN, orec_pvqK);
 }
 
