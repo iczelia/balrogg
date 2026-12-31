@@ -70,3 +70,10 @@ conftest.*
 /tests/t_frame
 /tests/t_frame.exe
 /balrogg.pc
+
+/doc/balrogg.info
+/doc/version.texi
+/doc/stamp-vti
+/doc/balrogg.html/
+/doc/balrogg.dvi
+/doc/balrogg.pdf

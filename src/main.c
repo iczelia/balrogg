@@ -908,7 +908,7 @@ int main(int argc, char ** argv) {
         strspn(a + 1, "0123456789") == strlen(a + 1)) l = a + 1;
     else if (!strncmp(a, "--level=", 8)) l = a + 8;
     else if (!strcmp(a, "--level")) l = i + 1 < argc ? argv[++i] : "";
-    if (!l) { argv[k++] = a;  continue; }
+    if (!l) { argv[k++] = argv[i];  continue; }
     if (!(level = parse_level(l))) {
       fprintf(stderr, "balrogg: invalid level '%s'; use -1 to -%d\n", l,
               BLR_NLEV);

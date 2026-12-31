@@ -17,6 +17,10 @@ v2.0 (unreleased)
   threads. Before, the memory hint in each record came from the measured peak,
   and MP3 tags, gaps between MP3 frames and the end of a Matroska file could be
   cut differently depending on how 7-Zip delivered the input.
+- --level=N selects the effort level, like -N.
+- A Texinfo manual, installed by make install and read with info balrogg.
+- --version follows the GNU format, and --help names the bug report address and
+  the home page.
 
 v1.9 (30-12-2026)
 - Smaller archives of Opus files with SILK or hybrid frames, and faster coding of

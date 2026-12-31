@@ -118,6 +118,10 @@ static void t_options(void) {
         "--jobs rejects a leading sign");
   CHECK(xt_run("--bogus", log) == BLR_EXIT_USAGE,
         "an unknown option is a usage error");
+  CHECK(xt_run("--level=21 e x y", log) == BLR_EXIT_USAGE,
+        "--level=21 is a usage error");
+  CHECK(xt_run("--level=1x e x y", log) == BLR_EXIT_USAGE,
+        "--level rejects trailing text");
   CHECK(xt_run("e t_suite-no-such-file.ogg t_suite-out.tmp", log) ==
         BLR_EXIT_IO && xt_file_contains(log, "cannot open"),
         "a missing input exits %d", BLR_EXIT_IO);
@@ -172,6 +176,12 @@ static void t_verbs(void) {
   snprintf(args, sizeof args, "--no-mmap -3 e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
         "--no-mmap preserves archive bytes");
+  snprintf(args, sizeof args, "-f --level=3 e \"%s\" \"%s\"", fx, arc2);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
+        "--level=3 gives the archive of -3");
+  snprintf(args, sizeof args, "-f -9 --level 3 e \"%s\" \"%s\"", fx, arc2);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
+        "the last of -9 and --level 3 sets the level");
   snprintf(args, sizeof args, "--no-mmap d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
         "--no-mmap decodes mapped output");
