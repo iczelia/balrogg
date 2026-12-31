@@ -23,6 +23,8 @@ AM_CPPFLAGS = $(BLR_WIN_CPPFLAGS) $(BLR_DOS_CPPFLAGS) -I$(top_builddir) \
 bin_PROGRAMS = balrogg
 CLEANFILES =
 man1_MANS = balrogg.1
+info_TEXINFOS = doc/balrogg.texi
+AM_DISTCHECK_DVI_TARGET = html
 
 ##  Sources by directory.  The _PARTS files are included by other sources.
 BLR_SYS = src/sys/common.c src/sys/op.c src/sys/map.c src/sys/file.c src/sys/cpu.c src/sys/crc.c

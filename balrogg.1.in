@@ -86,7 +86,7 @@ as the input reads stdin, and as the output writes stdout. A pipe or device
 given as the input is first copied to a temporary file.
 .SH OPTIONS
 .TP
-.BR \-1 " .. " \-20
+.BR \-1 " .. " \-20 ", " \-\-level = \fIN\fR
 Effort.
 .B \-8
 is the default. Higher levels are slower and compress better.
@@ -235,3 +235,11 @@ balrogg -b -o out e album/*.flac
 .fi
 .SH AUTHOR
 Kamila Szewczyk <k@iczelia.net>
+.SH SEE ALSO
+The full documentation for
+.B balrogg
+is maintained as a Texinfo manual. If the
+.B info
+program is installed, the command
+.B info balrogg
+gives access to it.

@@ -31,7 +31,7 @@ jobs:
       - name: Install the archivers
         run: |
           sudo apt-get update
-          sudo apt-get install -y bzip3 xz-utils zip
+          sudo apt-get install -y bzip3 texinfo xz-utils zip
           bzip3 --version
           xz --version
 
@@ -96,7 +96,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -216,7 +217,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Build the test harness
         run: |
@@ -289,7 +291,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -379,7 +382,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Build against glibc 2.28
         run: |
@@ -465,7 +469,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -547,7 +552,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -611,7 +617,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf "balrogg-$BLR_VERSION.tar.gz"
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Cache the FreeDOS guest
         uses: actions/cache@v5

@@ -21,6 +21,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install Texinfo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y texinfo
+
       - name: Bootstrap and configure
         run: ./bootstrap && ./configure
 
@@ -57,7 +62,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -104,7 +110,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: ./configure --host=i686-pc-linux-gnu CC="gcc -m32"
@@ -153,7 +160,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: ./configure CC=musl-gcc CFLAGS="-O2 -g" LDFLAGS=-static
@@ -197,7 +205,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: ./configure --${{ matrix.simd }}
@@ -245,7 +254,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -288,7 +298,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -345,7 +356,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -407,7 +419,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |
@@ -502,7 +515,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Build the test harness and run it against the artifact
         run: |
@@ -552,7 +566,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Cache the FreeDOS guest
         uses: actions/cache@v5
@@ -666,7 +681,8 @@ jobs:
         run: |
           tar --strip-components=1 -mxf balrogg-${{ github.sha }}.tar.gz
           sleep 1
-          touch aclocal.m4 configure config.h.in Makefile.in
+          touch aclocal.m4 configure config.h.in Makefile.in \
+            doc/stamp-vti doc/version.texi doc/balrogg.info
 
       - name: Configure
         run: |

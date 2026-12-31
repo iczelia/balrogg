@@ -65,11 +65,12 @@ are from libspeex.
 | `--with-windows-target=win95` | Target Windows 95 on an i486 (MinGW, 32-bit) |
 
 Run `./bootstrap` first when building from a Git checkout. It requires autoconf
-and automake.
+and automake, and building the manual requires makeinfo from Texinfo.
 
 ## Effort
 
-The flags `-1` through `-20` select effort. The default effort level is `-8`.
+The flags `-1` through `-20`, or `--level=1` through `--level=20`, select effort.
+The default effort level is `-8`.
 
 ## Exit status
 
@@ -85,6 +86,7 @@ Batch mode returns the highest nonzero status reported by any file.
 
 ## Documentation
 
+- `info balrogg`: the manual, from [doc/balrogg.texi](doc/balrogg.texi)
 - [doc/library.md](doc/library.md): the shared library and its API
 - [doc/plugin.md](doc/plugin.md): the codec for 7-Zip
 - [doc/portability.md](doc/portability.md): memory use, cross builds, Windows and

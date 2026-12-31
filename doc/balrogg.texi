@@ -1,0 +1,615 @@
+\input texinfo
+@setfilename balrogg.info
+@include version.texi
+@settitle balrogg @value{VERSION}
+
+@copying
+This manual is for balrogg, version @value{VERSION}, a lossless
+recompressor for audio, video and module files.
+
+Copyright @copyright{} 2026-2027 Kamila Szewczyk.
+
+@quotation
+This manual is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation, version 3.
+
+This manual is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE@.  See the GNU
+General Public License for more details.
+@end quotation
+@end copying
+
+@dircategory Compression
+@direntry
+* balrogg: (balrogg).           Lossless audio recompressor.
+@end direntry
+
+@titlepage
+@title balrogg
+@subtitle Lossless recompression of audio files, version @value{VERSION}
+@author Kamila Szewczyk
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@contents
+
+@ifnottex
+@node Top
+@top balrogg
+
+@insertcopying
+@end ifnottex
+
+@menu
+* Overview::            What balrogg does.
+* Invoking balrogg::    Commands, options and exit status.
+* Formats::             What is recompressed in each format.
+* Library::             The shared library and its API.
+* 7-Zip Codec::         The BLR method for 7-Zip.
+* Building::            Configure options and other systems.
+* Reporting Bugs::      Where to send bug reports.
+* Concept Index::       Index of concepts.
+@end menu
+
+@node Overview
+@chapter Overview
+@cindex overview
+
+balrogg losslessly recompresses Ogg Vorbis, Opus and Speex files, MP3
+files (MPEG-1, 2 and 2.5 Layer III), MP1 and MP2 files (MPEG-1 and 2
+Layer I and II), native and Ogg FLAC files, Theora video in Ogg files,
+MOD modules (ProTracker and compatible 31-sample modules, and 15-sample
+Soundtracker modules), Impulse Tracker IT modules, Scream Tracker 3 S3M
+modules and FastTracker 2 XM modules.  It also recompresses a Vorbis or
+Opus track in Matroska and WebM files.  Expanding an archive restores the
+original bytes.
+
+Archives are typically 10-25% smaller than @file{.ogg} files, 9-15%
+smaller than @file{.opus} files, 25-40% smaller than @file{.mp2} files,
+17-29% smaller than @file{.mp3} files, 8-15% smaller than @file{.flac}
+files and 13-26% smaller than Theora files.
+
+@cindex compatibility
+Releases are not backwards or forwards compatible until version 2.0.
+
+@cindex checksum
+Each archive stores the length and CRC-32C of its original file, and
+expanding checks both.  It also stores the modification time, permissions
+and owner of the file, and expanding restores them.
+
+@node Invoking balrogg
+@chapter Invoking balrogg
+@cindex invoking
+@cindex usage
+
+@example
+balrogg [@var{option}]@dots{} e @var{input} @var{output}
+balrogg [@var{option}]@dots{} d @var{input} @var{output}
+balrogg [@var{option}]@dots{} -b e|d @var{file}@dots{}
+@end example
+
+@menu
+* Operations::          Compressing and expanding.
+* Options::             Command-line options.
+* Batch Mode::          Processing many files at once.
+* Environment::         Environment variables.
+* Exit Status::         What the exit status means.
+* Examples::            Examples of use.
+@end menu
+
+@node Operations
+@section Operations
+
+@table @code
+@item e
+@cindex compressing
+Compress @var{input} to @var{output}.  Files that are not recognized or
+cannot be reproduced exactly are refused.  A file whose archive would be
+larger than the file is stored with a header of 24 to 48 bytes.
+
+@item d
+@cindex expanding
+Expand the archive @var{input} to @var{output}.  A decoded file that
+does not match the stored length and CRC-32C is refused and removed.
+@end table
+
+@cindex metadata
+The archive also stores the modification time, permission bits and
+numeric owner and group of the input, and expanding restores them.  On
+Windows only the time is stored.  The set-user-ID and set-group-ID bits
+are restored only when the owner is.  An archive without these takes the
+time and mode of the archive file.
+
+@cindex temporary files
+The output is written to a temporary file in the same directory and
+renamed when it is complete.  The temporary file is removed on failure.
+Pipes and devices are written directly.  The output cannot be the input
+file.
+
+@cindex standard input
+@cindex standard output
+@samp{-} as the input reads standard input, and as the output writes
+standard output.  A pipe or device given as the input is first copied to
+a temporary file.
+
+@node Options
+@section Options
+@cindex options
+
+@table @option
+@item -1 @dots{} -20
+@itemx --level=@var{n}
+@cindex effort
+Effort.  @option{-8} is the default.  Higher levels are slower and
+compress better.
+
+@item -p
+@itemx --progress
+Show encoding and decoding progress bars on standard error.
+
+@item --progress-lines
+Write progress checkpoints as separate lines, for log files.
+
+@item --no-mmap
+Do not use memory mappings.
+
+@item -n
+@itemx --no-meta
+Do not store the time, mode and owner of the input when compressing,
+and do not restore them when expanding.
+
+@item -f
+@itemx --force
+Overwrite existing output files.  Without this option they are kept,
+and the exit status is 3.  Batch mode continues with the other files.
+
+@item --verify
+@cindex verification
+Decode each new archive in memory and check the length and CRC-32C@.  If
+the check fails, the archive is deleted and the exit status is 4.  This
+takes the time of a decode and memory for the decoded file.
+
+@item -b
+@itemx --batch
+Treat every remaining argument as an input.  @xref{Batch Mode}.
+
+@item -o @var{dir}
+@itemx --output-dir=@var{dir}
+In batch mode, write the outputs to the existing directory @var{dir}
+instead of beside the inputs.
+
+@item -j @var{n}
+@itemx --jobs=@var{n}
+In batch mode, process @var{n} files at once.  The default depends on
+the available processors and memory.
+
+@item -h
+@itemx --help
+Print usage and exit.
+
+@item -v
+@itemx --version
+Print the version, the copyright and license, the build host and the
+source libopus release, and exit.
+@end table
+
+@node Batch Mode
+@section Batch Mode
+@cindex batch mode
+
+With @option{-b}, encoding writes @file{@var{file}.blr} beside each
+input, and decoding strips the suffix, or appends @file{.out} when there
+is none.  Files are processed in parallel, largest first, as processors
+and memory allow.  A refused file does not stop the others.  Nothing is
+written if two outputs have the same name or if an output would replace
+an input.  Batch progress uses separate lines labeled with the input file
+name.
+
+On Windows, balrogg expands unquoted @samp{*} and @samp{?} in file
+arguments itself.  On MS-DOS, batch mode replaces the extension and runs
+serially: @file{song.ogg} becomes @file{song.blr}, which expands to
+@file{song.ogg}, @file{song.opu} for Opus, @file{song.spx} for Speex,
+@file{song.mkv} for Matroska, @file{song.fla} for FLAC, @file{song.oga}
+for Ogg FLAC or @file{song.ogv} for Theora.
+
+@node Environment
+@section Environment
+@cindex environment variables
+
+@table @env
+@item BLR_MEMCAP
+@cindex memory cap
+Memory cap for each file, in MiB.  Mapped files are not counted.  The
+default is 2048.  A value of 0 disables it.
+
+@item BLR_REGION
+A value of 0 takes blocks of 1 KiB to 4 MiB from the C library instead
+of a separate region.  @option{--no-mmap} does the same.
+
+@item TMPDIR
+@itemx TEMP
+@itemx TMP
+Directory for temporary files when reading from a pipe or a device or
+decoding to one.  The first of these that is set is used.  The default
+is @file{/tmp}, or the current directory on Windows and MS-DOS.
+
+@item BLR_SIMD
+Select the context-mixer kernel on x86.  @samp{scalar} forces the
+portable kernel and the portable CRC-32C; @samp{sse2} and @samp{avx2}
+require the requested kernel to be built and supported by the processor.
+AVX2 also requires operating system support for saving XMM and YMM state.
+The default prefers AVX2, then SSE2, then the scalar kernel.
+@end table
+
+@node Exit Status
+@section Exit Status
+@cindex exit status
+
+@table @asis
+@item 0
+Success.
+
+@item 1
+Malformed, unsupported or unrecognized input, or a decoded file that
+fails its checksum.  In batch mode, at least one file was refused and no
+higher status occurred.
+
+@item 2
+Usage error, or conflicting output names in batch mode.
+
+@item 3
+A file could not be opened, read or written, the output exists and
+@option{-f} was not given, or the output is the input.
+
+@item 4
+Internal error, or a failed @option{--verify} check.
+@end table
+
+Batch mode returns the highest status reported by any file.
+
+@node Examples
+@section Examples
+@cindex examples
+
+@example
+balrogg e track.ogg track.blr
+balrogg d track.blr track.ogg
+balrogg --level=5 -b e album/*.ogg
+balrogg -b d album/*.blr
+balrogg -b -o out e album/*.flac
+balrogg --progress -9 e music.ogg music.blr
+@end example
+
+@node Formats
+@chapter Formats
+@cindex formats
+@cindex limits
+
+Inputs and archives must be seekable.  Decoded output can also go to a
+pipe or a device.  Output to a pipe or a device is checked while it is
+written.  After a checksum mismatch, the exit status is 1 but the wrong
+data is already written.
+
+@section Ogg
+@cindex Ogg
+
+All Vorbis, Opus, Speex and Theora streams in an Ogg file are
+recompressed.  Other streams, data between pages and pages with bad
+checksums are kept but not recompressed.  The first page must start in
+the first 64 KiB of the file, or in the first 64 KiB after an ID3v2 tag.
+Truncated files are accepted unless they end inside the codec headers.
+
+Decoding an Ogg file with interleaved streams needs a temporary file of
+about the size of the output.  So does decoding a file with truncated
+pages or data between pages to a pipe or a device.  The audio tracks of a
+file with Theora video are held in memory.
+
+Opus mode supports channel mapping families 0, 1 and 255, with packets
+(including headers) up to 61,440 bytes.  Chained Opus, Vorbis and Speex
+files are supported.  Their links share the adaptive models.
+
+@section FLAC
+@cindex FLAC
+
+FLAC frames that have more than 24 bits per sample or cannot be rebuilt
+exactly are kept but not recompressed.  In an Ogg FLAC file with several
+streams, only the first is recompressed.
+
+@section Modules
+@cindex modules
+
+MOD, IT, S3M and XM modules larger than 1 GiB are stored.
+
+@section Matroska and WebM
+@cindex Matroska
+
+In Matroska and WebM files, only the first Vorbis or Opus track is
+recompressed.  Tracks with content encodings (compression or encryption)
+are skipped.  Memory use does not depend on the size of the file.
+
+@node Library
+@chapter Library
+@cindex library
+@cindex shared library
+
+@command{make shared} builds @file{libbalrogg.so.0} with the link
+@file{libbalrogg.so} (@file{libbalrogg.0.dylib} on macOS,
+@file{libbalrogg.dll} on Windows).  Configure with
+@option{--enable-shared-lib} to build it with @command{make};
+@command{make install} then installs it with @file{balrogg.pc} for
+pkg-config.  @command{make check-shared} tests it.  The API is in
+@file{src/balrogg.h}.  Use a separate handle for each thread.
+
+@example
+blr_options o;
+blr * h;
+void * arc;
+size_t n;
+blr_options_default(&o);  o.level = 8;
+h = blr_new(&o);
+if (blr_encode(h, data, len, &arc, &n) != BLR_OK)
+  fprintf(stderr, "%s\n", blr_message(h));
+blr_release(arc);  blr_free(h);
+@end example
+
+Set @code{size} with @code{blr_options_default} before changing fields
+of @code{blr_options}.  Later versions only append fields, and
+@code{blr_new} uses the defaults for fields past @code{size}.
+
+@section Packets without a Container
+@cindex packets
+
+Vorbis or Opus packets without a container, such as the frames of a
+Matroska track, go through @code{blr_encode_packets} and
+@code{blr_decode_packets}.  Pass the packets one after another with an
+array of their lengths, and the codec headers in the same way: three
+packets for Vorbis, only @code{OpusHead} for Opus.  The result is a
+normal archive that @samp{balrogg d} expands to an Ogg file.
+
+@example
+blr_encode_packets(h, BLR_KIND_OPUS, head, &head_len, 1,
+                   packets, lens, count, &arc, &n);
+blr_decode_packets(h, arc, n, &kind, &headers, &header_lens,
+                   &nheaders, &out, &out_lens, &out_count);
+@end example
+
+@section Streams and File Details
+@cindex callbacks
+
+@code{blr_encode_cb} and @code{blr_decode_cb} read the input through a
+callback that sets @code{*got} to the bytes it read, 0 at the end, and
+returns nonzero on error.  Both keep the input and output in temporary
+files in @env{TMPDIR} when they can, so a large file does not have to fit
+in memory.
+
+@code{blr_set_meta} gives the modification time, mode and owner that
+later encodes store in the archive.  After a decode, @code{blr_get_meta}
+returns the details the archive kept.  The library does not change any
+file itself.
+
+@node 7-Zip Codec
+@chapter 7-Zip Codec
+@cindex 7-Zip
+
+@file{balrogg.so} (@file{balrogg.dll} on Windows) adds the BLR method to
+7-Zip.  BLR finds Ogg Vorbis, Ogg Opus, Ogg Speex, MP3, module, Matroska
+and WebM files in its input and recompresses them with balrogg.  Other
+data passes through unchanged, so BLR is normally followed by a
+general-purpose method such as LZMA2.
+
+@example
+7z a -m0=BLR -m1=LZMA2 out.7z files/
+7z a -m0=BLR:x=12 -m1=LZMA2 -mx=9 -mmt8 out.7z files/
+7z a -m0=BLR:mem=512m -m1=LZMA2 -mmt8 out.7z files/
+7z x out.7z
+@end example
+
+The codec works with 7-Zip 23 or later and 7-Zip-zstd.  Put it in a
+@file{Codecs} directory next to @file{7z.so} or @file{7z.dll}; the
+standalone @command{7zz} does not load codecs.  Put BLR first in the
+chain.  In the 7-Zip File Manager on Windows, enter @samp{0=BLR 1=LZMA2}
+under Parameters.  The codec is also needed to extract the archives.
+
+@multitable @columnfractions .3 .7
+@item Method ID @tab @code{0x037F62}, in 7-Zip's range for experimental methods
+@item Property @tab one byte, the frame format version (0)
+@item @code{x=@var{n}} @tab effort, 1 to 20 (default 8)
+@item @code{mem=@var{size}} @tab memory budget, at least 16 MiB
+@item @code{-mmt@var{n}} @tab number of threads
+@end multitable
+
+@command{make plugin} builds the codec.  Configure with
+@option{--enable-plugin} to build it with @command{make}.
+@samp{make check-plugin SEVENZIP=/path/to/7z} tests it with a real
+7-Zip.  The test is skipped if there is no @command{7z}.
+
+@section Frame Format
+@cindex frame format
+
+@example
+stream  = "BLRF" version records
+version = 0
+record  = 0x00 total:varint crc32c:u32le          end of the stream
+        | 0x01 n:varint byte[n]                   raw data, n > 0
+        | 0x02 n:varint m:varint k:varint archive[m]
+                                                  balrogg archive
+        | 0x80..0xFF n:varint byte[n]             ignored
+@end example
+
+@code{varint} is unsigned LEB128, at most 10 bytes.  @code{total} and
+@code{crc32c} are the length and CRC-32C of the decoded stream.  @code{n}
+is the decoded length of a record, and @code{k} is an estimate of the
+memory needed to decode it, in KiB@.  The decoder uses it to schedule
+records.  The encoder derives it from the format, the level, @code{n} and
+@code{m}, so the same input gives the same stream on every system.
+Record types 0x03 to 0x7F are reserved, and the decoder refuses them.
+
+Raw records hold at most 1 MiB.  Coded records hold at most 256 MiB of
+input.
+
+@section Detection
+@cindex detection
+
+@multitable @columnfractions .18 .44 .38
+@headitem Format @tab Start of the file @tab End of the file
+@item Ogg @tab a valid first page of a Vorbis, Opus or Speex stream
+@tab the first page that is invalid or belongs to another file
+@item MP3 @tab six matching frame headers, or three after an ID3v2 tag
+@tab the last matching frame, and its APE and ID3v1 tags
+@item Modules @tab a valid header
+@tab computed from the header and tables
+@item Matroska, WebM @tab an EBML header, with a Vorbis or Opus track in
+the first 32 MiB
+@tab the last valid element
+@end multitable
+
+Files from 512 bytes to 256 MiB are encoded.  Matroska files can have any
+length.  They are split into pieces of about 16 MiB, each in its own
+record.
+
+A file is kept raw if its archive is not smaller.  For Ogg, MP3 and
+Matroska, data that repeats within the file is not counted, because the
+next method can compress it.  The output does not depend on the number
+of threads.
+
+@section Memory
+@cindex memory budget
+
+The budget covers all threads.  Fewer files are encoded at once when it
+is short.
+
+@itemize @bullet
+@item
+Without @code{mem=}, the budget is 192 MiB per thread, between 512 MiB
+and 8 GiB, but never more than half of the machine's memory.  A file is
+kept raw if encoding it needs more than 1 GiB (768 MiB in 32-bit builds).
+The output does not depend on the budget.
+
+@item
+With @code{mem=}, a file is kept raw if it is longer than an eighth of
+the budget, or if encoding it needs more than three quarters of the
+budget.  Matroska files are kept raw if the budget is below 256 MiB.
+@end itemize
+
+The decoder also runs fewer jobs when the budget is short.  It never
+refuses a record because of the budget.  @samp{7z t} always uses the
+default budget.
+
+Peak memory for one file of a few MB:
+
+@multitable {8 (default)} {249 MB} {151 MB} {35 MB} {under 160 MB}
+@headitem Effort @tab Vorbis @tab Opus @tab MP3 @tab Modules
+@item 1 @tab 110 MB @tab 18 MB @tab 35 MB @tab under 100 MB
+@item 8 (default) @tab 55 MB @tab 19 MB @tab 10 MB @tab under 100 MB
+@item 12 @tab 57 MB @tab 61 MB @tab 10 MB @tab under 100 MB
+@item 20 @tab 249 MB @tab 151 MB @tab 10 MB @tab under 160 MB
+@end multitable
+
+A Matroska piece needs up to 32 MiB more than its codec.
+
+Peak memory of the 7z process, with 7-Zip 26.06 on GNU/Linux and
+@option{-m1=Copy}, as pack / test:
+
+@multitable @columnfractions .3 .22 .24 .24
+@headitem Input @tab Budget @tab @option{-mmt1} @tab @option{-mmt8}
+@item 111 files, 181 MB @tab default @tab 206 / 162 MiB @tab 312 / 267 MiB
+@item 111 files, 181 MB @tab @code{mem=256m} @tab 134 / 101 MiB @tab 175 / 217 MiB
+@item 111 files, 181 MB @tab @code{mem=64m} @tab 34 / 23 MiB @tab 50 / 43 MiB
+@item 2.2 GB @file{.mkv} with Vorbis @tab default @tab 76 / 74 MiB @tab 580 / 346 MiB
+@item 2.2 GB @file{.mkv} with Vorbis @tab @code{mem=256m} @tab 75 / 74 MiB @tab 171 / 362 MiB
+@item 2.2 GB @file{.mkv} with Vorbis @tab @code{mem=64m} (kept raw) @tab 12 / 9 MiB @tab 12 / 9 MiB
+@end multitable
+
+@node Building
+@chapter Building
+@cindex building
+@cindex installation
+
+To build and install balrogg from a release package, run
+
+@example
+./configure
+make
+make install
+@end example
+
+balrogg uses C99 and only the C standard library.  When building from a
+Git checkout, run @command{./bootstrap} first; it requires Autoconf and
+Automake, and building the manual requires @command{makeinfo} from
+Texinfo.
+
+@table @option
+@item --enable-sanitizers
+Enable ASan and UBSan for tests.
+@item --enable-region-check
+Enable memory checks in the region allocator.
+@item --disable-simd
+Build the portable mixer and CRC-32C only.
+@item --disable-mmap
+Do not use memory mappings.
+@item --enable-shared-lib
+Build the shared library with @command{make}.  @xref{Library}.
+@item --enable-plugin
+Build the 7-Zip codec with @command{make}.  @xref{7-Zip Codec}.
+@item --with-windows-target=win95
+Target Windows 95 on an i486 (MinGW, 32-bit).
+@end table
+
+@cindex portability
+Archives are portable across hosts.  @file{contrib/cross.sh} builds cross
+targets, runs their test suites under qemu or wine and compares their
+archives with those of the native build.  Each file uses one thread.
+
+@section Windows
+@cindex Windows
+
+Windows builds use MinGW:
+
+@example
+./configure --host=x86_64-w64-mingw32 CC=x86_64-w64-mingw32-gcc \
+            LDFLAGS=-static
+make
+@end example
+
+The Windows 9x build targets an i486:
+
+@example
+./configure --host=i686-w64-mingw32 --with-windows-target=win95 \
+            CC=i686-w64-mingw32-gcc LDFLAGS=-static
+make && make win95-check
+@end example
+
+@command{make win95-check} verifies the loader baseline, PE flags and
+KERNEL32 imports.
+
+@section MS-DOS
+@cindex MS-DOS
+
+An MS-DOS build uses DJGPP and needs an i386 with a DPMI host such as
+CWSDPMI.
+
+@example
+./configure --host=i586-pc-msdosdjgpp CC=i586-pc-msdosdjgpp-gcc
+make
+@end example
+
+@node Reporting Bugs
+@chapter Reporting Bugs
+@cindex bugs, reporting
+
+Report bugs to @email{k@@iczelia.net}, or through the issues at
+@uref{https://github.com/iczelia/balrogg}.  Include the output of
+@samp{balrogg -v}, the command you ran and, if you can, a small input
+file that shows the problem.  The file @file{CONTRIBUTING} in the
+package gives the terms for contributions.
+
+@node Concept Index
+@unnumbered Concept Index
+
+@printindex cp
+
+@bye
