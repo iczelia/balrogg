@@ -158,16 +158,14 @@ acm * acm_new(int prof) {
   q->w16 = (prof & ACM_W16) != 0;  apms = (prof & ACM_APMS) != 0;
   q->small = (prof & ACM_SMALL) != 0;
   prof &= ~(ACM_W16 | ACM_APMS | ACM_SMALL);
-  if (prof == ACM_OPUS || prof == ACM_OPUSG) {
-    q->lrmin = 262;  q->lr2 = 131;  q->apw = 20;  q->flim = 40;  q->conf = 0;
-    if (prof == ACM_OPUSG) { q->apw = 50;  q->conf = GATEN; }
+  if (prof == ACM_OPUSG) {
+    q->lrmin = 262;  q->lr2 = 131;  q->apw = 50;  q->flim = 40;
+  } else if (prof == ACM_VORBISG) {
+    q->lrmin = 132;  q->lr2 = 104;  q->apw = 75;  q->flim = 20;
   } else {
-    q->lrmin = 66;  q->lr2 = 52;  q->apw = 45;  q->flim = 20;  q->conf = 3;
-    if (prof == ACM_VORBISG) {
-      q->lrmin = 132;  q->lr2 = 104;  q->apw = 75;  q->conf = GATEN;
-    }
-    if (prof == ACM_VLITE) { q->lrmin = 264;  q->lr2 = 208;  q->apw = 100; }
+    q->lrmin = 264;  q->lr2 = 208;  q->apw = 100;  q->flim = 20;
   }
+  q->conf = prof == ACM_VLITE ? 3 : GATEN;
   q->lite = prof == ACM_VLITE;
   tb = (sz) 1 << (q->small ? STBITS : q->lite ? LTBITS : TBITS);
   mr = mrows(q);  ar = arows(q);
