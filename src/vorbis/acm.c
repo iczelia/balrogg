@@ -25,7 +25,6 @@
 #define MMS_LB 16
 #define MMS_HB 15
 #define MM_MIN 8
-#define TBUDGET ((sz) 64 << 20)
 
 #define VLITE_CX 0x12004028CULL
 #define VZ_CX   0x1A056A28CULL
@@ -127,7 +126,7 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
 
 sz vba_bytes(void) {
   return acm_bytes() + sizeof (vba) + MM_N + ((sz) 1 << MM_HB) * sizeof (u32) +
-         TBUDGET;
+         VB_ACM_TBL_BUDGET;
 }
 
 vba * vba_new(int prof, int zset, int pt) {
@@ -179,7 +178,7 @@ static vbook * book(vba * m, vb_book * b) {
   if (b->look) {
     uint64_t sum = vb_gsum(b->nv, b->dim);
     p->nv = b->nv;  p->dim = b->dim;  p->del = (i32) vb_bdel(b);
-    if (sum && m->tbl + sum * sizeof (uint64_t) <= TBUDGET) {
+    if (sum && m->tbl + sum * sizeof (uint64_t) <= VB_ACM_TBL_BUDGET) {
       m->tbl += sum * sizeof (uint64_t);
       vb_gfill(p->m, p->pw, b, b->nv, b->dim, 0);
     }
@@ -205,7 +204,7 @@ static vres * res(vba * m, vb_res * r, vb_book * cb) {
   p->ncl = r->ncl;  p->pv = pv;
   p->sig = PH6(r->type, r->beg, r->end, r->psz, r->ncl, book(m, cb)->sig);
   sum = vb_gsum(r->ncl, pv);
-  if (sum && m->tbl + sum * sizeof (uint64_t) <= TBUDGET) {
+  if (sum && m->tbl + sum * sizeof (uint64_t) <= VB_ACM_TBL_BUDGET) {
     m->tbl += sum * sizeof (uint64_t);
     vb_gfill(p->m, p->pw, cb, r->ncl, pv, 1);
   }

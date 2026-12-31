@@ -258,6 +258,8 @@ enum {
 #define AR_MCLS    16
 
 #define VB_MEMSZ   ((sz) AR_NRES * AR_NPASS * AR_MAXIDX * AR_NCH)
+#define VB_TBL_BUDGET     ((sz) 32 << 20)
+#define VB_ACM_TBL_BUDGET ((sz) 64 << 20)
 
 #define CM_NST     5
 #define CM_BITS    18

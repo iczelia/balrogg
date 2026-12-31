@@ -15,7 +15,6 @@
 #include "vorbis/xc.h"
 #include "sys/cpu.h"
 
-#define TBUDGET  ((sz) 32 << 20)
 #define ZN_LO    1
 #define ZN_HI    65535
 #define XE_MAX   65536
@@ -326,7 +325,7 @@ static xbook * xb_res(vbx * m, vb_book * b) {
     if ((u32) ABS(dd[i]) > p->mm) p->mm = (u32) ABS(dd[i]));
   p->rs = 3 + 2 * p->mm;
   sum = vb_gsum(b->nv, b->dim);
-  if (sum && m->tbl + sum * (sizeof (uint64_t) + p->rs * 2) <= TBUDGET) {
+  if (sum && m->tbl + sum * (sizeof (uint64_t) + p->rs * 2) <= VB_TBL_BUDGET) {
     m->tbl += sum * p->rs * 2;
     vb_gfill(ms, p->pw, b, b->nv, b->dim, 0);
     Fk(b->dim, p->roff[k] = nrec;  nrec += p->pw[k]);
@@ -387,7 +386,7 @@ static xres * xr_get(vbx * m, vb_res * r, vb_book * cb) {
   p->ncl = r->ncl;  p->pv = pv;
   for (p->nn = 2; p->nn < 2 * r->ncl; p->nn *= 2) ;
   sum = vb_gsum(r->ncl, pv);
-  if (sum && m->tbl + sum * sizeof (uint64_t) <= TBUDGET) {
+  if (sum && m->tbl + sum * sizeof (uint64_t) <= VB_TBL_BUDGET) {
     m->tbl += sum * sizeof (uint64_t);
     vb_gfill(p->m, p->pw, cb, r->ncl, pv, 1);
   }

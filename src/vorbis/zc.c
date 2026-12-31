@@ -22,7 +22,6 @@
 #define NCH   8
 #define NBIN  4096
 #define NPART 1024
-#define TBUDGET ((sz) 32 << 20)
 #define NBK   64
 #define KB    8
 #define NWS   64
@@ -406,7 +405,7 @@ static void brec(vbz * m, vb_book * b, zbook * p) {
   int dd[VB_MAXNV];
   uint64_t w[VB_MAXNV], * ms[25], sum = vb_gsum(b->nv, b->dim);
   Fi(b->nv, dd[i] = (int) b->mult[i] - (int) b->off);
-  if (sum && m->tbl + sum * (sizeof (uint64_t) + p->rs * 2) <= TBUDGET) {
+  if (sum && m->tbl + sum * (sizeof (uint64_t) + p->rs * 2) <= VB_TBL_BUDGET) {
     m->tbl += sum * p->rs * 2;
     vb_gfill(ms, p->pw, b, b->nv, b->dim, 0);
     Fk(b->dim, p->roff[k] = nrec;  nrec += p->pw[k]);
@@ -440,7 +439,7 @@ static zres * res(vbz * m, vb_res * r, vb_book * cb) {
   p->ncl = r->ncl;  p->pv = pv;
   for (p->nn = 2; p->nn < 2 * r->ncl; p->nn *= 2) ;
   sum = vb_gsum(r->ncl, pv);
-  if (sum && m->tbl + sum * sizeof (uint64_t) <= TBUDGET) {
+  if (sum && m->tbl + sum * sizeof (uint64_t) <= VB_TBL_BUDGET) {
     m->tbl += sum * sizeof (uint64_t);
     vb_gfill(p->m, p->pw, cb, r->ncl, pv, 1);
   }
