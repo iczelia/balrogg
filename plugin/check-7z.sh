@@ -62,7 +62,7 @@ cp "$build/src/main.c" "$tmp/in/sub/" 2>/dev/null ||
 fail=0
 pack() {
   a=$1;  shift
-  ( cd "$tmp" && "$z" a -bd "$@" "$a" in >/dev/null ) ||
+  ( cd "$tmp" && "$z" a -bd -mtm=off "$@" "$a" in >/dev/null ) ||
     { echo "check-7z: packing $a with $* failed"; fail=1; }
 }
 list() {
@@ -86,7 +86,7 @@ show() {
     sed -e '/^----------$/,$d' -e '/^-*$/d' -e 's/^/    /' "$tmp/$f.l"
   done
   echo "  listing lines that differ:"
-  diff "$tmp/$1.l" "$tmp/$2.l" | head -n 40 | sed 's/^/    /'
+  diff -u "$tmp/$1.l" "$tmp/$2.l" | head -n 40 | sed 's/^/    /'
 }
 pack a1.7z -m0=BLR -m1=LZMA2 -mmt1
 pack a8.7z -m0=BLR:x=4 -m1=LZMA2 -mmt8
