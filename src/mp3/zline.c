@@ -341,8 +341,8 @@ typedef struct { vec pw, fr, lim; } line_unit;
 static INLINE line_unit line_norm(vec lo, vec hi) {
   vec p0, p1, f0, f1, l0, l1, one = v_set32(1);
   line_unit u;
-  v_rsqrt(v_add32(v_sra32(lo, 4), one), &p0, &f0, &l0);
-  v_rsqrt(v_add32(v_sra32(hi, 4), one), &p1, &f1, &l1);
+  v_rsqrt(v_add32(v_srl32(lo, 4), one), &p0, &f0, &l0);
+  v_rsqrt(v_add32(v_srl32(hi, 4), one), &p1, &f1, &l1);
   u.pw = v_pack(p0, p1);  u.fr = v_pack(f0, f1);  u.lim = v_pack(l0, l1);
   return u;
 }
