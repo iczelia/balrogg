@@ -59,9 +59,6 @@ static INLINE u32 it_epat(const it_lay * L, u32 i) {
 static INLINE u32 it_esmp(const it_lay * L, u32 i) {
   return L->inn + L->sn + L->pn + i;
 }
-static INLINE u32 it_emsg(const it_lay * L) {
-  return L->inn + 2 * L->sn + L->pn;
-}
 
 int it_kind(const u8 * b, sz n);
 sz it_tab(const u8 * h);
