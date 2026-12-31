@@ -309,7 +309,7 @@ static void make(const char * path, const vg_case * c, int bad) {
 }
 
 static void t_accepted(void) {
-  static const int CFG[] = { 126, 176, 154, 192, 134, 142, 172, 174, 155, 158,
+  static const int CFG[] = { 126, 176, 154, 192, 134, 142, 172, 174, 155,
                              193, 194, 195, 196 };
   const char * in = xt_tmp("set.ogg"), * arc = xt_tmp("set.blr");
   const char * out = xt_tmp("set.out");

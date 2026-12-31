@@ -29,7 +29,7 @@ void vba_lsacc(int64_t (*a)[VBA_LSL], int64_t (*b)[VBA_LSL], int64_t * te,
                int64_t * tx, const i32 (*r)[VBA_LSL], const i32 * x0,
                const i32 * e);
 
-vba * vba_new(int prof, int zset);
+vba * vba_new(int prof);
 void vba_free(vba * m);
 void vba_bind(vba * m, acm_coder c, void * ctx);
 void vba_book_free(void * p);

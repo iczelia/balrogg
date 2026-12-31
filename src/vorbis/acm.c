@@ -27,7 +27,6 @@
 #define MM_MIN 8
 
 #define VLITE_CX 0x12004028CULL
-#define VZ_CX   0x1A056A28CULL
 
 enum {
   D_MODE, D_WIN, D_USED, D_Y01, D_FCLS, D_FVAL, D_RCLS, D_RZ, D_RSG, D_RMG,
@@ -71,7 +70,6 @@ struct vba {
   acm * q;
   int lite;
   uint64_t cxm;
-  uint64_t cxz;
   frame f[7];
   int ci, pi[2], p2[2], p3[2], lastbf, bf, pm[2], nch;
   i32 avf[2][NCH][NBIN], avs[2][NCH][NBIN];
@@ -111,11 +109,10 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
   d->sel[7] = 0;  d->xon = 0;
 }
 
-vba * vba_new(int prof, int zset) {
+vba * vba_new(int prof) {
   vba * m = xmalloc(sizeof *m);
   memset(m, 0, sizeof *m);
   m->lite = prof == ACM_VLITE;  m->cxm = m->lite ? VLITE_CX : ~(uint64_t) 0;
-  m->cxz = zset ? m->cxm & VZ_CX : m->cxm;
   m->q = acm_new(prof);
   m->mmhb = prof & ACM_SMALL ? MMS_HB : MM_HB;
   m->mmk = (prof & ACM_SMALL ? 1u << MMS_LB : MM_N) - 1;
@@ -901,7 +898,7 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
   }
   if (predr(m, och, (int) c, &xh)) ex = lq(F->rec[och][c] - xh, del, 4);
   d->ncx = 0;
-  DIGIT_CX(m->cxm & m->cxz);
+  DIGIT_CX(m->cxm);
   if (rs) RULE_CX();
   nzc = d->ncx;
   if (m->lite) {
@@ -932,7 +929,6 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
     sgn = target < 0;
     if (ms[0] && ms[2]) {
       d->ty = D_RSG;  node = PH2(0x4100, 2);
-      if (m->cxm & ~m->cxz) DIGIT_CX(m->cxm & ~m->cxz);
       if (gok) {
         int pn = ncdf(-1, del, gmu, gsd), pp = 4096 - ncdf(1, del, gmu, gsd);
         d->xin = gst(pn, pn + pp);
