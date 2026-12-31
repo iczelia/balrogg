@@ -92,7 +92,8 @@ static INLINE int cbitn(mx * m, const pz * z, ctr * const * c, int n,
     err = ((bit ? 4095 : 0) - pm[j]) *
           (600 + 600000 / (200 + 16 * (int) (w->n >> 4)));
     if (w->n < 65535) w->n++;
-    Fi(n + 1, w->w[i] += (i32) (((int64_t) st[i] * err) >> 20)));
+    Fi(n + 1,
+      w->w[i] = acm_wadd(w->w[i], (i32) ((int64_t) st[i] * err >> 20))));
   Fi(n, *c[i] = cadapt(z, *c[i], lim, bit));
   return bit;
 }
