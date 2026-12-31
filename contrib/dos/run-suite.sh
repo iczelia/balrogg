@@ -49,7 +49,7 @@ export MTOOLSRC MTOOLS_NO_VFAT
 mpartition -I d:
 mpartition -c -s 63 -h 16 -t 1023 d:
 mformat -v BLRTEST d:
-mmd d:/BIN d:/BLD d:/SRC d:/SRC/DATA d:/SRC/REGRESS d:/TMP
+mmd d:/BIN d:/BLD d:/SRC d:/SRC/DATA d:/SRC/REGRESS d:/SRC/REGRESS/GOLDEN d:/TMP
 
 mcopy "$freedos_root/bin/CWSDPMI.EXE" d:/BIN/CWSDPMI.EXE
 mcopy "$freedos_root/bin/SYNC.EXE" d:/BIN/SYNC.EXE
@@ -70,7 +70,7 @@ dos_name() {
   printf '%s.%s' "$stem" "$ext" | tr 'a-z' 'A-Z'
 }
 
-for dir in data regress; do
+for dir in data regress regress/golden; do
   up=`printf '%s' "$dir" | tr 'a-z' 'A-Z'`
   for f in "$top_srcdir"/tests/$dir/*; do
     test -f "$f" || continue
