@@ -39,7 +39,7 @@ int blr_encode_piece(struct blr * h, const void * in, size_t n, uint64_t start,
 #define BLR_OWNOUT 2
 
 int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len);
-int blr_mem_dec(const u8 * in, sz n, int level, u8 ** out, sz * len);
+int blr_mem_dec(const u8 * in, sz n, u8 ** out, sz * len);
 int blr_code(int enc, const char * in, const char * out, int level,
              unsigned flags);
 

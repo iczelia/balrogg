@@ -125,7 +125,8 @@ static int check_sum(const char * in, const char * out) {
   return BLR_EXIT_REFUSED;
 }
 
-static int code_one(int enc, const char * in, const char * out, int level);
+static int pack(const char * in, const char * out, int level);
+static int unpack(const char * in, const char * out);
 
 int blr_is_mkv_archive(const char * path) {
   u8 b[ARC_HDRLEN];
@@ -202,7 +203,7 @@ static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
     ogg = mkv_ogg(t, f, off + nh, len + nh, np, &oggn);
     sum = arc_sum_get();
     v = vpush(&s, MKV_OGG, ogg, oggn, MKV_ARC);
-    r = code_one(1, MKV_OGG, MKV_ARC, level);
+    r = pack(MKV_OGG, MKV_ARC, level);
     inner = v->buf;  innern = v->len;  v->buf = NULL;
     vpop(&s);
     arc_sum_set(sum);
@@ -220,7 +221,7 @@ static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
   return BLR_EXIT_OK;
 }
 
-static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
+static int piece_dec(blr_file * f, sz at, sz n, blr_file * out) {
   u8 h[MKVP_HDR], * rc, * data = NULL, * ogg = NULL;
   const u8 ** pd = NULL;
   sz * lens = NULL, * pl = NULL, np = 0, npos = 0, i, k;
@@ -252,7 +253,7 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out, int level) {
       FATAL("corrupt Matroska archive");
     }
     v = vpush(&s, MKV_ARC, inner, innern, MKV_OGG);
-    r = code_one(0, MKV_ARC, MKV_OGG, level);
+    r = unpack(MKV_ARC, MKV_OGG);
     ogg = v->buf;  oggn = v->len;  v->buf = NULL;
     vpop(&s);
     xfree(inner);
@@ -293,7 +294,7 @@ static int mem_body(void * p) {
   mjob * j = p;
   vsave s;
   blr_vfile * v = vpush(&s, MEM_RAW, j->in, j->n, MEM_ARC);
-  int rc = code_one(1, MEM_RAW, MEM_ARC, j->level);
+  int rc = pack(MEM_RAW, MEM_ARC, j->level);
   if (!rc && v->len > j->cap) rc = BLR_EXIT_REFUSED;
   if (!rc) { memcpy(j->out, v->buf, v->len);  j->len = v->len; }
   vpop(&s);
@@ -313,10 +314,10 @@ int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len) {
   return rc == BLR_EXIT_OK;
 }
 
-int blr_mem_dec(const u8 * in, sz n, int level, u8 ** out, sz * len) {
+int blr_mem_dec(const u8 * in, sz n, u8 ** out, sz * len) {
   vsave s;
   blr_vfile * v = vpush(&s, MEM_ARC, in, n, MEM_RAW);
-  int rc = code_one(0, MEM_ARC, MEM_RAW, level);
+  int rc = unpack(MEM_ARC, MEM_RAW);
   *out = v->buf;  *len = v->len;  v->buf = NULL;
   vpop(&s);
   return rc;
@@ -376,7 +377,7 @@ static int mkv_pack(const char * in, const char * out, int level) {
   return rc;
 }
 
-static int mkv_unpack(const char * in, const char * out, int level) {
+static int mkv_unpack(const char * in, const char * out) {
   blr_file * f = bf_open(in, 0), * o;
   u8 h[MKV_HDR], k8[8];
   uint64_t total;
@@ -397,7 +398,7 @@ static int mkv_unpack(const char * in, const char * out, int level) {
     bf_read(f, at, k8, 8);
     n = rd64le(k8);  at += 8;
     FATAL_UNLESS(n <= f->len - at, "%s: corrupt Matroska archive", in);
-    rc = piece_dec(f, at, (sz) n, o, level);
+    rc = piece_dec(f, at, (sz) n, o);
     at += (sz) n;
   }
   FATAL_UNLESS(rc || o->len == total, "%s: corrupt Matroska archive", in);
@@ -405,9 +406,9 @@ static int mkv_unpack(const char * in, const char * out, int level) {
   return rc;
 }
 
-static int mkv_piece_unpack(const char * in, const char * out, int level) {
+static int mkv_piece_unpack(const char * in, const char * out) {
   blr_file * f = bf_open(in, 0), * o = bf_open(out, 1);
-  int rc = piece_dec(f, 0, f->len, o, level);
+  int rc = piece_dec(f, 0, f->len, o);
   bf_close(o);  bf_close(f);
   return rc;
 }
@@ -421,32 +422,34 @@ int blr_code_piece(const char * in, const char * out, int level,
   return rc;
 }
 
-static int code_one(int enc, const char * in, const char * out, int level) {
+static int unpack(const char * in, const char * out) {
+  u8 h[ARC_HDRLEN];
+  int n = peek(in, h, (int) sizeof h);
+  if (n >= (int) ARC_HDRLEN && !memcmp(h, ARC_MAGIC, ARC_MAGLEN) &&
+      (h[ARC_MAGLEN] != ARC_VERSION || !arc_known(h, (sz) n))) {
+    int v = h[ARC_MAGLEN] != ARC_VERSION;
+    blr_say("%s: unsupported archive %s %u; a newer balrogg may decode it",
+            in, v ? "version" : "kind", (unsigned) h[ARC_MAGLEN + !v]);
+    return BLR_EXIT_REFUSED;
+  }
+  if (arc_stored(in)) return arc_unstore(in, out);
+  if (blr_is_mkv_archive(in)) return mkv_unpack(in, out);
+  if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out);
+  if (flac_is_archive(in)) return flac_unpack(in, out);
+  if (spx_is_archive(in)) return spx_unpack(in, out);
+  if (theora_is_archive(in)) return theora_unpack(in, out);
+  if (blr_is_opus_archive(in)) return opus_unpack(in, out);
+  if (l12_is_archive(in)) return l12_unpack(in, out);
+  if (mp3_is_archive(in)) return mp3_unpack(in, out);
+  if (mod_is_archive(in)) return mod_unpack(in, out);
+  if (it_is_archive(in)) return it_unpack(in, out);
+  vb_unpack(in, out);
+  return BLR_EXIT_OK;
+}
+
+static int pack(const char * in, const char * out, int level) {
   int kind;
   u32 crc;
-  if (!enc) {
-    u8 h[ARC_HDRLEN];
-    int n = peek(in, h, (int) sizeof h);
-    if (n >= (int) ARC_HDRLEN && !memcmp(h, ARC_MAGIC, ARC_MAGLEN) &&
-        (h[ARC_MAGLEN] != ARC_VERSION || !arc_known(h, (sz) n))) {
-      int v = h[ARC_MAGLEN] != ARC_VERSION;
-      blr_say("%s: unsupported archive %s %u; a newer balrogg may decode it",
-              in, v ? "version" : "kind", (unsigned) h[ARC_MAGLEN + !v]);
-      return BLR_EXIT_REFUSED;
-    }
-    if (arc_stored(in)) return arc_unstore(in, out);
-    if (blr_is_mkv_archive(in)) return mkv_unpack(in, out, level);
-    if (blr_is_mkv_piece(in)) return mkv_piece_unpack(in, out, level);
-    if (flac_is_archive(in)) return flac_unpack(in, out);
-    if (spx_is_archive(in)) return spx_unpack(in, out);
-    if (theora_is_archive(in)) return theora_unpack(in, out, level);
-    if (blr_is_opus_archive(in)) return opus_unpack(in, out);
-    if (l12_is_archive(in)) return l12_unpack(in, out);
-    if (mp3_is_archive(in)) return mp3_unpack(in, out);
-    if (mod_is_archive(in)) return mod_unpack(in, out);
-    if (it_is_archive(in)) return it_unpack(in, out);
-    vb_unpack(in, out);  return BLR_EXIT_OK;
-  }
   kind = blr_sniff(in);
   if (kind > F_UNKNOWN) {
     if (!bf_crc_path(in, &crc)) {
@@ -503,17 +506,17 @@ static int code_one(int enc, const char * in, const char * out, int level) {
 
 #define BLR_VERIFY_NAME "(verify)"
 
-typedef struct { const char * out;  int level, rc;  u32 crc;  sz n; } vjob;
+typedef struct { const char * out;  int rc;  u32 crc;  sz n; } vjob;
 
 static int verify_body(void * p) {
   vjob * j = p;
   blr_vfile * v = blr_vfind(BLR_VERIFY_NAME);
-  j->rc = code_one(0, j->out, BLR_VERIFY_NAME, j->level);
+  j->rc = unpack(j->out, BLR_VERIFY_NAME);
   j->n = v->len;  j->crc = crc32c(0, v->data, v->len);
   return j->rc;
 }
 
-static int verify(const char * in, const char * out, int level) {
+static int verify(const char * in, const char * out) {
   blr_op * o = blr_cur_op, sub;
   blr_vfile * vf;
   int nv = o->nvf, rc;
@@ -527,7 +530,7 @@ static int verify(const char * in, const char * out, int level) {
   vf = xcalloc((sz) nv + 1, sizeof *vf);
   if (nv) memcpy(vf, o->vf, (sz) nv * sizeof *vf);
   vf[nv].name = BLR_VERIFY_NAME;  vf[nv].out = 1;
-  j.out = out;  j.level = level;  j.rc = 0;  j.crc = 0;  j.n = 0;
+  j.out = out;  j.rc = 0;  j.crc = 0;  j.n = 0;
   blr_op_init(&sub, !o->cap ? 0 : o->cap > o->used ? o->cap - o->used : 1);
   sub.say = o->say;  sub.sayc = o->sayc;  sub.no_mmap = o->no_mmap;
   sub.vf = vf;  sub.nvf = nv + 1;
@@ -548,10 +551,10 @@ int blr_code(int enc, const char * in, const char * out, int level,
   bf_doom(out);
   if (flags & BLR_OWNOUT) bf_doom_made();
   arc_sum_set(0);
-  rc = code_one(enc, in, out, level);
+  rc = enc ? pack(in, out, level) : unpack(in, out);
   if (!rc && enc) rc = store_larger(in, out);
   if (!rc && !enc) rc = check_sum(in, out);
-  if (!rc && enc && flags & BLR_VERIFY) rc = verify(in, out, level);
+  if (!rc && enc && flags & BLR_VERIFY) rc = verify(in, out);
   if (rc) bf_doomed_remove();
   bf_doom(NULL);
   return rc;

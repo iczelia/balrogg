@@ -658,7 +658,7 @@ int theora_pack(const char * in, const char * out, int level) {
   return BLR_EXIT_OK;
 }
 
-int theora_unpack(const char * in, const char * out, int level) {
+int theora_unpack(const char * in, const char * out) {
   tx * x = xcalloc(1, sizeof *x);
   u8 h[THA_HDR + 1], b[8];
   uint64_t n;
@@ -683,7 +683,7 @@ int theora_unpack(const char * in, const char * out, int level) {
     a = xmalloc((sz) n);
     bf_read(x->in, at, a, (sz) n);  at += (sz) n;
     FATAL_UNLESS(!arc_is_nest(a, (sz) n), "%s: corrupt Theora archive", in);
-    rc = blr_mem_dec(a, (sz) n, level, x->sub + i, x->subn + i);
+    rc = blr_mem_dec(a, (sz) n, x->sub + i, x->subn + i);
     xfree(a);
     if (rc) {
       Fj(i, xfree(x->sub[j]));
