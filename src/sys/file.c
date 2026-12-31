@@ -292,6 +292,14 @@ static int new_out(const char * path) {
   close(fd);
   return -1;
 }
+
+static int out_fd(void) {
+#ifdef BLR_WASI
+  return 1;
+#else
+  return dup(1);
+#endif
+}
 #endif
 
 blr_file * bf_open(const char * path, int write) {
@@ -334,7 +342,7 @@ blr_file * bf_open(const char * path, int write) {
 #else
   int alias = write && std_alias(path),
       own = write && !alias && !disk_special(path),
-      fd = alias ? dup(1) : own ? new_out(path) : -1;
+      fd = alias ? out_fd() : own ? new_out(path) : -1;
   FILE * h = alias || own ? (fd < 0 ? NULL : fdopen(fd, alias ? "wb" : "w+b"))
            : fopen(path, write ? "wb" : "rb");
   off_t len;
@@ -671,6 +679,9 @@ static void sync_stream(FILE * f) {
 #ifdef ENOTSUP
         && errno != ENOTSUP
 #endif
+#ifdef BLR_WASI
+        && errno != EBADF
+#endif
        ) FATAL_CODE(BLR_EXIT_IO, "cannot sync file"); }
 #endif
 }
@@ -873,11 +884,19 @@ int bf_meta_set(const char * path, const fmeta * m) {
   return ok ? 0 : -1;
 }
 #else
+#if defined(BLR_WASI)
+#define FM_HOST FM_TIME
+#elif defined(BLR_DOS)
+#define FM_HOST (FM_TIME | FM_MODE)
+#else
+#define FM_HOST FM_ALL
+#endif
+
 int bf_meta_get(const char * path, fmeta * m) {
   struct stat st;
   memset(m, 0, sizeof *m);
   if (is_std(path) || stat(path, &st) || !S_ISREG(st.st_mode)) return 0;
-  m->has = FM_TIME | FM_MODE;
+  m->has = FM_HOST;
   m->sec = (int64_t) st.st_mtime;
 #if defined(HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
   m->nsec = (u32) st.st_mtim.tv_nsec;
@@ -886,14 +905,13 @@ int bf_meta_get(const char * path, fmeta * m) {
 #endif
   if (m->nsec >= 1000000000u) m->nsec = 0;
   m->mode = (u32) st.st_mode & 07777;
-#ifndef BLR_DOS
-  m->has |= FM_OWNER;  m->uid = (u32) st.st_uid;  m->gid = (u32) st.st_gid;
-#endif
+  m->uid = (u32) st.st_uid;  m->gid = (u32) st.st_gid;
   return 1;
 }
 
 int bf_meta_set(const char * path, const fmeta * m) {
   u32 mode = m->mode;
+  unsigned has = m->has & FM_HOST;
   int bad = 0, fd = -1;
 #ifndef BLR_DOS
   int own = 0;
@@ -903,18 +921,18 @@ int bf_meta_set(const char * path, const fmeta * m) {
     close(fd);  return -1;
   }
 #ifdef HAVE_CHOWN
-  if (m->has & FM_OWNER) {
+  if (has & FM_OWNER) {
     own = !fchown(fd, (uid_t) m->uid, (gid_t) m->gid);
     if (!own && fchown(fd, (uid_t) -1, (gid_t) m->gid)) own = 0;
   }
 #endif
   if (!own) mode &= 01777;
-  if (m->has & FM_MODE && fchmod(fd, (mode_t) mode)) bad = -1;
+  if (has & FM_MODE && fchmod(fd, (mode_t) mode)) bad = -1;
 #else
   mode &= 01777;
-  if (m->has & FM_MODE && chmod(path, (mode_t) mode)) bad = -1;
+  if (has & FM_MODE && chmod(path, (mode_t) mode)) bad = -1;
 #endif
-  if (m->has & FM_TIME) {
+  if (has & FM_TIME) {
     time_t t = (time_t) m->sec;
 #if defined(HAVE_UTIMENSAT) && !defined(BLR_DOS)
     struct timespec ts[2];
