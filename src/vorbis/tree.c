@@ -90,7 +90,7 @@ static int tr_bit(io * z, const u32 * cx, int n, u32 sel, u32 node, int bit) {
   bit = vba_code(z, bit, 65536 - CLAMP(p << 4, 64, 65472));
   err = ((bit << 12) - (int) p) * TR_LR;
   Fi(n,
-    w[i] += (x[i] * err + 0x8000) >> 16;
+    w[i] = acm_wadd(w[i], (x[i] * err + 0x8000) >> 16);
     *s[i] = rc_adapt_packed(*s[i], TR_LIM, bit));
   return bit;
 }

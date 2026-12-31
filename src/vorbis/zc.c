@@ -318,8 +318,9 @@ static INLINE int zcodep(vbz * m, int t, int bit, sz ia, const zs_t * sb,
 #endif
   if (c) {
     int err = ((bit << 16) - (int) p) >> 4;
-    x->w[0] += (s0 * err) >> 11;  x->w[1] += (s1 * err) >> 11;
-    x->w[2] += (s2 * err) >> 11;
+    x->w[0] = acm_wadd(x->w[0], (s0 * err) >> 11);
+    x->w[1] = acm_wadd(x->w[1], (s1 * err) >> 11);
+    x->w[2] = acm_wadd(x->w[2], (s2 * err) >> 11);
     cup(c, bit, RT[d->lc], RL[d->lc]);
     if (e) cup(e, bit, RT[R60], RL[R60]);
   }
