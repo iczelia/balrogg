@@ -1,77 +1,45 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
-v2.0 (unreleased)
-- One archive header for every format. Archives of v1.9 and earlier cannot be
-  read.
+v1.9 (31-12-2026)
+- Archives of v1.8 cannot be read.
+- MPEG audio Layer I and II (MP1 and MP2), Ogg Speex, and Theora video in Ogg
+  files, alone or with audio tracks.
 - Archives keep the modification time, permissions and owner of the file, and
-  decoding restores them. -n turns this off.
+  decoding restores them.
 - The path - reads stdin or writes stdout. Input from a pipe is copied to a
   temporary file instead of memory.
-- The library: blr_options starts with a size field, the read callback returns
-  the byte count through a pointer, blr_set_meta and blr_get_meta pass file
-  details, and the callback calls keep data in temporary files.
-- The shared library is libbalrogg.so.0 (libbalrogg.0.dylib on macOS) and make
-  install installs it with a pkg-config file.
-- The 7-Zip codec writes the same archive on every system, with any number of
-  threads. Before, the memory hint in each record came from the measured peak,
-  and MP3 tags, gaps between MP3 frames and the end of a Matroska file could be
-  cut differently depending on how 7-Zip delivered the input.
-- --level=N selects the effort level, like -N.
-- A Texinfo manual, installed by make install and read with info balrogg.
-- --version follows the GNU format, and --help names the bug report address and
-  the home page.
-
-v1.9 (30-12-2026)
-- Smaller archives of Opus files with SILK or hybrid frames, and faster coding of
-  them. Archives of these files are incompatible with v1.8.
-- Smaller and faster recompression of Opus music at -17 to -20. Archives made at
-  these levels are incompatible with v1.8.
-- Opus music with repeated or nearly repeated packets takes far less space at -17
-  to -20.
-- Smaller and faster MP3 recompression at -3 to -20. Archives of MP3 files are
-  incompatible with v1.8.
-- Smaller archives of MP3 files with their start cut off or damaged frames.
-- MP3 archives made by builds for 64-bit little-endian POWER with GCC 15 could
-  not be decoded on other systems.
-- Smaller and faster FLAC recompression. FLAC archives are incompatible with v1.8.
-- IT, S3M and XM archives are incompatible with v1.8.
-- Archives of MOD files that did not compress are incompatible with v1.8.
+- --level=N selects the effort level, like -N, and -o writes batch outputs to a
+  chosen directory.
+- Smaller and faster Opus recompression, above all of SILK and hybrid frames,
+  and of music with repeated packets at -17 to -20.
+- Smaller and faster MP3 recompression at -3 to -20, also of files with their
+  start cut off or damaged frames.
+- Smaller and faster FLAC recompression.
 - Smaller and faster Vorbis recompression at -17 to -20, in much less memory.
-  Archives made at these levels are incompatible with v1.8.
-- MPEG audio Layer I and II (MP1 and MP2) recompression.
-- Ogg Speex recompression.
-- Theora video recompression in Ogg files, alone or with audio tracks.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
-  unusual setups.
-- Accept Ogg Opus files with channel mapping family 2 or 3, and files with one
-  stream and over 2 channels.
-- -o writes batch outputs to a chosen directory.
-- Wildcards in paths are expanded on Windows.
-- Batch progress lines from parallel jobs no longer mix on Windows.
-- Decoding to NUL works on Windows.
-- A full disk now fails with an error instead of a crash that left a temporary
-  file behind.
-- Files with names of over 239 bytes can be coded.
-- On DOS and Windows 95, a failed -f replace keeps the new output under its
-  temporary name.
-- Some Speex files gave archives that could not be decoded.
-- Room for more known encoder strings in tags. Vorbis and Opus archives are
-  incompatible with v1.8.
-- Archives with bytes appended to them are refused.
-- Encoding to a pipe no longer fails after writing the whole archive.
-- /dev/stdout works as the output when it is redirected to a file.
-- The 7-Zip plugin could make archives of MP3 files over 256 MiB that could not
-  be extracted.
-- Vorbis files with over 8 channels crashed at -17 to -20.
-- Crafted archives and files can no longer make MOD, IT, Theora or FLAC coding
-  run for minutes.
+  unusual setups, and Ogg Opus files with channel mapping family 2 or 3 or one
+  stream of over 2 channels.
 - Add blr_encode_packets and blr_decode_packets for Vorbis and Opus packets
   without a container.
-- Interrupting a run no longer leaves an empty temporary file.
-- Releases include the shared library and the 7-Zip codec.
-- The shared library is named libbalrogg.dylib on macOS, and make shared also
-  writes an import library on Windows.
+- Releases include the shared library and the 7-Zip codec. The library is named
+  libbalrogg.dylib on macOS, and make shared also writes an import library on
+  Windows.
+- The 7-Zip codec is now reproducible.
+- On Windows, wildcards in paths are expanded, decoding to NUL works, and
+  progress lines of parallel batch jobs no longer mix.
+- Files with names of over 239 bytes can be coded.
+- A full disk fails with an error instead of a crash, and an interrupted run
+  leaves no temporary file.
+- On DOS and Windows 95, a failed -f replace keeps the new output under its
+  temporary name.
+- Encoding to a pipe, or to /dev/stdout redirected to a file, works.
+- Archives with bytes appended to them are refused.
+- Crafted archives and files can no longer make MOD, IT, S3M, XM, Theora or
+  FLAC coding run for minutes.
+- Vorbis files with over 8 channels crashed at -17 to -20.
+- The 7-Zip plugin could make archives of MP3 files over 256 MiB that could not
+  be extracted.
 
 v1.8 (25-12-2026)
 - Existing output files are no longer overwritten without -f.
