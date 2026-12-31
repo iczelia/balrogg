@@ -56,10 +56,8 @@ void vbz_prepare(void) {
 static INLINE u32 cp(const zc_t * c) { return c->p ^ 0x8000u; }
 
 static INLINE void cup(zc_t * c, int bit, const u16 * rt, int lim) {
-  u32 n = c->n, r = rt[n], p = cp(c);
+  u32 n = c->n, p = rc_adapt_prob(cp(c), rt[n], !bit);
   if ((int) n < lim) c->n = (u16) (n + 1);
-  if (bit) p += (65535 - p) * r >> 16;
-  else p -= p * r >> 16;
   p = CLAMP(p, 32, 65503);
   c->p = (u16) (p ^ 0x8000);
 }
