@@ -24,6 +24,9 @@ AC_CONFIG_AUX_DIR([build-aux])
 AC_CANONICAL_HOST
 AM_INIT_AUTOMAKE([1.16.4 -Wall gnu color-tests subdir-objects dist-xz])
 
+case $host_os in
+  wasi*) : ${ac_cv_exeext=.wasm} ;;
+esac
 AC_PROG_CC
 AC_USE_SYSTEM_EXTENSIONS
 case $host_os in
@@ -78,6 +81,35 @@ fi
 AC_SUBST([BLR_DOS_CPPFLAGS])
 AC_SUBST([BLR_DOS_CFLAGS])
 AC_SUBST([BLR_DOS_LDFLAGS])
+
+case "$host_os" in
+  wasi*) blr_is_wasi=yes ;;
+  *)     blr_is_wasi=no  ;;
+esac
+BLR_WASI_CPPFLAGS=""
+BLR_WASI_LDFLAGS=""
+if test "x$blr_is_wasi" = "xyes"; then
+  AC_DEFINE([BLR_WASI], [1], [Define on WASI hosts])
+  BLR_WASI_CPPFLAGS="-mllvm -wasm-enable-sjlj -mllvm -wasm-use-legacy-eh=false"
+  BLR_WASI_CPPFLAGS="$BLR_WASI_CPPFLAGS -D_WASI_EMULATED_SIGNAL"
+  BLR_WASI_CPPFLAGS="$BLR_WASI_CPPFLAGS -D_WASI_EMULATED_GETPID"
+  BLR_WASI_LDFLAGS="-Wl,-z,stack-size=8388608"
+  LIBS="$LIBS -lsetjmp -lwasi-emulated-signal -lwasi-emulated-getpid"
+  AC_CACHE_CHECK([for setjmp on wasm exceptions], [blr_cv_wasi_sjlj],
+    [blr_save_CPPFLAGS=$CPPFLAGS
+     CPPFLAGS="$CPPFLAGS $BLR_WASI_CPPFLAGS"
+     AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <setjmp.h>
+                                       static jmp_buf blr_b;]],
+                                     [[if (setjmp(blr_b)) return 1;
+                                       longjmp(blr_b, 1);]])],
+                    [blr_cv_wasi_sjlj=yes], [blr_cv_wasi_sjlj=no])
+     CPPFLAGS=$blr_save_CPPFLAGS])
+  if test "x$blr_cv_wasi_sjlj" != "xyes"; then
+    AC_MSG_ERROR([the compiler cannot build setjmp on wasm exceptions])
+  fi
+fi
+AC_SUBST([BLR_WASI_CPPFLAGS])
+AC_SUBST([BLR_WASI_LDFLAGS])
 
 case "$host_os" in
   mingw*)               blr_is_windows=yes ;;
@@ -167,9 +199,10 @@ AC_SUBST([BLR_WIN_LDFLAGS])
 AC_SUBST([BLR_WIN_ENTRY])
 AM_CONDITIONAL([BLR_WIN_LEGACY], [test "x$blr_win_target" = "xwin95"])
 
-dnl  MS-DOS and the freestanding Windows runtime have no threads.
+dnl  MS-DOS, WASI and the freestanding Windows runtime have no threads.
 blr_threads=no
-if test "x$blr_is_dos" != "xyes" && test "x$blr_is_windows" != "xyes"; then
+if test "x$blr_is_dos" != "xyes" && test "x$blr_is_windows" != "xyes" &&
+   test "x$blr_is_wasi" != "xyes"; then
   AC_CACHE_CHECK([for __thread], [blr_cv_tls],
     [AC_LINK_IFELSE([AC_LANG_PROGRAM([[static __thread int blr_x;]],
                                      [[blr_x = 1; return blr_x - 1;]])],
@@ -351,6 +384,22 @@ if test "x$blr_is_windows" = "xyes"; then
   BLR_SHARED_DIR='$(bindir)'
   BLR_SHARED_LDFLAGS="-Wl,--out-implib,libbalrogg.dll.a"
   BLR_SHARED_LIBS='$(top_srcdir)/src/libbalrogg.def'
+elif test "x$blr_is_wasi" = "xyes"; then
+  if test "x$blr_plugin" = "xyes"; then
+    AC_MSG_ERROR([the 7-Zip codec needs a native host])
+  fi
+  BLR_PIC_CPPFLAGS="-DBLR_PLUGIN $BLR_WASI_CPPFLAGS"
+  BLR_PIC_CFLAGS="-fvisibility=hidden"
+  BLR_PIC_LDFLAGS="-mexec-model=reactor -Wl,--export-dynamic"
+  BLR_PIC_LDFLAGS="$BLR_PIC_LDFLAGS -Wl,--export=malloc -Wl,--export=free"
+  BLR_PIC_LDFLAGS="$BLR_PIC_LDFLAGS $BLR_WASI_LDFLAGS"
+  BLR_PIC_LIBS=
+  BLR_PLUGIN_FILE=
+  BLR_SHARED_FILE=libbalrogg.wasm
+  BLR_SHARED_LINK=
+  BLR_SHARED_DIR='$(libdir)'
+  BLR_SHARED_LDFLAGS=
+  BLR_SHARED_LIBS=
 else
   BLR_PIC_CFLAGS="-fPIC -fvisibility=hidden"
   BLR_PIC_LDFLAGS="-shared"
