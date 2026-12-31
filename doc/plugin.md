@@ -1,9 +1,10 @@
 # The BLR 7-Zip codec
 
 `balrogg.so` (`balrogg.dll` on Windows) adds the BLR method to 7-Zip. BLR finds
-Ogg Vorbis, Ogg Opus, Ogg Speex, MP3, module, Matroska and WebM files in its input and
-recompresses them with balrogg. Other data passes through unchanged, so BLR is
-normally followed by a general-purpose method such as LZMA2.
+Ogg Vorbis, Ogg Opus, Ogg Speex, MP3, module, Matroska, WebM and Wwise files in
+its input and recompresses them with balrogg. Other data passes through
+unchanged, so BLR is normally followed by a general-purpose method such as
+LZMA2.
 
 ```sh
 7z a -m0=BLR -m1=LZMA2 out.7z files/
@@ -63,13 +64,14 @@ Raw records hold at most 1 MiB. Coded records hold at most 256 MiB of input.
 | MP3 | six matching frame headers, or three after an ID3v2 tag | the last matching frame, and its APE and ID3v1 tags |
 | Modules | a valid header | computed from the header and tables |
 | Matroska, WebM | an EBML header, with a Vorbis or Opus track in the first 32 MiB | the last valid element |
+| Wwise | a RIFF or RIFX header and a Vorbis or Opus format chunk, also inside sound banks and packages | the length in the header |
 
 Files from 512 bytes to 256 MiB are encoded. Matroska files can have any length.
 They are split into pieces of about 16 MiB, each in its own record.
 
-A file is kept raw if its archive is not smaller. For Ogg, MP3 and Matroska, data
-that repeats within the file is not counted, because the next method can
-compress it.
+A file is kept raw if its archive is not smaller. For Ogg, MP3, Matroska and
+Wwise, data that repeats within the file is not counted, because the next
+method can compress it.
 
 The output does not depend on the number of threads.
 

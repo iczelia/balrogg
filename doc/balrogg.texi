@@ -65,7 +65,8 @@ Layer I and II), native and Ogg FLAC files, Theora video in Ogg files,
 MOD modules (ProTracker and compatible 31-sample modules, and 15-sample
 Soundtracker modules), Impulse Tracker IT modules, Scream Tracker 3 S3M
 modules and FastTracker 2 XM modules.  It also recompresses a Vorbis or
-Opus track in Matroska and WebM files.  Expanding an archive restores the
+Opus track in Matroska and WebM files, and Vorbis or Opus audio in Wwise
+files, sound banks and packages.  Expanding an archive restores the
 original bytes.
 
 Archives are typically 10-25% smaller than @file{.ogg} files, 9-15%
@@ -214,7 +215,8 @@ arguments itself.  On MS-DOS, batch mode replaces the extension and runs
 serially: @file{song.ogg} becomes @file{song.blr}, which expands to
 @file{song.ogg}, @file{song.opu} for Opus, @file{song.spx} for Speex,
 @file{song.mkv} for Matroska, @file{song.fla} for FLAC, @file{song.oga}
-for Ogg FLAC or @file{song.ogv} for Theora.
+for Ogg FLAC, @file{song.ogv} for Theora, or @file{song.wem},
+@file{song.bnk} or @file{song.pck} for Wwise.
 
 @node Environment
 @section Environment
@@ -330,6 +332,18 @@ MOD, IT, S3M and XM modules larger than 1 GiB are stored.
 In Matroska and WebM files, only the first Vorbis or Opus track is
 recompressed.  Tracks with content encodings (compression or encryption)
 are skipped.  Memory use does not depend on the size of the file.
+
+@section Wwise
+@cindex Wwise
+
+Wwise @file{.wem} files with Vorbis, Ogg Opus or Wwise Opus audio are
+recompressed, in either byte order and with every known layout of the
+Vorbis headers.  The other chunks are kept.  The file is held in memory.
+
+In sound banks (@file{.bnk}) and file packages (@file{.pck}), every
+embedded @file{.wem} file is recompressed on its own, and the rest is
+kept.  A @file{.wem} file that cannot be recompressed is kept as it is.
+Memory use depends on the largest embedded file.
 
 @node Library
 @chapter Library

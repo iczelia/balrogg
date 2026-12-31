@@ -40,7 +40,8 @@ make
 DOS batch mode replaces the extension and runs serially. `song.ogg` becomes
 `song.blr`, then expands to `song.ogg`, `song.opu` for Opus, `song.spx` for
 Speex, `song.mkv` for Matroska, `song.fla` for FLAC, `song.oga` for
-Ogg FLAC or `song.ogv` for Theora.
+Ogg FLAC, `song.ogv` for Theora, or `song.wem`, `song.bnk` or `song.pck` for
+Wwise.
 
 ## WebAssembly
 

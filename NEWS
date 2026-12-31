@@ -5,6 +5,8 @@ v1.9 (31-12-2026)
 - Archives of v1.8 cannot be read.
 - MPEG audio Layer I and II (MP1 and MP2), Ogg Speex, and Theora video in Ogg
   files, alone or with audio tracks.
+- Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
+  and file packages (.pck).
 - Archives keep the modification time, permissions and owner of the file, and
   decoding restores them.
 - The path - reads stdin or writes stdout. Input from a pipe is copied to a
