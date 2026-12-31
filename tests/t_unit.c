@@ -800,7 +800,10 @@ static u32 t_fbits(i32 v) {
 
 static void t_zvec(void) {
   i16 h[8], o[8];
+  i32 in[4], pw[4], fr[4], lim[4], u;
+  vec p, f, l;
   int i, j, bad = 0;
+  xt_rng r;
   xt_section_begin("MP3 vector kernels against IEEE single precision");
   for (i = -32768; i < 32768; i += 8) {
     Fj(8, h[j] = (i16) (i + j));
@@ -808,6 +811,21 @@ static void t_zvec(void) {
     Fj(8, bad += o[j] != (i32) (t_fbits(h[j]) >> 19) - (127 << 4));
   }
   CHECK(!bad, "v_lg16 differs from the float exponent at %d inputs", bad);
+  xt_seed(&r, 5);
+  bad = 0;
+  Fi(40000,
+    Fj(4,
+      u = (i32) xt_next(&r, 29) - 3 + (1 << (i % 29));
+      in[j] = j == 3 ? 1 + (i32) xt_next(&r, (1u << 28) + 1) : MAX(u, 1));
+    v_rsqrt(v_ld(in), &p, &f, &l);
+    v_st(pw, p);  v_st(fr, f);  v_st(lim, l);
+    Fj(4,
+      u32 q = (127u + 12) * (1u << 23) + (127u << 22) - (t_fbits(in[j]) >> 1);
+      i32 x = (i32) (q >> 23 & 255) - 127;
+      bad += pw[j] != (x < 0 ? 0 : 1 << x);
+      bad += fr[j] != (i32) (((q & 0x7fffff) | 0x800000) >> 9);
+      bad += lim[j] != (x > 14 ? 0 : 1 << (14 - x))));
+  CHECK(!bad, "v_rsqrt differs from the float reciprocal root %d times", bad);
 }
 
 static void t_mod_cell(u8 * c, u32 per, u32 smp, u32 eff, u32 par) {

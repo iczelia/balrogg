@@ -300,10 +300,8 @@ static INLINE vec v_lg32(vec a) {
 static INLINE void v_rsqrt(vec a, vec * pw, vec * fr, vec * lim) {
   int i;
   Fi(4,
-    i32 b = (i32) blr_ilog((u32) a.w[i]) - 1, x;
-    u32 f = (u32) (127 + b) << 23 | ((u32) a.w[i] << (31 - b) << 1 >> 9);
-    u32 r = (127u + 12) * (1u << 23) + (127u << 22) - (f >> 1);
-    x = (i32) (r >> 23) - 127;
+    u32 r = (127u + 12) * (1u << 23) + (127u << 22) - (v_fbits(a.w[i]) >> 1);
+    i32 x = (i32) (r >> 23 & 255) - 127;
     pw->w[i] = x < 0 ? 0 : 1 << x;
     fr->w[i] = (i32) (((r & 0x7fffff) | 0x800000) >> 9);
     lim->w[i] = x > 14 ? 0 : 1 << (14 - x));
