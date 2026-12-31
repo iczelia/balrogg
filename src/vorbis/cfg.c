@@ -17,7 +17,6 @@ typedef struct {
 } vcfg;
 
 #define VCFG_XC 0x8000
-#define VACM_S  0x80
 
 static const vcfg VCFGS[] = {
   { 109, 1, 1, 0, 0, 0 }, { 110, 1, 2, 0, 0, 0 }, { 111, 3, 2, 0, 0, 0 },
@@ -25,13 +24,12 @@ static const vcfg VCFGS[] = {
   { 130, 1, 12, 0, 0, 0 }, { 131, 1, 13, 0, 0, 0 }, { 132, 3, 13, 0, 0, 0 },
   { 133, 3, 14, 0, 0, 0 }, { 134, 3, 15, 0, 0, 0 }, { 139, 1, 18, 0, 0, 0 },
   { 141, 3, 19, 0, 0, 0 }, { 142, 3, 20, 0, 0, 0 }, { 154, 1, 21, 0, 0, 0 },
-  { 157, 3, 2, 4, 1, 0 },
   { 171, 0, -1, 0, 0, 1 }, { 172, 0, -1, 0, 0, 2 }, { 173, 0, -1, 0, 0, 10 },
   { 174, 0, -1, 0, 0, 26 }, { 176, 0, -1, 0, 0, 103 },
   { 191, 1, 1, 0, 0, 4487 }, { 192, 1, 2, 0, 0, 4487 },
   { 193, 0, -1, 0, 0, VCFG_XC + 12 }, { 194, 0, -1, 0, 0, VCFG_XC + 4 },
   { 195, 0, -1, 0, 0, VCFG_XC + 2 }, { 196, 0, -1, 0, 0, VCFG_XC + 1 },
-  { 197, 3, 2, VACM_S + 4, 1, 0 }
+  { 197, 3, 2, 1, 1, 0 }
 };
 #define VB_NCFG ((int) ARRAY_LEN(VCFGS))
 
@@ -47,7 +45,7 @@ int vb_config(int i) { return i >= 0 && i < VB_NCFG ? VCFGS[i].id : 0; }
 
 int vb_config_acm(int n) {
   const vcfg * c = cfg_find(n);
-  return c && c->acm && !(c->acm & VACM_S);
+  return c && c->acm;
 }
 
 int vb_config_tune(int n, vb_tune * t) {
@@ -55,10 +53,7 @@ int vb_config_tune(int n, vb_tune * t) {
   FATAL_UNLESS(c != NULL, "vorbis: no configuration %d", n);
   if (c->pre >= 0) vb_tune_preset(t, c->pre);
   else vb_tune_default(t);
-  if (c->acm) {
-    t->x |= VB_TX_ACM;
-    if (c->acm & VACM_S) t->x4 = VB_T4_ACMS;
-  }
+  if (c->acm) t->x |= VB_TX_ACM;
   if (c->zc & VCFG_XC) t->x4 = (u8) (VB_T4_XC | (c->zc & 0x7F) << 1);
   else if (c->zc) {
     t->x3 = (u8) (VB_T3_ZC | ((c->zc - 1) & 0x7F) << 1);

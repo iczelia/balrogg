@@ -555,13 +555,12 @@ void xt_run_layers(void) {
       Fi(6,
         int lev = vb_config_tune(CFG[i], &t);
         t_audio(*p, &f, &t, lev, i & 1)); }
-    { int lev = vb_config_tune(157, &t);  t_audio(*p, &f, &t, lev, 1); }
     { static const int CFG[] = { 193, 194, 195, 196, 197 };
       Fi(5,
         int lev = vb_config_tune(CFG[i], &t);
         t_audio(*p, &f, &t, lev, i & 1)); }
     xt_section_begin("classword rule");
-    { int lev = vb_config_tune(157, &t);
+    { int lev = vb_config_tune(197, &t);
       sz a, b;
       t.x2 &= (u8) ~VB_T2_RULE;  a = t_audio(*p, &f, &t, lev, 0);
       t.x2 |= VB_T2_RULE;  b = t_audio(*p, &f, &t, lev, 0);

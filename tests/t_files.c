@@ -206,7 +206,7 @@ static void t_acm(void) {
   xt_section_begin("ACM round trip");
   Fi(2,
     const char * in = xt_fixture(xt_data, VB[i]);
-    vb_pack(in, arc, 157);  vb_unpack(arc, out);
+    vb_pack(in, arc, 197);  vb_unpack(arc, out);
     CHECK(xt_same_file(in, out), "%s: not lossless with ACM", VB[i]);
     xt_trace("%-24s %8ld -> %8ld (ACM)", VB[i], xt_file_size(in),
              xt_file_size(arc)));
