@@ -38,8 +38,6 @@ static u32 ftree(mx * m, u32 * t, u32 tn, u32 v, u32 n) {
   return ptree(m, t, tn, FLIM, v, n);
 }
 
-static u32 raw(const u8 * c) { return rd32be(c); }
-
 void pat_fast(mx * m) {
   const mod_lay * L = &m->L;
   const sz rowc = (sz) L->ch, patc = rowc * MOD_ROWS;
@@ -59,7 +57,7 @@ void pat_fast(mx * m) {
        qk = pr != NOC && up != NOC ? up : l1;
     int sr = pr != NOC ? 0 : up != NOC ? 1 : 2;
     u32 pv = pk != NOC ? cv[pk] : 0, qv = qk != NOC ? cv[qk] : 0,
-        v = src ? raw(src) : 0,
+        v = src ? rd32be(src) : 0,
         l1v = l1 != NOC ? cv[l1] : 0, per = 0, sym = 0, smp = 0, eff = 0,
         par = 0;
     u8 b[4];
@@ -101,7 +99,7 @@ void pat_fast(mx * m) {
       else par = ftree(m, z->prt[eff], 512, par, 256);
       b[0] = (u8) ((smp & 0xF0) | per >> 8);  b[1] = (u8) per;
       b[2] = (u8) ((smp & 15) << 4 | eff);  b[3] = (u8) par;
-      v = raw(b);
+      v = rd32be(b);
     }
     b[0] = (u8) (v >> 24);  b[1] = (u8) (v >> 16);  b[2] = (u8) (v >> 8);
     b[3] = (u8) v;
