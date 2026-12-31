@@ -341,6 +341,17 @@ static void t_batch(void) {
 }
 
 #ifdef XT_POSIX
+static int plain_mode(void) {
+  mode_t u = umask(0);
+  umask(u);
+  return (int) (0666 & ~u);
+}
+
+static int file_mode(const char * path) {
+  struct stat st;
+  return stat(path, &st) ? -1 : (int) (st.st_mode & 07777);
+}
+
 static int temporaries(void) {
   DIR * d = opendir(".");
   struct dirent * e;
@@ -349,6 +360,19 @@ static int temporaries(void) {
   while ((e = readdir(d))) if (strstr(e->d_name, ".blr-tmp.")) n++;
   closedir(d);
   return n;
+}
+
+static int temp_mode(void) {
+  DIR * d = opendir(".");
+  struct dirent * e;
+  struct stat st;
+  int m = -1;
+  if (!d) return -1;
+  while ((e = readdir(d)))
+    if (strstr(e->d_name, ".blr-tmp.") && !stat(e->d_name, &st))
+      m = (int) (st.st_mode & 07777);
+  closedir(d);
+  return m;
 }
 
 static pid_t encode_bg(const char * fx, const char * arc, int ignore) {
@@ -373,15 +397,19 @@ static int temp_seen(pid_t c, int * st) {
 }
 
 static void t_interrupt(const char * fx, const char * arc) {
-  int st, seen;
+  int st, seen, md = -1;
   pid_t c;
   xt_unlink(arc);
   if ((c = encode_bg(fx, arc, 0)) < 0) {
     CHECK(0, "fork for the interrupt check");  return;
   }
   if ((seen = temp_seen(c, &st)) > 0) {
-    kill(c, SIGINT);
+    kill(c, SIGSTOP);
+    md = temp_mode();
+    kill(c, SIGINT);  kill(c, SIGCONT);
     while (waitpid(c, &st, 0) < 0) {}
+    CHECK(md < 0 || !(md & 077),
+          "the temporary output is private until its mode is set");
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGINT,
           "SIGINT still ends an encode");
     CHECK(temporaries() == 0 && xt_file_size(arc) < 0,
@@ -1008,6 +1036,54 @@ static void dash_kept(const char * in) {
   xt_unlink(keep);  xt_unlink(arc);  xt_unlink(log);  xt_rmdir(td);
 }
 
+static void stdin_private(const char * in) {
+  struct timespec ms = { 0, 1000000L };
+  const char * td = xt_tmp("pv.dir"), * arc = xt_tmp("pv.blr");
+  const char * back = xt_tmp("pv.out"), * log = xt_tmp("pv.log");
+  char args[8192], name[4200];
+  int fd[2], st = 0, i, md = -1, plain = plain_mode();
+  void (* pipe_was)(int);
+  sz n;
+  u8 * b = slurp(in, &n);
+  pid_t p;
+  xt_mkdir(td);  xt_unlink(arc);
+  if (pipe(fd)) { CHECK(0, "a pipe for stdin");  xfree(b);  return; }
+  fflush(stdout);  fflush(stderr);
+  if (!(p = fork())) {
+    int e = open("/dev/null", O_WRONLY);
+    dup2(fd[0], 0);  close(fd[0]);  close(fd[1]);
+    if (e >= 0) dup2(e, 2);
+    setenv("TMPDIR", td, 1);
+    execl(xt_binary, xt_binary, "-2", "e", "-", arc, (char *) NULL);
+    _exit(127);
+  }
+  close(fd[0]);
+  for (i = 0; p > 0 && i < 20000 && md < 0; i++) {
+    DIR * d = opendir(td);
+    struct dirent * e;
+    struct stat s;
+    while (d && (e = readdir(d)))
+      if (e->d_name[0] == '.' && strstr(e->d_name, ".blr-tmp.")) {
+        snprintf(name, sizeof name, "%s/%s", td, e->d_name);
+        if (!stat(name, &s)) md = (int) (s.st_mode & 07777);
+      }
+    if (d) closedir(d);
+    if (md < 0) nanosleep(&ms, NULL);
+  }
+  pipe_was = signal(SIGPIPE, SIG_IGN);
+  if (p > 0 && write(fd[1], b, n) != (ssize_t) n) md = 0777;
+  close(fd[1]);
+  signal(SIGPIPE, pipe_was);
+  if (p > 0) while (waitpid(p, &st, 0) < 0) {}
+  CHECK(md >= 0 && !(md & 077), "the copy of stdin is private");
+  CHECK(WIFEXITED(st) && !WEXITSTATUS(st) && file_mode(arc) == plain &&
+        !dir_files(td), "an archive of stdin takes the default mode");
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, back);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(in, back) &&
+        file_mode(back) == plain, "the archive of stdin decodes");
+  xfree(b);  xt_rmdir(td);
+  xt_unlink(arc);  xt_unlink(back);  xt_unlink(log);
+}
 #endif
 
 static void t_checksum(void) {
@@ -2375,6 +2451,7 @@ static void t_special(void) {
   dash_kept(in);
   stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
   std_paths(xt_fixture(xt_data, "chain3.ogg"));
+  stdin_private(xt_fixture(xt_data, "chain3.ogg"));
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
 #endif
 }
@@ -2441,6 +2518,20 @@ static void t_details(void) {
   snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && mtime_is(out, 1000000000, 0),
         "without stored details the output takes the time of the archive");
+  { u8 * c;
+    a = slurp(arc, &n);  c = xmalloc(n + 12);
+    memcpy(c, a, ARC_HDRMIN);  c[ARC_AT_META] = FM_TIME;
+    wr64le(c + ARC_HDRMIN, 1234567890);  wr32le(c + ARC_HDRMIN + 8, 0);
+    memcpy(c + ARC_HDRMIN + 12, a + ARC_HDRMIN, n - ARC_HDRMIN);
+    xt_spew(arc, c, n + 12);  xfree(c);  xfree(a); }
+  chmod(arc, 0600);  xt_unlink(out);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(in, out) &&
+        mtime_is(out, 1234567890, (unsigned) plain_mode()),
+        "a stored time without a mode leaves the default mode");
+  xt_unlink(out);
+  snprintf(args, sizeof args, "-n d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && file_mode(out) == plain_mode(),
+        "-n gives the output the default mode");
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 #endif
 }

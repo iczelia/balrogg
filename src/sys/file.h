@@ -61,7 +61,7 @@ void bf_close(blr_file * f);
 blr_file * bf_scratch(const char * out);
 char * bf_temp(void);
 int bf_inorder(const blr_file * f);
-int bf_create_new(const char * path);
+int bf_create_new(const char * path, int priv);
 void bf_flush(blr_file * f);
 void bf_window(blr_file * f, sz at);
 void bf_read(blr_file * f, sz at, void * out, sz n);

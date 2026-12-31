@@ -307,7 +307,7 @@ static unsigned long tmp_seed(const char * out) {
   return s;
 }
 
-static char * tmp_open(const char * out) {
+static char * tmp_open(const char * out, int priv) {
   static unsigned long k;
   const char * base = base_of(out);
   sz dn = (sz) (base - out), bn = strlen(base);
@@ -327,7 +327,7 @@ static char * tmp_open(const char * out) {
     snprintf(t + dn, bn + 24, ".%.*s.blr-tmp.%06lx", (int) bn, base,
              (k >> 8) & 0xFFFFFF);
 #endif
-    if ((r = bf_create_new(t)) > 0) return t;
+    if ((r = bf_create_new(t, priv)) > 0) return t;
     if (r < 0) break;
   }
   xfree(t);
@@ -447,7 +447,7 @@ static char * spool(const char * in) {
   char * p = xmalloc(n + 8), * t;
   memcpy(p, d, n);  strcpy(p + n, "/stdin");
   tmp_busy = 1;
-  live_spool = t = tmp_open(p);
+  live_spool = t = tmp_open(p, 1);
   tmp_busy = 0;
   xfree(p);
   if (!t) {
@@ -491,17 +491,27 @@ static int do_one(int enc, const char * in, const char * out,
   return rc;
 }
 
+static void plain_mode(fmeta * m) {
+#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+  mode_t u = umask(0);
+  umask(u);
+  m->mode = (u32) (0666 & ~u);  m->has |= FM_MODE;
+#else
+  (void) m;
+#endif
+}
+
 static int do_out(int enc, const char * in, const char * out, int level,
                   fmeta * m) {
   char * t;
-  int rc;
+  int rc, priv = (m->has & FM_MODE) != 0;
   if (bf_special(out)) return run_one(enc, in, out, level, 0, m);
   if (!blr_force && exists(out)) {
     fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
     return BLR_EXIT_IO;
   }
   tmp_busy = 1;
-  live_tmp = t = tmp_open(out);
+  live_tmp = t = tmp_open(out, priv);
   tmp_busy = 0;
 #if !defined(BLR_WIN32)
   if (tmp_sig) raise(tmp_sig);
@@ -512,6 +522,7 @@ static int do_out(int enc, const char * in, const char * out, int level,
     return BLR_EXIT_IO;
   }
   rc = run_one(enc, in, t, level, 1, m);
+  if (!rc && priv && !(m->has & FM_MODE)) plain_mode(m);
   if (!rc && m->has && bf_meta_set(t, m))
     fprintf(stderr, "balrogg: cannot set the time or mode of %s\n", out);
   if (!rc) {

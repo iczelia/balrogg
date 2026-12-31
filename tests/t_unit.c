@@ -33,6 +33,11 @@
 #include <unistd.h>
 #define T_FORK 1
 #endif
+#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+#include <sys/stat.h>
+#include <unistd.h>
+#define T_MODES 1
+#endif
 #if defined(BLR_REGION_CHECK) || defined(__SANITIZE_ADDRESS__)
 #define T_RGWRITES 1
 #elif defined(__has_feature)
@@ -348,6 +353,32 @@ static void t_file_windows(void) {
   bf_close(f);  xfree(expected);  xfree(actual);
   xt_unlink(path);  xt_unlink(path2);
 }
+
+#ifdef T_MODES
+static int private_path(const char * path) {
+  struct stat st;
+  return path && !stat(path, &st) && !(st.st_mode & 077);
+}
+
+static int temps_body(void * p) {
+  blr_file * f = bf_scratch(xt_tmp("scratch.out"));
+  int * ok = p;
+  ok[0] = private_path(bf_temp());
+  ok[1] = private_path(f->tmp);
+  bf_close(f);
+  return 0;
+}
+
+static void t_temps(void) {
+  blr_op o;
+  int ok[2] = { 0, 0 };
+  xt_section_begin("temporary files");
+  blr_op_init(&o, 0);
+  CHECK(!blr_op_run(&o, temps_body, ok) && ok[0] && ok[1],
+        "temporary and scratch files are private");
+  blr_op_free(&o);
+}
+#endif
 
 static void t_chunks(void) {
   const char * path = xt_tmp("chunks.blr");
@@ -1410,6 +1441,9 @@ void xt_run_unit(void) {
   blr_no_mmap = 1;
   t_mapping();  t_file_windows();
   blr_no_mmap = 0;
+#ifdef T_MODES
+  t_temps();
+#endif
   t_region();
 #ifdef T_FORK
   t_region_dies();

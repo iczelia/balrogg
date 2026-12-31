@@ -692,16 +692,17 @@ void bf_close(blr_file * f) {
 
 int bf_inorder(const blr_file * f) { return f->pipe || f->seq; }
 
-int bf_create_new(const char * path) {
+int bf_create_new(const char * path, int priv) {
 #ifdef BLR_WIN32
   HANDLE h = blr_win_open(path, GENERIC_WRITE, 0, CREATE_NEW,
                           FILE_ATTRIBUTE_NORMAL);
+  (void) priv;
   if (h == INVALID_HANDLE_VALUE)
     return GetLastError() == ERROR_FILE_EXISTS ? 0 : -1;
   CloseHandle(h);
   return 1;
 #else
-  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
+  int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, priv ? 0600 : 0666);
   if (fd < 0) return errno == EEXIST ? 0 : -1;
   close(fd);
   return 1;
@@ -740,7 +741,7 @@ static char * temp_new(const char * dir, sz dn, const char * seed) {
 #else
     snprintf(t + dn, cap - dn, ".balrogg-%06lx.tmp", (k >> 8) & 0xFFFFFF);
 #endif
-    if ((r = bf_create_new(t)) != 0) break;
+    if ((r = bf_create_new(t, 1)) != 0) break;
   }
   if (r > 0) return t;
   xfree(t);
