@@ -36,8 +36,6 @@ typedef struct {
   struct ist * z;
 } ix;
 
-static int rc_cb(void * ctx, int bit, u32 p0) { return mx_bit(ctx, bit, p0); }
-
 static int spend(ix * x, uint64_t len) {
   if (!x->b.dec) return 0;
   if (len > x->room) return -1;
@@ -49,7 +47,7 @@ static void aq(mx * m) {
   if (m->q) return;
   m->q = acm_new(ACM_VLITE | ACM_APMS);
   m->d = acm_d(m->q);
-  acm_bind(m->q, rc_cb, m);
+  acm_bind(m->q, mx_code, m);
   acm_class(m->q, TI_NUM, ACM_EAPM, 0);
   acm_class(m->q, TI_STR, ACM_EAPM, 0);
   acm_class(m->q, TI_GAP, ACM_EAPM, 0);

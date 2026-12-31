@@ -55,8 +55,6 @@ int mod_config(int cfg) {
   return cfg >= 0 && cfg < NCFG && CFG[cfg].pe != PE_NONE;
 }
 
-static int rc_cb(void * ctx, int bit, u32 p0) { return mx_bit(ctx, bit, p0); }
-
 static u32 num(mx * m, u32 v, u32 n, int f, acm_h c0, acm_h c1, acm_h c2) {
   acm_dec * d = m->d;
   d->cx[0] = PH2(f, 0);  d->cx[1] = PH3(f, 1, c0);  d->cx[2] = PH3(f, 2, c1);
@@ -229,7 +227,7 @@ static void init(mx * m, int dec, u8 * h, int cfg) {
   m->dec = dec;  m->h = h;  m->cf = &CFG[cfg - MOD_CFG0];
   m->q = acm_new(ACM_VLITE | ACM_APMS);
   m->d = acm_d(m->q);
-  acm_bind(m->q, rc_cb, m);
+  acm_bind(m->q, mx_code, m);
   acm_class(m->q, T_HDR, ACM_EAPM, 0);
   acm_class(m->q, T_KIND, ACM_EAPM, 0);
   acm_class(m->q, T_SNUM, ACM_EAPM, 0);

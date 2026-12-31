@@ -63,6 +63,10 @@ static INLINE int mx_bit(mx * m, int bit, u32 p0) {
   return bit;
 }
 
+static INLINE int mx_code(void * ctx, int bit, u32 p0) {
+  return mx_bit(ctx, bit, p0);
+}
+
 typedef struct { u32 lo, rg, cd;  int cy; } lrc;
 
 static INLINE void lnorm(mx * m, lrc * c, const int dec) {
