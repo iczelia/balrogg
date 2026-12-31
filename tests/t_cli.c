@@ -2704,6 +2704,86 @@ static void t_matroska(void) {
   xt_unlink(log);
 }
 
+static void t_wwise(void) {
+  static const char * const NAMES[] = {
+    "ww34.wem", "ww38.wem", "ww44.wem", "ww48.wem", "ww48x.wem", "ww53.wem",
+    "ww56.wem", "ww56t.wem", "ww62.wem", "ww62x.wem", "wwogg.wem", "wwop2.wem",
+    "wwop6.wem", "wwbank.bnk", "wwpack.pck"
+  };
+  static const u8 PCM[44] = {
+    'R', 'I', 'F', 'F', 36, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
+    16, 0, 0, 0, 1, 0, 1, 0, 0x44, 0xAC, 0, 0, 0x88, 0x58, 1, 0, 2, 0, 16, 0,
+    'd', 'a', 't', 'a', 0, 0, 0, 0
+  };
+  const char * arc = xt_tmp("wem.blr"), * arc2 = xt_tmp("wem2.blr");
+  const char * out = xt_tmp("wem.out"), * bad = xt_tmp("wembad.wem");
+  const char * log = xt_tmp("wem.log");
+  char args[8192];
+  int i, k;
+  xt_section_begin("cli wwise");
+  Fi((int) ARRAY_LEN(NAMES),
+    const char * fx = xt_fixture(xt_data, NAMES[i]);
+    u8 * b;
+    sz n;
+    xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
+    snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", fx, arc);
+    if (xt_run(args, log)) { CHECK(0, "%s encodes", NAMES[i]);  continue; }
+    CHECK(xt_file_size(arc) < xt_file_size(fx), "%s: the archive is smaller",
+          NAMES[i]);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
+          "%s round-trips", NAMES[i]);
+    snprintf(args, sizeof args, "--verify -2 e \"%s\" \"%s\"", fx, arc2);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
+          "%s: --verify passes and the archive is the same", NAMES[i]);
+    b = slurp(fx, &n);
+    for (k = 0; k < 8; k++) {
+      sz cut = k < 3 ? n * (sz) (k + 1) / 4 : n;
+      sz at = k < 6 ? n / 9 * (sz) (k + 1) : (sz) (k - 6) * 20 + 22;
+      int rc;
+      if (k >= 3 && at < n) b[at] ^= 0x21;
+      xt_spew(bad, b, cut);
+      if (k >= 3 && at < n) b[at] ^= 0x21;
+      xt_unlink(arc2);  xt_unlink(out);
+      snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", bad, arc2);
+      rc = xt_run(args, log);
+      if (rc == 0) {
+        snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc2, out);
+        CHECK(xt_run(args, log) == 0 && xt_same_file(bad, out),
+              "%s damaged (%d) round-trips", NAMES[i], k);
+      } else CHECK(rc == BLR_EXIT_REFUSED, "%s damaged (%d): exit %d",
+                   NAMES[i], k, rc);
+    }
+    xfree(b);
+    b = slurp(arc, &n);
+    for (k = 0; k < 6; k++) {
+      sz at = 23 + (n - 24) / 6 * (sz) k;
+      int rc;
+      if (k < 2) xt_spew(bad, b, k ? n - 1 : n / 2);
+      else { b[at] ^= 0x10;  xt_spew(bad, b, n);  b[at] ^= 0x10; }
+      xt_unlink(out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
+      rc = xt_run(args, log);
+      CHECK((rc == BLR_EXIT_REFUSED && xt_file_size(out) < 0) ||
+            (rc == 0 && xt_same_file(fx, out)),
+            "%s: damaged archive (%d): exit %d", NAMES[i], k, rc);
+    }
+    xfree(b));
+  xt_spew(bad, PCM, sizeof PCM);
+  xt_unlink(arc2);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", bad, arc2);
+  CHECK(xt_run(args, log) == BLR_EXIT_REFUSED && xt_file_size(arc2) < 0,
+        "a PCM WAVE file is refused");
+  memcpy(args, "BKHD", 4);
+  Fi(60, args[4 + i] = (char) (i * 37 + 11));
+  xt_spew(bad, (const u8 *) args, 64);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", bad, arc2);
+  CHECK(xt_run(args, log) == BLR_EXIT_REFUSED && xt_file_size(arc2) < 0,
+        "a sound bank without Wwise audio is refused");
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(bad);
+  xt_unlink(log);
+}
+
 static sz vint_len(u8 c) {
   sz w = 1;
   while (w <= 8 && !(c & (0x80 >> (w - 1)))) w++;
@@ -2829,4 +2909,5 @@ void xt_run_cli(void) {
   t_verify();
   t_matroska();
   t_matroska_long();
+  t_wwise();
 }

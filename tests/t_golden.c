@@ -16,6 +16,7 @@
 #include "fmt/arc.h"
 #include "fmt/ogg.h"
 #include "fmt/mkv.h"
+#include "fmt/wem.h"
 #include "sys/crc.h"
 #include "vorbis/vorbis.h"
 #include "opus/opus.h"
@@ -35,13 +36,14 @@
 enum {
   GT_KIND, GT_VORBIS, GT_OPUS, GT_SPEEX, GT_MP3, GT_MP3E, GT_MP2, GT_FLAC,
   GT_FLACK, GT_MOD, GT_SMP, GT_S16, GT_ST, GT_THEORA, GT_MKV, GT_OGG,
-  GT_SEC, GT_MP3Z, GT_OPT, GT_VBT, GT_N
+  GT_SEC, GT_MP3Z, GT_OPT, GT_VBT, GT_WEM, GT_N
 };
 
 static const char * const GT_NAME[GT_N] = {
   "kind", "vorbis", "opus", "speex", "mp3", "mp3-engine", "mp2", "flac",
   "flac-container", "mod", "sample", "sample16", "it-header", "theora",
-  "matroska", "ogg", "ogg-section", "mp3-size", "opus-size", "vorbis-size"
+  "matroska", "ogg", "ogg-section", "mp3-size", "opus-size", "vorbis-size",
+  "wwise"
 };
 
 enum { GM_Z = 3, GM_SYM = 5 };
@@ -52,6 +54,7 @@ enum { GG_CHAIN, GG_EXTEND, GG_CAT, GG_ID3, GG_HEAD, GG_CUT };
 #define GI_MAX    384
 #define GP_EXT    17
 #define GP_INNER  1
+#define GB_EXT    25
 #define GZ_BIG    262144
 #define GOLD_LIST "golden.lst"
 #define GOLD_STEP 0x9E3779B1u
@@ -76,7 +79,10 @@ static const struct { const char * name;  int level; } COVER[] = {
   { "op_silk.opus", 18 }, { "op_cut.opus", 17 },
   { "celt_st_96k_60ms.opus", 17 }, { "hyb_mono_40k.opus", 17 },
   { "flooralt.ogg", 17 }, { "chain_cont.ogg", 16 }, { "th_flac.ogv", 17 },
-  { "fl_id3.flac", 10 }, { "fl_192.flac", 10 }, { "mp_crc.mp3", 3 }
+  { "fl_id3.flac", 10 }, { "fl_192.flac", 10 }, { "mp_crc.mp3", 3 },
+  { "ww34.wem", 8 }, { "ww38.wem", 8 }, { "ww44.wem", 8 }, { "ww48x.wem", 8 },
+  { "ww56.wem", 8 }, { "ww62.wem", 8 }, { "wwogg.wem", 8 }, { "wwop6.wem", 8 },
+  { "wwbank.bnk", 8 }, { "wwpack.pck", 8 }
 };
 
 static const struct {
@@ -185,6 +191,33 @@ static void ids_piece(const u8 * b, sz n, gids * s, int depth) {
     ids_arc(b + ph + (sz) (raw + rcn), n - ph - (sz) (raw + rcn), s, depth + 1);
 }
 
+static void ids_wem(const u8 * b, sz n, const arc_head * h, gids * s,
+                    int depth) {
+  uint64_t raw, rcn;
+  sz ph = h->len + GP_EXT;
+  gid_add(s, GT_WEM, h->a << 4 | (h->b & (WEM_FMOD | WEM_FST)));
+  if (n < ph || (raw = rd64le(b + h->len + 1)) > n - ph ||
+      (rcn = rd64le(b + h->len + 9)) > n - ph - raw) {
+    s->bad = 1;  return;
+  }
+  ids_arc(b + ph + (sz) (raw + rcn), n - ph - (sz) (raw + rcn), s, depth + 1);
+}
+
+static void ids_bnk(const u8 * b, sz n, sz at, gids * s, int depth) {
+  uint64_t len, raw, rcn;
+  while (at < n) {
+    if (n - at < 8 + GB_EXT || (len = rd64le(b + at)) > n - at - 8 ||
+        len < GB_EXT || (raw = rd64le(b + at + 17)) > len - GB_EXT ||
+        (rcn = rd64le(b + at + 25)) > len - GB_EXT - raw) {
+      s->bad = 1;  return;
+    }
+    if (b[at + 8])
+      ids_arc(b + at + 8 + GB_EXT + (sz) (raw + rcn),
+              (sz) (len - GB_EXT - raw - rcn), s, depth + 1);
+    at += 8 + (sz) len;
+  }
+}
+
 static sz ids_nested(const u8 * b, sz n, sz at, gids * s, int depth,
                      int piece) {
   uint64_t len;
@@ -234,6 +267,11 @@ static void ids_arc(const u8 * b, sz n, gids * s, int depth) {
     while (at < n) at = ids_nested(b, n, at, s, depth, 1);
     break;
   case ARC_KMKVP: ids_piece(b, n, s, depth);  break;
+  case ARC_KWEM: ids_wem(b, n, &h, s, depth);  break;
+  case ARC_KBNK:
+    gid_add(s, GT_WEM, 0x100 | h.a);
+    ids_bnk(b, n, at, s, depth);
+    break;
   }
 }
 
@@ -270,6 +308,11 @@ static void ids_expected(gids * s) {
   Fi(ARC_KN - 1, gid_add(s, GT_KIND, i + 1));
   gid_add(s, GT_FLACK, FLAC_NATIVE);  gid_add(s, GT_FLACK, FLAC_OGG);
   gid_add(s, GT_MKV, MKV_VORBIS);  gid_add(s, GT_MKV, MKV_OPUS);
+  gid_add(s, GT_WEM, WEM_OGG << 4);  gid_add(s, GT_WEM, WEM_OPUS << 4);
+  gid_add(s, GT_WEM, 0x101);  gid_add(s, GT_WEM, 0x102);
+  Fi(WS_AOTUV, gid_add(s, GT_WEM, WEM_VORBIS << 4 | i));
+  gid_add(s, GT_WEM, WEM_VORBIS << 4 | WEM_FMOD | WS_STD);
+  gid_add(s, GT_WEM, WEM_VORBIS << 4 | WEM_FMOD | WS_AOTUV);
   gid_add(s, GT_SEC, OGG_VORBIS);  gid_add(s, GT_SEC, OGG_SPEEX);
   gid_add(s, GT_OGG, 1);  gid_add(s, GT_OGG, 2);  gid_add(s, GT_OGG, 4);
   Fi(2, gid_add(s, GT_MP3Z, i));

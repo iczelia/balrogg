@@ -39,7 +39,8 @@ static const char * const NAMES[] = {
   "mux_vv.ogg", "mux_vo_chain.ogg", "theora_vorbis_opus.ogv",
   "mono8_ff12.flac", "id3_tags_st.flac", "id3:ms_ff.flac", "st_ogg.oga",
   "th_420.ogv", "th_flac.ogv",
-  "sp_nb.spx", "sp_vbr.spx", "mux_vs.ogg", "th_speex.ogv"
+  "sp_nb.spx", "sp_vbr.spx", "mux_vs.ogg", "th_speex.ogv", "ww62.wem",
+  "wwop2.wem", "wwbank.bnk"
 };
 #define N (sizeof NAMES / sizeof *NAMES)
 

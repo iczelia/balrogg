@@ -279,6 +279,35 @@ static void t_matroska(const char * data) {
   free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
+static void t_wwise(const char * data) {
+  static const char * const W[] = { "wwpack.pck", "ww62x.wem", "wwop6.wem" };
+  buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
+  buf c = { NULL, 0, 0 };
+  char path[4096], msg[256];
+  size_t i, k;
+  int e;
+  for (i = 0; i < sizeof W / sizeof *W; i++) {
+    buf f;
+    snprintf(path, sizeof path, "%s/%s", data, W[i]);
+    f = load(path);
+    if (!f.b) { CHECK(0, "%s loads", path);  return; }
+    for (k = rnd() % 3000; k; k--) { unsigned char x = (unsigned char) rnd();  put(&in, &x, 1); }
+    put(&in, f.b, f.n);
+    free(f.b);
+  }
+  e = code(1, &in, &a, 1, 2, 65536, msg);
+  CHECK(e == BLRF_OK && a.n < in.n, "a stream with Wwise files encodes: %s",
+        msg);
+  CHECK(n_coded == 4, "the Wwise files in a package are coded (%lu)", n_coded);
+  e = code(1, &in, &b, 4, 2, 999, msg);
+  CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
+        "four threads and small inputs give the same Wwise frame");
+  e = code(0, &a, &c, 3, 2, 1 << 16, msg);
+  CHECK(e == BLRF_OK && c.n == in.n && !memcmp(c.b, in.b, in.n),
+        "the Wwise frame decodes: %s", msg);
+  free(in.b);  free(a.b);  free(b.b);  free(c.b);
+}
+
 static void t_budget(const char * data) {
   buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
   buf c = { NULL, 0, 0 };
@@ -498,6 +527,7 @@ int main(int argc, char ** argv) {
   t_edges();
   t_stored(data);
   t_matroska(data);
+  t_wwise(data);
   t_budget(data);
   t_reserve(data);
   t_golden(data, getenv("BLR_TEST_REGRESS"));
