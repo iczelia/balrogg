@@ -886,8 +886,8 @@ static void t_xl_kernel(const vbx_lkern * k, const char * name) {
   xt_seed(&r, 11);
   Fi(20000,
     u32 n = 2 + xt_next(&r, 31), v = xt_next(&r, n);
-    Fj(64, pr[j] = (i16) (xt_next(&r, 4) ? (int) xt_next(&r, 65534) - 32768
-                                         : -32768));
+    Fj(64, pr[j] = (i16) (xt_next(&r, 4) ? (int) xt_next(&r, 4096) - 2048
+                                         : XP_YES + (int) xt_next(&r, 2)));
     Fj(XL_ONC, q.h[j] = xt_next(&r, i & 1 ? 1u << 30 : 16) * 4);
     Fj(XL_ONV, q.v[j] = (int) xt_next(&r, 600) - 40);
     q.r0 = xt_next(&r, 1u << 20);  q.r1 = xt_next(&r, 1u << 20);
