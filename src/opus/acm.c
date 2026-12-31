@@ -27,12 +27,11 @@ enum {
 #define SP_ALL 0x1FFFFFFu
 #define SP_FS  0xB1BF57u
 #define SP_9   0xB13214u
-#define SP_7   0xA03214u
 
 typedef struct { u32 eng;  u8 cap[D_N];  u32 spm; } opt;
 #define OE(ty, e) ((u32) (e) << 2 * (ty))
 static const opt OPT[] = {
-  [0] = { 0, { 0 }, 0 }, [3] = { 0, { 0 }, SP_7 },
+  [0] = { 0, { 0 }, 0 },
   [4] = { OE(D_GEN, ACM_ELITE) | OE(D_COARSE, ACM_ELITE),
           { 0, 0, 8, 0, 8, 8 }, SP_9 }
 };
