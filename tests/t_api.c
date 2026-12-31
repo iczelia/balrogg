@@ -320,6 +320,8 @@ static void t_errors(void) {
   CHECK(blr_new(&o) == NULL, "level 0 is refused");
   o.level = 21;
   CHECK(blr_new(&o) == NULL, "level 21 is refused");
+  o.level = 2;  o.size = 0;
+  CHECK(blr_new(&o) == NULL, "options without a size are refused");
 }
 
 static void t_verify(void) {

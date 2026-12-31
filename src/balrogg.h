@@ -49,7 +49,9 @@ enum {
   BLR_KIND_ARCHIVE = 16
 };
 
+/*  New fields are only appended; blr_options_default sets size.  */
 typedef struct {
+  size_t size;         /* sizeof (blr_options) */
   int level;           /* 1 to 20, default 8 */
   size_t memory_mib;   /* limit per call, 0 for none, default 2048 */
   int verify;          /* check each new archive, default 0 */

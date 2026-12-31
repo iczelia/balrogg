@@ -35,3 +35,7 @@ blr_encode_packets(h, BLR_KIND_OPUS, head, &head_len, 1,
 blr_decode_packets(h, arc, n, &kind, &headers, &header_lens, &nheaders,
                    &out, &out_lens, &out_count);
 ```
+
+Set `size` with `blr_options_default` before changing fields of
+`blr_options`. Later versions only append fields, and `blr_new` uses the
+defaults for fields past `size`.

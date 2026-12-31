@@ -19,6 +19,7 @@
 #include "sys/file.h"
 #include "fmt/arc.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 
 struct blr {
@@ -31,20 +32,27 @@ struct blr {
 #define IN_NAME "input"
 #define OUT_NAME "output"
 
+#define OPT_V1 (offsetof(blr_options, verify) + sizeof (int))
+
 void blr_options_default(blr_options * opt) {
   memset(opt, 0, sizeof *opt);
-  opt->level = 8;  opt->memory_mib = BLR_MEMCAP_MB;
+  opt->size = sizeof *opt;  opt->level = 8;  opt->memory_mib = BLR_MEMCAP_MB;
 }
 
 blr * blr_new(const blr_options * opt) {
   blr * h;
-  blr_options d;
-  if (!opt) { blr_options_default(&d);  opt = &d; }
-  if (opt->level < 1 || opt->level > BLR_NLEV ||
-      opt->memory_mib > (SIZE_MAX >> 20)) return NULL;
+  blr_options o;
+  blr_options_default(&o);
+  if (opt) {
+    if (opt->size < OPT_V1) return NULL;
+    memcpy(&o, opt, MIN(opt->size, sizeof o));
+    o.size = sizeof o;
+  }
+  if (o.level < 1 || o.level > BLR_NLEV || o.memory_mib > (SIZE_MAX >> 20))
+    return NULL;
   blr_init();
   if (!(h = calloc(1, sizeof *h))) return NULL;
-  h->o = *opt;
+  h->o = o;
   return h;
 }
 
