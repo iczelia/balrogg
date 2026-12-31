@@ -1,6 +1,9 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
+v2.0 (unreleased)
+- The shared library is libbalrogg.so.0 (libbalrogg.0.dylib on macOS).
+
 v1.9 (30-12-2026)
 - Smaller archives of Opus files with SILK or hybrid frames, and faster coding of
   them. Archives of these files are incompatible with v1.8.

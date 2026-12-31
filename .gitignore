@@ -61,10 +61,10 @@ conftest.*
 /pic/
 /balrogg.so
 /balrogg.dll
-/libbalrogg.so
+/libbalrogg.so*
 /libbalrogg.dll
 /libbalrogg.dll.a
-/libbalrogg.dylib
+/libbalrogg*.dylib
 /tests/t_api
 /tests/t_api.exe
 /tests/t_frame

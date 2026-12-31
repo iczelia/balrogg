@@ -30,6 +30,7 @@ case $host_os in
 esac
 AM_PROG_AR
 AC_PROG_RANLIB
+AC_PROG_LN_S
 AC_CHECK_TOOL([OBJDUMP], [objdump])
 AC_CHECK_TOOL([NM], [nm])
 
@@ -343,6 +344,7 @@ if test "x$blr_is_windows" = "xyes"; then
   BLR_PIC_LIBS="-loleaut32"
   BLR_PLUGIN_FILE=balrogg.dll
   BLR_SHARED_FILE=libbalrogg.dll
+  BLR_SHARED_LINK=
   BLR_SHARED_LDFLAGS="-Wl,--out-implib,libbalrogg.dll.a"
   BLR_SHARED_LIBS='$(top_srcdir)/src/libbalrogg.def'
 else
@@ -351,13 +353,16 @@ else
   AX_APPEND_LINK_FLAGS([-Wl,--no-undefined -Wl,-z,defs], [BLR_PIC_LDFLAGS])
   BLR_PIC_LIBS="-lpthread -lm"
   BLR_PLUGIN_FILE=balrogg.so
-  BLR_SHARED_FILE=libbalrogg.so
-  BLR_SHARED_LDFLAGS=
+  BLR_SHARED_FILE=libbalrogg.so.0
+  BLR_SHARED_LINK=libbalrogg.so
+  BLR_SHARED_LDFLAGS="-Wl,-soname,libbalrogg.so.0"
   BLR_SHARED_LIBS=
   case $host_os in
     darwin*)
-      BLR_SHARED_FILE=libbalrogg.dylib
-      BLR_SHARED_LDFLAGS="-Wl,-install_name,@rpath/libbalrogg.dylib" ;;
+      BLR_SHARED_FILE=libbalrogg.0.dylib
+      BLR_SHARED_LINK=libbalrogg.dylib
+      BLR_SHARED_LDFLAGS="-Wl,-install_name,@rpath/libbalrogg.0.dylib"
+      BLR_SHARED_LDFLAGS="$BLR_SHARED_LDFLAGS -Wl,-compatibility_version,1 -Wl,-current_version,1" ;;
   esac
 fi
 AC_SUBST([BLR_PIC_CPPFLAGS])
@@ -366,6 +371,7 @@ AC_SUBST([BLR_PIC_LDFLAGS])
 AC_SUBST([BLR_PIC_LIBS])
 AC_SUBST([BLR_PLUGIN_FILE])
 AC_SUBST([BLR_SHARED_FILE])
+AC_SUBST([BLR_SHARED_LINK])
 AC_SUBST([BLR_SHARED_LDFLAGS])
 AC_SUBST([BLR_SHARED_LIBS])
 

@@ -399,8 +399,8 @@ jobs:
           lib=libbalrogg-linux-${{ matrix.target.name }}
           mkdir -p output/lib
           cp balrogg.so "output/$plugin.so"
-          cp libbalrogg.so output/lib/
-          for f in "$plugin.so:$plugin" "lib/libbalrogg.so:$lib"; do
+          cp libbalrogg.so.0 output/lib/
+          for f in "$plugin.so:$plugin" "lib/libbalrogg.so.0:$lib"; do
             so=${f%:*}; dbg=${f#*:}.dbg
             if readelf -d "output/$so" | grep '(NEEDED)' \
                  | grep -Ev '\[(libc|libm|libpthread|ld-linux-[a-z0-9_-]+)\.so\.[0-9]+\]'; then
@@ -411,6 +411,7 @@ jobs:
             strip --strip-unneeded "output/$so"
             ( cd output && objcopy --add-gnu-debuglink="$dbg" "$so" )
           done
+          ln -s libbalrogg.so.0 output/lib/libbalrogg.so
           ls -l output output/lib
 
       - name: Upload the Linux libraries
@@ -578,10 +579,11 @@ jobs:
           make check-shared
           lib=libbalrogg-macos-${{ matrix.target.name }}
           mkdir output/lib
-          cp libbalrogg.dylib output/lib/
-          dsymutil output/lib/libbalrogg.dylib -o "output/$lib.dSYM"
-          strip -S -x output/lib/libbalrogg.dylib
-          otool -L output/lib/libbalrogg.dylib
+          cp libbalrogg.0.dylib output/lib/
+          dsymutil output/lib/libbalrogg.0.dylib -o "output/$lib.dSYM"
+          strip -S -x output/lib/libbalrogg.0.dylib
+          otool -L output/lib/libbalrogg.0.dylib
+          ln -s libbalrogg.0.dylib output/lib/libbalrogg.dylib
 
       - name: Upload the macOS build
         uses: actions/upload-artifact@v7

@@ -333,6 +333,9 @@ $(BLR_PLUGIN_FILE): blr7z$(EXEEXT)
 	cp blr7z$(EXEEXT) $@
 $(BLR_SHARED_FILE): blrlib$(EXEEXT)
 	cp blrlib$(EXEEXT) $@
+	if test -n '$(BLR_SHARED_LINK)'; then \
+	  rm -f '$(BLR_SHARED_LINK)' && $(LN_S) '$@' '$(BLR_SHARED_LINK)'; \
+	fi
 
 plugin: $(BLR_PLUGIN_FILE)
 shared: $(BLR_SHARED_FILE)
@@ -347,7 +350,7 @@ endif
 all-local: $(BLR_ALL_LOCAL)
 
 CLEANFILES += $(EXTRA_LIBRARIES) blr7z$(EXEEXT) blrlib$(EXEEXT) \
-              $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE) libbalrogg.dll.a
+              $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE) $(BLR_SHARED_LINK) libbalrogg.dll.a
 
 ##  Test the codec with 7-Zip.  Skipped if there is no 7z.
 check-plugin: plugin balrogg$(EXEEXT)
