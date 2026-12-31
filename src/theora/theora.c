@@ -105,38 +105,17 @@ int theora_sniff(const char * path) {
 }
 
 static sz page_at(blr_file * f, sz at, ogg_page * p, u8 * img, int * cut) {
-  u8 * h = img;
-  sz n = f->len - at, hl, i;
+  sz n = ogg_peek(f, at, p, img), r = f->len - at;
   *cut = 0;
-  if (n < OGG_HDRMIN) return 0;
-  bf_read(f, at, h, OGG_HDRMIN);
-  if (memcmp(h, "OggS", 4) || h[4] || h[5] > 7) return 0;
-  hl = OGG_HDRMIN + (sz) h[26];
-  if (n < hl) return 0;
-  bf_read(f, at, h, hl);
-  p->type = h[5];  p->glo = rd32le(h + 6);  p->ghi = rd32le(h + 10);
-  p->serial = rd32le(h + 14);  p->seq = rd32le(h + 18);
-  p->nseg = h[26];  p->blen = 0;
-  Fi((sz) p->nseg, p->lace[i] = h[OGG_HDRMIN + i];  p->blen += p->lace[i]);
-  if (n < hl + p->blen) {
-    *cut = 1;
-    bf_read(f, at + hl, h + hl, n - hl);
-    memset(h + n, 0, hl + p->blen - n);
-    return n;
+  if (!n || p->type > 7) return 0;
+  if (r - n >= p->blen) {
+    bf_read(f, at + n, img + n, p->blen);
+    return ogg_crc_ok(img, n + p->blen) ? n + p->blen : 0;
   }
-  bf_read(f, at + hl, h + hl, p->blen);
-  return ogg_crc_ok(h, hl + p->blen) ? hl + p->blen : 0;
-}
-
-static sz next_page(blr_file * f, sz at, u8 * blk) {
-  while (at < f->len) {
-    sz n = MIN((sz) 65536 + 3, f->len - at), i;
-    if (n < 4) break;
-    bf_read(f, at, blk, n);
-    Fi(n - 3, if (blk[i] == 'O' && !memcmp(blk + i, "OggS", 4)) return at + i);
-    at += n - 3;
-  }
-  return f->len;
+  *cut = 1;
+  bf_read(f, at + n, img + n, r - n);
+  memset(img + r, 0, n + p->blen - r);
+  return r;
 }
 
 static void add_page(tx * x, sz off, sz len, i32 st) {
@@ -195,7 +174,7 @@ static void scan(tx * x) {
     i32 st = -1;
     n = page_at(x->in, at, &p, x->img, &cut);
     if (!n) {
-      sz to = next_page(x->in, at + 1, blk);
+      sz to = ogg_resync(x->in, at, x->in->len, &p, x->img, blk);
       add_page(x, at, to - at, -1);  at = to;
       continue;
     }
@@ -457,7 +436,7 @@ static void page(tx * x, tvid * v, const tpage * tp) {
   if (!x->dec) {
     page_at(x->in, tp->off, &p, b, &cut);
     g = (uint64_t) p.ghi << 32 | p.glo;
-    crcok = !cut && ogg_crc_ok(b, OGG_HDRMIN + (sz) p.nseg + p.blen);
+    crcok = !cut;
   }
   p.type = (u8) tm_sym(m, 32, 3, p.type, (u32) (v->first * 2 + mid));
   if (!tm_sym(m, 33, 1, p.nseg == 0, (u32) v->stage))
