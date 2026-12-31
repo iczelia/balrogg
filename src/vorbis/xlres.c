@@ -234,8 +234,7 @@ static INLINE u32 bump(u32 v, u32 k, u32 p0, u32 lim) {
   const u32 n = v & 255;
   int p;
   if (!n) v = p0;
-  p = (int) (v >> 8);
-  p += (((int) (k >> 8) - p + 256) >> 9) * (int) acm_rec[n] >> 7;
+  p = acm_move((i32) (v >> 8), (i32) (k >> 8), acm_rec[n]);
   return (u32) p << 8 | (n + (n < lim));
 }
 
