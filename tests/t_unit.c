@@ -24,6 +24,7 @@
 #include "it/it.h"
 #include "flac/fl.h"
 #include "mp3/zvec.h"
+#include "vorbis/xc.h"
 #include <errno.h>
 #if defined(HAVE_FORK) && defined(HAVE_WAITPID) && \
     defined(HAVE_SYS_WAIT_H) && defined(HAVE_UNISTD_H)
@@ -828,6 +829,41 @@ static void t_zvec(void) {
   CHECK(!bad, "v_rsqrt differs from the float reciprocal root %d times", bad);
 }
 
+#if defined(HAVE_SSE2) || defined(HAVE_AVX2)
+static void t_xl_kernel(const vbx_lkern * k, const char * name) {
+  vbx * a = vbx_new(0, 1000), * b = vbx_new(0, 1000);
+  rc_enc ea, eb;
+  i16 pr[64];
+  xask q;
+  xt_rng r;
+  sz la, lb;
+  int i, j, bad = 0;
+  xt_section_begin(name);
+  rc_enc_init(&ea);  rc_enc_init(&eb);
+  vbx_bind(a, &ea, NULL);  vbx_bind(b, &eb, NULL);
+  a->lk = &vbx_lkern_scalar;  b->lk = k;
+  memset(&q, 0, sizeof q);  q.pr = pr;
+  xt_seed(&r, 11);
+  Fi(20000,
+    u32 n = 2 + xt_next(&r, 31), v = xt_next(&r, n);
+    Fj(64, pr[j] = (i16) (xt_next(&r, 4) ? (int) xt_next(&r, 65534) - 32768
+                                         : -32768));
+    Fj(XL_ONC, q.h[j] = xt_next(&r, i & 1 ? 1u << 30 : 16) * 4);
+    Fj(XL_ONV, q.v[j] = (int) xt_next(&r, 600) - 40);
+    q.r0 = xt_next(&r, 1u << 20);  q.r1 = xt_next(&r, 1u << 20);
+    q.ra = xt_next(&r, 1u << 20);  q.node = (int) xt_next(&r, 2);
+    bad += a->lk->sym(a, v, n, &q) != b->lk->sym(b, v, n, &q));
+  la = rc_enc_finish(&ea);  lb = rc_enc_finish(&eb);
+  CHECK(!bad && la == lb && !memcmp(rc_enc_data(&ea), rc_enc_data(&eb), la),
+        "vorbis kernel output differs (%d symbols, %lu, %lu bytes)", bad,
+        (unsigned long) la, (unsigned long) lb);
+  CHECK(!memcmp(a->ow, b->ow, 2 * XC_OSEL * 16 * sizeof *a->ow),
+        "vorbis kernel weights differ");
+  rc_enc_free(&ea);  rc_enc_free(&eb);
+  vbx_free(a);  vbx_free(b);
+}
+#endif
+
 static void t_mod_cell(u8 * c, u32 per, u32 smp, u32 eff, u32 par) {
   c[0] = (u8) ((smp & 0xF0) | per >> 8);  c[1] = (u8) per;
   c[2] = (u8) ((smp & 15) << 4 | eff);  c[3] = (u8) par;
@@ -1354,4 +1390,10 @@ void xt_run_unit(void) {
 #endif
   }
   t_zvec();
+#if defined(HAVE_SSE2)
+  if (blr_cpu_sse2()) t_xl_kernel(&vbx_lkern_sse2, "SSE2 vorbis kernel");
+#endif
+#if defined(HAVE_AVX2)
+  if (blr_cpu_avx2()) t_xl_kernel(&vbx_lkern_avx2, "AVX2 vorbis kernel");
+#endif
 }

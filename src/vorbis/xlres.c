@@ -43,9 +43,11 @@ static INLINE __m128i mrs(__m128i x, __m128i e) {
 #if defined(BLR_CM_AVX2)
   return _mm_mulhrs_epi16(x, e);
 #else
-  const __m128i h = _mm_mulhi_epi16(x, e), l = _mm_mullo_epi16(x, e),
-                t = _mm_or_si128(_mm_slli_epi16(h, 2), _mm_srli_epi16(l, 14));
-  return _mm_srai_epi16(_mm_add_epi16(t, _mm_set1_epi16(1)), 1);
+  const __m128i l = _mm_mullo_epi16(x, e),
+                c = _mm_srli_epi16(_mm_and_si128(l, _mm_slli_epi16(l, 1)), 15),
+                h = _mm_add_epi16(_mm_mulhi_epi16(x, e), c),
+                t = _mm_add_epi16(l, _mm_set1_epi16(0x4000));
+  return _mm_or_si128(_mm_slli_epi16(h, 1), _mm_srli_epi16(t, 15));
 #endif
 }
 #endif
