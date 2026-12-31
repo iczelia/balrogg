@@ -98,7 +98,8 @@ int theora_sniff(const char * path) {
     ogg_page p;
     sz n = ogg_read(f, at, &p, b);
     if (!n || !(p.type & 2)) break;
-    if (vcodec(b + OGG_HDRMIN + p.nseg, p.blen) == S_VID) { r = 1;  break; }
+    r = ogg_crc_ok(b, n) && vcodec(b + OGG_HDRMIN + p.nseg, p.blen) == S_VID;
+    if (r) break;
     at += n);
   xfree(b);  bf_close(f);
   return r;
