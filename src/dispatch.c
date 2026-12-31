@@ -250,40 +250,66 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out) {
 #define MEM_RAW "(Ogg stream)"
 #define MEM_ARC "(Ogg stream archive)"
 
-typedef struct { const u8 * in;  u8 * out;  sz n, cap, len;  int level; } mjob;
+typedef struct {
+  int enc, level;
+  const u8 * in;  sz n;
+  u8 * out;  sz cap, len;
+} mjob;
 
 static void mem_quiet(void * ctx, const char * msg) { (void) ctx;  (void) msg; }
 
 static int mem_body(void * p) {
   mjob * j = p;
   vsave s;
-  blr_vfile * v = vpush(&s, MEM_RAW, j->in, j->n, MEM_ARC);
-  int rc = pack(MEM_RAW, MEM_ARC, j->level);
+  blr_vfile * v = vpush(&s, j->enc ? MEM_RAW : MEM_ARC, j->in, j->n,
+                        j->enc ? MEM_ARC : MEM_RAW);
+  int rc = j->enc ? pack(MEM_RAW, MEM_ARC, j->level) : unpack(MEM_ARC, MEM_RAW);
+  if (!rc && !j->enc && v->len != j->cap) {
+    blr_say("%s: corrupt archive", MEM_ARC);
+    rc = BLR_EXIT_REFUSED;
+  }
   if (!rc && v->len > j->cap) rc = BLR_EXIT_REFUSED;
-  if (!rc) { memcpy(j->out, v->buf, v->len);  j->len = v->len; }
+  if (!rc) { if (v->len) memcpy(j->out, v->buf, v->len);  j->len = v->len; }
   vpop(&s);
   return rc;
 }
 
-int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len) {
+static int mem_run(mjob * j) {
   blr_op * o = blr_cur_op, sub;
+  int rc;
+  blr_op_init(&sub, !o->cap ? 0 : o->cap > o->used ? o->cap - o->used : 1);
+  sub.say = j->enc ? mem_quiet : o->say;  sub.sayc = o->sayc;
+  sub.no_mmap = o->no_mmap;
+  rc = blr_op_run(&sub, mem_body, j);
+  if (rc && !j->enc) {
+    if (!o->msg[0]) strcpy(o->msg, sub.msg);
+    if (sub.oom) o->oom = 1;
+  }
+  blr_op_free(&sub);
+  return rc;
+}
+
+int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len) {
   mjob j;
   int rc;
-  j.in = in;  j.n = n;  j.level = level;  j.out = out;  j.cap = cap;  j.len = 0;
-  blr_op_init(&sub, !o->cap ? 0 : o->cap > o->used ? o->cap - o->used : 1);
-  sub.say = mem_quiet;  sub.no_mmap = o->no_mmap;
-  rc = blr_op_run(&sub, mem_body, &j);
-  blr_op_free(&sub);
-  *len = j.len;
-  return rc == BLR_EXIT_OK;
+  memset(&j, 0, sizeof j);
+  j.enc = 1;  j.level = level;  j.in = in;  j.n = n;  j.out = out;  j.cap = cap;
+  rc = mem_run(&j);
+  *len = rc ? 0 : j.len;
+  return !rc;
 }
 
 int blr_mem_dec(const u8 * in, sz n, u8 ** out, sz * len) {
-  vsave s;
-  blr_vfile * v = vpush(&s, MEM_ARC, in, n, MEM_RAW);
-  int rc = unpack(MEM_ARC, MEM_RAW);
-  *out = v->buf;  *len = v->len;  v->buf = NULL;
-  vpop(&s);
+  mjob j;
+  arc_head h;
+  int rc;
+  FATAL_UNLESS(!arc_head_get(in, n, &h) && h.size < SIZE_MAX,
+               "%s: corrupt archive", MEM_ARC);
+  memset(&j, 0, sizeof j);
+  j.in = in;  j.n = n;  j.cap = (sz) h.size;  j.out = xmalloc(j.cap + 1);
+  rc = mem_run(&j);
+  if (rc) { xfree(j.out);  j.out = NULL; }
+  *out = j.out;  *len = rc ? 0 : j.len;
   return rc;
 }
 
