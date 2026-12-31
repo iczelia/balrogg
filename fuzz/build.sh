@@ -35,7 +35,7 @@ FLAGS=(-g "$OPT" -std=c99 -fno-delete-null-pointer-checks -DHAVE_CONFIG_H
        "-I$BUILD" "-I$TOP/src" "${SAN[@]}")
 test -f "$BUILD/config.h" ||
   { echo "fuzz/build.sh: no config.h in $BUILD; configure first" >&2;  exit 2; }
-HARNESSES=${*:-"enc ogg dec opus odec mp3 mdec flac fdec cli dmg demux"}
+HARNESSES=${*:-"enc ogg dec opus odec mp3 mdec flac fdec cli dmg demux wem"}
 OBJ=$OUT/obj
 mkdir -p "$OBJ"
 
@@ -49,7 +49,7 @@ build() {               # object, flags..., source
 rm -f "$OBJ/failed"
 for s in sys/common sys/op sys/map sys/file sys/cpu sys/crc coder/rc \
          coder/model coder/cm coder/cmmix coder/acm fmt/arc fmt/cmt fmt/ogg \
-         fmt/oggsec fmt/mkv dispatch vorbis/pack vorbis/vb vorbis/acm \
+         fmt/oggsec fmt/mkv fmt/wem fmt/wemtab dispatch vorbis/pack vorbis/vb vorbis/acm \
          vorbis/zc vorbis/dict vorbis/xc vorbis/xlres vorbis/xctab \
          mp3/mp3 mp3/tab mp3/z mp3/l12 mp3/l12f mp3/l12m \
          mod/mod mod/lay mod/code mod/patfast mod/patcm mod/smpfast mod/smpls \
@@ -92,7 +92,7 @@ wait
 
 for t in $HARNESSES; do
   extra=()
-  case $t in cli|dmg) extra=("$OBJ/cli_main.o") ;; esac
+  case $t in cli|dmg|wem) extra=("$OBJ/cli_main.o") ;; esac
   "${CC_CMD[@]}" "${FLAGS[@]}" "${LINK[@]}" "-I$TOP/fuzz" \
     -o "$OUT/fuzz_$t" "$TOP/fuzz/fuzz_$t.c" \
     "${extra[@]}" "${lib[@]}" "${LD_CMD[@]}" -lpthread
