@@ -28,6 +28,7 @@ extern const char * xt_data;
 extern const char * xt_regress;
 extern const char * xt_corpus;
 extern const char * xt_binary;
+extern int xt_wasi;
 
 void xt_init(void);
 
@@ -59,6 +60,7 @@ void xt_spew(const char * path, const u8 * data, sz len);
 int xt_same_file(const char * a, const char * b);
 long xt_file_size(const char * path);
 
+int xt_can_run(const char * section);
 int xt_run(const char * args, const char * out);
 int xt_run_safe(const char * args, const char * out);
 

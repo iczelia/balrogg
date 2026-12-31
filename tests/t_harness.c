@@ -28,6 +28,9 @@
 #include <process.h>
 #include <unistd.h>
 #endif
+#if defined(HAVE_SYSTEM) || defined(BLR_DOS)
+#define XT_SPAWN 1
+#endif
 
 int xt_level = 1;
 int xt_tracing;
@@ -38,6 +41,7 @@ const char * xt_data;
 const char * xt_regress;
 const char * xt_corpus;
 const char * xt_binary;
+int xt_wasi;
 
 static const char * env(const char * name) {
   const char * v = getenv(name);
@@ -56,7 +60,11 @@ void xt_init(void) {
   xt_data = env("BLR_TEST_DATA");
   xt_regress = env("BLR_TEST_REGRESS");
   xt_corpus = env("BLR_TEST_CORPUS");
+  v = env("BLR_TEST_WASI");
+  xt_wasi = v && strcmp(v, "0");
+#ifdef XT_SPAWN
   xt_binary = env("BLR");
+#endif
   blr_init();
   rc_adapt_init();
 }
@@ -378,6 +386,12 @@ static int run_args(const char * args, const char * out) {
   close(fd);
   return rc;
 }
+#elif !defined(XT_SPAWN)
+
+static int run_args(const char * args, const char * out) {
+  (void) args;  (void) out;
+  return -1;
+}
 #else
 
 static int run_args(const char * args, const char * out) {
@@ -407,6 +421,18 @@ static int run_args(const char * args, const char * out) {
 }
 
 #endif
+
+int xt_can_run(const char * section) {
+#ifdef XT_SPAWN
+  (void) section;
+  return 1;
+#else
+  xt_section_begin(section);
+  fprintf(stderr, "t_suite: %s: skipped, this host cannot start programs\n",
+          section);
+  return 0;
+#endif
+}
 
 int xt_run_safe(const char * args, const char * out) {
   return run_args(args, out);

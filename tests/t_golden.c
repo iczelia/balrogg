@@ -522,6 +522,7 @@ void xt_run_golden(void) {
   gids cov, exp, s;
   gent * e;
   int i, n;
+  if (!xt_can_run("golden archives")) return;
   xt_section_begin("golden archives");
   if (!xt_binary || !xt_data || !xt_regress) {
     CHECK(0, "BLR, BLR_TEST_DATA and BLR_TEST_REGRESS must be set");  return;

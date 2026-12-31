@@ -75,12 +75,15 @@ static buf load(const char * dir, const char * name) {
 }
 
 static int run_cmd(const char * cmd) {
-#ifdef _WIN32
+#if defined(_WIN32)
   char w[8320];
   snprintf(w, sizeof w, "\"%s\"", cmd);
   return system(w);
-#else
+#elif defined(HAVE_SYSTEM)
   return system(cmd);
+#else
+  (void) cmd;
+  return -1;
 #endif
 }
 
@@ -855,6 +858,9 @@ int main(void) {
     fprintf(stderr, "t_api: BLR_TEST_DATA must be set\n");
     return 1;
   }
+#if !defined(_WIN32) && !defined(HAVE_SYSTEM)
+  bin = NULL;
+#endif
   t_cold(data);
   t_single(data, bin && *bin ? bin : NULL);
   t_threads();

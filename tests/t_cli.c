@@ -31,13 +31,15 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <time.h>
-#include <sys/wait.h>
 #ifdef HAVE_SYS_RESOURCE_H
 #include <sys/resource.h>
 #endif
 #define xt_mkdir(p) mkdir(p, 0700)
 #define xt_rmdir(p) rmdir(p)
+#if defined(HAVE_FORK) && defined(HAVE_WAITPID) && defined(HAVE_SYS_WAIT_H)
+#include <sys/wait.h>
 #define XT_POSIX 1
+#endif
 #endif
 
 static const struct regression {
@@ -527,10 +529,12 @@ static void t_safe_output(void) {
     xt_unlink(ln);  xt_unlink(la); }
   snprintf(args, sizeof args, "d \"%s\" /dev/null", arc);
   CHECK(xt_run_safe(args, log) == 0, "/dev/null needs no -f");
-  t_interrupt(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
+  if (!xt_wasi) {
+    t_interrupt(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
 #ifdef HAVE_SYS_RESOURCE_H
-  t_size_limit(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
+    t_size_limit(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
 #endif
+  }
 #endif
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }
@@ -670,6 +674,7 @@ void xt_run_regress(void) {
   const char * out = xt_tmp("reg.out");
   const struct regression * p;
   sz i;
+  if (!xt_can_run("regress")) return;
   xt_section_begin("regress");
   if (!xt_binary || !xt_regress) {
     CHECK(0, "BLR and BLR_TEST_REGRESS must be set");  return;
@@ -696,7 +701,7 @@ void xt_run_regress(void) {
     xt_trace("%-36s %s", p->name, rc ? "refused" : "accepted");
   }
   Fi(ARRAY_LEN(ARCREG) - 1,
-    const char * msg = sizeof (size_t) < 8 && ARCREG[i].msg32
+    const char * msg = (sizeof (size_t) < 8 || xt_wasi) && ARCREG[i].msg32
                      ? ARCREG[i].msg32 : ARCREG[i].msg;
     path = xt_fixture(xt_regress, ARCREG[i].name);
     xt_unlink(out);
@@ -804,7 +809,7 @@ static sz sum_at(const u8 * a, sz n) {
   return n >= ARC_HDRMIN && arc_is(a, n) ? ARC_AT_SUM : 0;
 }
 
-#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+#ifdef XT_POSIX
 static int piped_env(const char * env, const char * arc, const char * out,
                      const char * log) {
   char cmd[8192];
@@ -813,8 +818,9 @@ static int piped_env(const char * env, const char * arc, const char * out,
   FILE * f;
   xt_unlink(st);
   snprintf(cmd, sizeof cmd,
-           "{ %s \"%s\" d \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; } "
-           "| cat > \"%s\"", env, xt_binary, arc, log, st, out);
+           "{ %s \"%s\" d \"%s\" %s 2> \"%s\"; echo $? > \"%s\"; } "
+           "| cat > \"%s\"", env, xt_binary, arc, xt_wasi ? "-" : "/dev/stdout",
+           log, st, out);
   if (system(cmd) == -1) return -1;
   if ((f = fopen(st, "r"))) {
     if (fscanf(f, "%ld", &rc) != 1) rc = -1;
@@ -987,7 +993,8 @@ static void reader_quits(const char * in) {
     dup2(fd[1], 1);  close(fd[0]);  close(fd[1]);
     if (e >= 0) dup2(e, 2);
     setenv("TMPDIR", td, 1);
-    execl(xt_binary, xt_binary, "d", arc, "/dev/stdout", (char *) NULL);
+    execl(xt_binary, xt_binary, "d", arc, xt_wasi ? "-" : "/dev/stdout",
+          (char *) NULL);
     _exit(127);
   }
   close(fd[1]);
@@ -1079,7 +1086,7 @@ static void stdin_private(const char * in) {
   close(fd[1]);
   signal(SIGPIPE, pipe_was);
   if (p > 0) while (waitpid(p, &st, 0) < 0) {}
-  CHECK(md >= 0 && !(md & 077), "the copy of stdin is private");
+  CHECK(md >= 0 && (xt_wasi || !(md & 077)), "the copy of stdin is private");
   CHECK(WIFEXITED(st) && !WEXITSTATUS(st) && file_mode(arc) == plain &&
         !dir_files(td), "an archive of stdin takes the default mode");
   snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, back);
@@ -1144,11 +1151,12 @@ static void t_checksum(void) {
     CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
           xt_file_contains(log, "checksum mismatch") && xt_file_size(out) < 0,
           "a flipped stored byte is refused and leaves no output");
-#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+#ifdef XT_POSIX
     xt_spew(bad, a, n);
     CHECK(piped(bad, out, log) == BLR_EXIT_REFUSED &&
           xt_file_contains(log, "checksum mismatch") &&
-          xt_file_contains(log, "/dev/stdout is wrong"),
+          xt_file_contains(log, xt_wasi ? "- is wrong"
+                                        : "/dev/stdout is wrong"),
           "a pipe output is checked at its end");
     a[n / 2] ^= 0x01;  xt_spew(bad, a, n);
     CHECK(piped(bad, out, log) == 0 && xt_same_file(raw, out),
@@ -1157,7 +1165,7 @@ static void t_checksum(void) {
     xfree(a);
   } else CHECK(0, "encode of stored MP3 bytes");
   xfree(b);
-#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+#ifdef XT_POSIX
   snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"",
            xt_fixture(xt_data, "lsf22_mono.mp3"), arc);
   CHECK(xt_run(args, log) == 0 && piped(arc, out, log) == 0 &&
@@ -2453,7 +2461,7 @@ static void t_special(void) {
   xt_spew(in, o.b, o.n);
   reader_quits(in);
   dash_kept(in);
-  stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
+  if (!xt_wasi) stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
   std_paths(xt_fixture(xt_data, "chain3.ogg"));
   stdin_private(xt_fixture(xt_data, "chain3.ogg"));
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
@@ -2487,22 +2495,24 @@ static void t_details(void) {
   snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", in, arc);
   CHECK(xt_run(args, log) == 0, "a file with details encodes");
   a = slurp(arc, &n);
-  CHECK(!arc_head_get(a, n, &h) && h.meta.has == FM_ALL &&
-        h.meta.sec == 1234567890 && h.meta.mode == 0640 &&
-        h.meta.uid == (u32) st.st_uid && h.meta.gid == (u32) st.st_gid,
+  CHECK(!arc_head_get(a, n, &h) && h.meta.sec == 1234567890 &&
+        (xt_wasi ? h.meta.has == FM_TIME
+                 : h.meta.has == FM_ALL && h.meta.mode == 0640 &&
+                   h.meta.uid == (u32) st.st_uid &&
+                   h.meta.gid == (u32) st.st_gid),
         "the archive stores the time, mode and owner");
-  CHECK(mtime_is(arc, 1234567890, 0640),
+  CHECK(mtime_is(arc, 1234567890, xt_wasi ? 0 : 0640),
         "the archive file takes the time and mode of the input");
   u.actime = u.modtime = 1000000000;  utime(arc, &u);
   snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out) &&
-        mtime_is(out, 1234567890, 0640),
+        mtime_is(out, 1234567890, xt_wasi ? 0 : 0640),
         "decoding restores the stored time and mode");
   xt_unlink(out);
   snprintf(args, sizeof args, "-n d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && !mtime_is(out, 1234567890, 0),
         "-n does not restore the details");
-  if (getuid()) {
+  if (getuid() && !xt_wasi) {
     wr32le(a + h.len - 8, 0);  wr32le(a + h.len - 12, 04755);
     xt_spew(arc, a, n);
     xt_unlink(out);
@@ -2784,6 +2794,7 @@ static void t_matroska_long(void) {
 }
 
 void xt_run_cli(void) {
+  if (!xt_can_run("cli")) return;
   if (!xt_binary || !xt_data) {
     xt_section_begin("cli");
     CHECK(0, "BLR and BLR_TEST_DATA must be set");

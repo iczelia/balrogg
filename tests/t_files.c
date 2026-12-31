@@ -1163,7 +1163,7 @@ void xt_run_files(void) {
   t_l12();
   t_l12_state();
   t_l12_damage();
-  t_l12_cli();
+  if (xt_can_run("mpeg audio layer I and II command line")) t_l12_cli();
   t_flac();
   t_flac_damage();
   t_speex();

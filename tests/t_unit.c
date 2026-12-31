@@ -33,7 +33,7 @@
 #include <unistd.h>
 #define T_FORK 1
 #endif
-#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+#if !defined(BLR_WIN32) && !defined(BLR_DOS) && !defined(BLR_WASI)
 #include <sys/stat.h>
 #include <unistd.h>
 #define T_MODES 1
