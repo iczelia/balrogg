@@ -323,6 +323,14 @@ static INLINE short pm_st2(u32 l, u32 r) {
 
 static INLINE short pm_stc(u16 p0) { return cm_str16[65536 - (u32) p0]; }
 
+#if OM_SSE2
+static INLINE i32 om_hsum(__m128i s) {
+  s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
+  s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
+  return (i32) _mm_cvtsi128_si32(s);
+}
+#endif
+
 static INLINE int pm_mix(short * w, const short * st, int bit, int n) {
   i32 dot = 0;
   int i, d, e;
@@ -336,9 +344,7 @@ static INLINE int pm_mix(short * w, const short * st, int bit, int n) {
     w1 = _mm_loadu_si128((const __m128i *) (const void *) (w + 8));
     s = _mm_add_epi32(s, _mm_madd_epi16(x1, w1));
   }
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
-  dot = (i32) _mm_cvtsi128_si32(s);
+  dot = om_hsum(s);
 #else
   Fi(n, dot += (i32) w[i] * st[i]);
 #endif

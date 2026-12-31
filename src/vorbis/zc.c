@@ -346,8 +346,6 @@ static INLINE int zcode(vbz * m, int t, int bit, sz ia, const zs_t * sb,
 static INLINE u32 qp16(u32 p) { return (u32) (acm_str[p >> 4] + 2048) >> 8; }
 static INLINE u32 qp32(u32 p) { return (u32) (acm_str[p >> 4] + 2048) >> 7; }
 
-static u16 pclamp(u32 p) { return (u16) CLAMP(p, 2, 65534); }
-
 static void mkrec(u16 * r, const uint64_t * w, const int * dd, u32 nv,
                   u32 mm) {
   uint64_t ms[3] = { 0, 0, 0 };
@@ -355,8 +353,8 @@ static void mkrec(u16 * r, const uint64_t * w, const int * dd, u32 nv,
   Fi(nv, ms[dd[i] < 0 ? 0 : dd[i] > 0 ? 2 : 1] += w[i]);
   r[0] = (u16) ((ms[1] && (ms[0] || ms[2]) ? RF_Z : 0) | (!ms[1] ? RF_NZ : 0)
               | (ms[0] && ms[2] ? RF_S : 0) | (ms[0] ? RF_NEG : 0));
-  r[1] = pclamp(vb_pfrac(ms[0] + ms[2], ms[1]));
-  r[2] = pclamp(vb_pfrac(ms[0], ms[2]));
+  r[1] = vb_pclamp(vb_pfrac(ms[0] + ms[2], ms[1]));
+  r[2] = vb_pclamp(vb_pfrac(ms[0], ms[2]));
   Fk(2,
     for (j = 1; j <= mm; j++) {
       uint64_t ge = 0, gt = 0;
@@ -366,7 +364,7 @@ static void mkrec(u16 * r, const uint64_t * w, const int * dd, u32 nv,
           if ((u32) ABS(dd[i]) > j) gt += w[i];
         });
       r[3 + k * mm + j - 1] =
-        (u16) (!gt ? 0 : ge == gt ? 1 : pclamp(vb_pfrac(gt, ge - gt)));
+        (u16) (!gt ? 0 : ge == gt ? 1 : vb_pclamp(vb_pfrac(gt, ge - gt)));
     });
 }
 
@@ -555,13 +553,6 @@ void vbz_frame_end(vbz * m) {
   m->p2[m->bf] = m->pi[m->bf];  m->pi[m->bf] = m->ci;  m->ci = old;
 }
 
-static INLINE int point(int x0, int y0, int y1, int x, uint64_t r) {
-  int dy = y1 - y0, off;
-  if (!r) return y0;
-  off = (int) ((uint64_t) (u32) (ABS(dy) * (x - x0)) * r >> 40);
-  return dy < 0 ? y0 - off : y0 + off;
-}
-
 static INLINE u32 vbk(int v) { return VBKT[v + 1]; }
 static INLINE u32 v8(int v) { return V8T[v + 1]; }
 
@@ -718,8 +709,8 @@ int vbz_floor(vbz * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
       u32 pi = post + (u32) kk, lo, hi;
       int pr, val, py, oy, yh, t, room;
       lo = f->lo[pi];  hi = f->hi[pi];
-      pr = point((int) f->x[lo], F->fy[kc][lo], F->fy[kc][hi], (int) f->x[pi],
-                 f->rdx[pi]);
+      pr = vb_point((int) f->x[lo], F->fy[kc][lo], F->fy[kc][hi],
+                    (int) f->x[pi], f->rdx[pi]);
       py = pok ? P->fy[kc][pi] : -1;  oy = ook ? F->fy[oc][pi] : -1;
       room = MIN(range - pr, pr) * 2;
       x.pi = pi < 64 ? pi : 63;
@@ -872,7 +863,7 @@ u32 vbz_class(vbz * m, vb_res * r, vb_book * cb, u32 rno, u32 jv, u32 pp,
           if (!m->rcp) m->rcp = xcalloc(32768, sizeof *m->rcp);
           rd = m->rcp[dx] ? m->rcp[dx] : (m->rcp[dx] = vb_rcp((u32) dx));
         }
-        t = point(F->fpx[ch][a], F->fpy[ch][a], F->fpy[ch][a + 1], xm, rd);
+        t = vb_point(F->fpx[ch][a], F->fpy[ch][a], F->fpy[ch][a + 1], xm, rd);
       } else t = F->fpy[ch][a];
       fm = (u32) CLAMP(t, 0, 255) >> 4;
     }
@@ -891,7 +882,8 @@ u32 vbz_class(vbz * m, vb_res * r, vb_book * cb, u32 rno, u32 jv, u32 pp,
       u32 t;
       for (t = lo; t < mid; t++) a += pm ? pm[t] : 1;
       for (t = mid; t < hi; t++) c += pm ? pm[t] : 1;
-      pr = nc[node] = (u16) (!a ? ZN_HI : !c ? ZN_LO : pclamp(vb_pfrac(c, a)));
+      pr = nc[node] = (u16) (!a ? ZN_HI : !c ? ZN_LO
+                             : vb_pclamp(vb_pfrac(c, a)));
     }
     if (pr == ZN_HI) { lo = mid;  node = node * 2 + 1;  continue; }
     if (pr == ZN_LO) { hi = mid;  node = node * 2;  continue; }

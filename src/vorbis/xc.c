@@ -15,8 +15,6 @@
 #include "vorbis/xc.h"
 #include "sys/cpu.h"
 
-#define ZN_LO    1
-#define ZN_HI    65535
 #define XE_MAX   65536
 #define XO_N0    256
 #define XX_MIN   64
@@ -264,8 +262,6 @@ void vbx_link(vbx * m) {
 
 xpkt * vbx_pkt(vbx * m) { return &m->p; }
 
-static u16 pclamp(u32 p) { return (u16) CLAMP(p, 2, 65534); }
-
 static void mkrec(i16 * r, const uint64_t * w, const int * dd, u32 nv,
                   u32 mm) {
   uint64_t ms[3] = { 0, 0, 0 };
@@ -274,8 +270,8 @@ static void mkrec(i16 * r, const uint64_t * w, const int * dd, u32 nv,
   Fi(nv, ms[dd[i] < 0 ? 0 : dd[i] > 0 ? 2 : 1] += w[i]);
   f = (ms[1] && (ms[0] || ms[2]) ? XF_Z : 0) | (!ms[1] ? XF_NZ : 0) |
       (ms[0] && ms[2] ? XF_S : 0) | (ms[0] ? XF_NEG : 0);
-  r[1] = cm_str16[pclamp(vb_pfrac(ms[0] + ms[2], ms[1]))];
-  r[2] = cm_str16[pclamp(vb_pfrac(ms[0], ms[2]))];
+  r[1] = cm_str16[vb_pclamp(vb_pfrac(ms[0] + ms[2], ms[1]))];
+  r[2] = cm_str16[vb_pclamp(vb_pfrac(ms[0], ms[2]))];
   Fk(2,
     for (j = 1; j <= mm; j++) {
       uint64_t ge = 0, gt = 0;
@@ -286,7 +282,7 @@ static void mkrec(i16 * r, const uint64_t * w, const int * dd, u32 nv,
         });
       r[3 + k * mm + j - 1] =
         (i16) (!gt ? XP_END : ge == gt ? XP_YES
-                   : cm_str16[pclamp(vb_pfrac(gt, ge - gt))]);
+                   : cm_str16[vb_pclamp(vb_pfrac(gt, ge - gt))]);
     });
   fix = !(f & (XF_Z | XF_S));
   if (fix && f & XF_NZ) {
@@ -349,7 +345,7 @@ static void prior_tree(i16 * t, const uint64_t * w, u32 lo, u32 hi, u32 node) {
     for (i = lo; i < mid; i++) a += w ? w[i] : 1;
     for (; i < hi; i++) b += w ? w[i] : 1;
     t[node] = (i16) (!a ? XP_YES : !b ? XP_END
-                     : cm_str16[pclamp(vb_pfrac(b, a))]);
+                     : cm_str16[vb_pclamp(vb_pfrac(b, a))]);
     prior_tree(t, w, lo, mid, 2 * node);
     lo = mid;  node = 2 * node + 1;
   }
@@ -603,13 +599,6 @@ void vbx_couple(vbx * m, u32 mag, u32 ang) {
   m->role[ang] = 2;  m->partner[ang] = (int) mag;
 }
 
-static INLINE int point(int x0, int y0, int y1, int x, uint64_t r) {
-  int dy = y1 - y0, off;
-  if (!r) return y0;
-  off = (int) ((uint64_t) (u32) (ABS(dy) * (x - x0)) * r >> 40);
-  return dy < 0 ? y0 - off : y0 + off;
-}
-
 static u32 zfold(u32 y, u32 py, u32 p) {
   u32 n = 1u << p, d = (y - py) & (n - 1);
   return d < n / 2 ? 2 * d : 2 * (n - d) - 1;
@@ -739,8 +728,8 @@ int vbx_floor(vbx * m, const vb_setup * s, u32 k, u32 fno, const vb_floor * f,
     for (kk = 0; kk < (int) cd; kk++) {
       u32 pi = post + (u32) kk, lo = f->lo[pi], hi = f->hi[pi], val = 0;
       i32 bn = f->csb[c][cvv & ((1u << cs) - 1)];
-      int pr = point((int) f->x[lo], fy[lo], fy[hi], (int) f->x[pi],
-                     f->rdx[pi]), t;
+      int pr = vb_point((int) f->x[lo], fy[lo], fy[hi], (int) f->x[pi],
+                        f->rdx[pi]), t;
       cvv >>= cs;
       if (bn >= 0) {
         vb_book * vb = s->bk + bn;

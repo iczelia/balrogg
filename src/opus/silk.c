@@ -112,17 +112,24 @@ enum { OSTO_140 = OST_NEXT(OSTO_85, ost_85) };
 #define sk_lev (OS_(ost_140, OSTO_140)->sk_lev)
 #define sk_due (OS_(ost_140, OSTO_140)->sk_due)
 
-static int sk_build(const u16 * f, int lo, int hi) {
-  int id, i, s = lo, best = 1 << 30, tot = 0, acc = 0, a = 0, p;
-  if (lo == hi) return -1 - lo;
-  id = sk->nodes++;
-  for (i = lo; i <= hi; i++) tot += f[i];
+static int sk_cut(const int * f, int lo, int hi, int * tot, int * a) {
+  int i, s = lo, best = 1 << 30, acc = 0;
+  *tot = *a = 0;
+  for (i = lo; i <= hi; i++) *tot += f[i];
   for (i = lo; i < hi; i++) {
     acc += f[i];
-    if (ABS(2 * acc - tot) < best) {
-      best = ABS(2 * acc - tot);  s = i;  a = acc;
+    if (ABS(2 * acc - *tot) < best) {
+      best = ABS(2 * acc - *tot);  s = i;  *a = acc;
     }
   }
+  return s;
+}
+
+static int sk_build(const int * f, int lo, int hi) {
+  int id, i, s, tot, a, p;
+  if (lo == hi) return -1 - lo;
+  id = sk->nodes++;
+  s = sk_cut(f, lo, hi, &tot, &a);
   p = (int) (((u32) (tot - a) << 16) / (u32) tot);
   sk->cut[id] = (u8) s;
   Fi(SK_NHST, sk->shp[id][i] = (u32) CLAMP(p, 64, 65472) <<
@@ -156,8 +163,8 @@ static void sk_init(void) {
   sk->f = SK_SET[sk_lev].f;  sk->nf = SK_SET[sk_lev].n;
   Fi(SK_NT, for (j = 1; j < SK_NP; j++) {
     const unsigned char * t = T[i] + silk_shell_code_table_offsets[j];
-    u16 f[SK_NP];
-    Fk(j + 1, f[k] = (u16) MAX((k ? t[k - 1] : 256) - t[k], 1));
+    int f[SK_NP];
+    Fk(j + 1, f[k] = MAX((k ? t[k - 1] : 256) - t[k], 1));
     k = sk_build(f, 0, j);  sk->root[i][j] = (short) k;
   });
   Fi(SK_CMAX + 1,
@@ -209,18 +216,12 @@ int om_shell(int t, int p, int v) {
 }
 
 static int sk_grow(sk_sid * z, const int * f, int lo, int hi, int dev) {
-  int id, i, s = lo, best = 1 << 30, tot = 0, acc = 0, a = 0, ma = 0, mb = 0;
+  int id, i, s, tot, a, ma = 0, mb = 0;
   sk_node * n;
   if (lo == hi) return -1 - lo;
   id = z->used++;
   FATAL_UNLESS(id < SK_POOL, "opus: too many SILK tables");
-  for (i = lo; i <= hi; i++) tot += f[i];
-  for (i = lo; i < hi; i++) {
-    acc += f[i];
-    if (ABS(2 * acc - tot) < best) {
-      best = ABS(2 * acc - tot);  s = i;  a = acc;
-    }
-  }
+  s = sk_cut(f, lo, hi, &tot, &a);
   for (i = lo; i <= hi; i++)
     if (i <= s) ma += i * f[i]; else mb += i * f[i];
   n = z->nd + id;
@@ -257,17 +258,24 @@ static int sk_table(sk_sid * z, const unsigned char * t) {
   return (int) h;
 }
 
+#if OM_SSE2
+#define SK_LD(p) _mm_loadu_si128((const __m128i *) (const void *) (p))
+#define SK_SV(p, v) _mm_storeu_si128((__m128i *) (void *) (p), v)
+
+static INLINE __m128i sk_step(__m128i x, __m128i w, __m128i e) {
+  x = _mm_mulhi_epi16(_mm_add_epi16(x, x), e);
+  x = _mm_srai_epi16(_mm_add_epi16(x, _mm_set1_epi16(1)), 1);
+  return _mm_adds_epi16(x, w);
+}
+#endif
+
 static INLINE i32 sk_dot(const i16 * x, const i16 * w, int n) {
   int i;
 #if OM_SSE2
   __m128i s = _mm_setzero_si128();
   for (i = 0; i < n; i += 8)
-    s = _mm_add_epi32(s, _mm_madd_epi16(
-          _mm_loadu_si128((const __m128i *) (const void *) (x + i)),
-          _mm_loadu_si128((const __m128i *) (const void *) (w + i))));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
-  return (i32) _mm_cvtsi128_si32(s);
+    s = _mm_add_epi32(s, _mm_madd_epi16(SK_LD(x + i), SK_LD(w + i)));
+  return om_hsum(s);
 #else
   u32 s = 0;
   Fi(n, s += (u32) ((i32) x[i] * w[i]));
@@ -280,12 +288,10 @@ static INLINE void sk_train(const i16 * x, i16 * w, int e, int n) {
 #if OM_SSE2
   __m128i s = _mm_set1_epi16((short) e), one = _mm_set1_epi16(1);
   for (i = 0; i < n; i += 8) {
-    __m128i t = _mm_loadu_si128((const __m128i *) (const void *) (x + i));
+    __m128i t = SK_LD(x + i);
     t = _mm_mulhi_epi16(_mm_add_epi16(t, t), s);
     t = _mm_srai_epi16(_mm_add_epi16(t, one), 1);
-    t = _mm_adds_epi16(t, _mm_loadu_si128((const __m128i *) (const void *)
-                                          (w + i)));
-    _mm_storeu_si128((__m128i *) (void *) (w + i), t);
+    SK_SV(w + i, _mm_adds_epi16(t, SK_LD(w + i)));
   }
 #else
   Fi(n,
@@ -297,22 +303,14 @@ static INLINE void sk_train(const i16 * x, i16 * w, int e, int n) {
 static INLINE i32 sk_both(const i16 * o, const i16 * x, i16 * w, int e,
                           int n) {
 #if OM_SSE2
-  __m128i s = _mm_set1_epi16((short) e), one = _mm_set1_epi16(1);
-  __m128i r = _mm_setzero_si128();
+  __m128i s = _mm_set1_epi16((short) e), r = _mm_setzero_si128();
   int i;
   for (i = 0; i < n; i += 8) {
-    __m128i t = _mm_loadu_si128((const __m128i *) (const void *) (o + i));
-    t = _mm_mulhi_epi16(_mm_add_epi16(t, t), s);
-    t = _mm_srai_epi16(_mm_add_epi16(t, one), 1);
-    t = _mm_adds_epi16(t, _mm_loadu_si128((const __m128i *) (const void *)
-                                          (w + i)));
-    _mm_storeu_si128((__m128i *) (void *) (w + i), t);
-    r = _mm_add_epi32(r, _mm_madd_epi16(t,
-          _mm_loadu_si128((const __m128i *) (const void *) (x + i))));
+    __m128i t = sk_step(SK_LD(o + i), SK_LD(w + i), s);
+    SK_SV(w + i, t);
+    r = _mm_add_epi32(r, _mm_madd_epi16(t, SK_LD(x + i)));
   }
-  r = _mm_add_epi32(r, _mm_srli_si128(r, 8));
-  r = _mm_add_epi32(r, _mm_srli_si128(r, 4));
-  return (i32) _mm_cvtsi128_si32(r);
+  return om_hsum(r);
 #else
   sk_train(o, w, e, n);
   return sk_dot(x, w, n);
@@ -438,8 +436,6 @@ typedef struct {
 } sk_ln;
 
 #if OM_SSE2
-#define SK_LD(p) _mm_loadu_si128((const __m128i *) (const void *) (p))
-#define SK_SV(p, v) _mm_storeu_si128((__m128i *) (void *) (p), v)
 #define SK_G4(c, o) \
   _mm_set_epi32((int) (c)[3][o], (int) (c)[2][o], (int) (c)[1][o], \
                 (int) (c)[0][o])
@@ -459,15 +455,9 @@ typedef struct {
 #define SK_L8(t, v, sh) \
   _mm_unpacklo_epi64(SK_L4(t, v, 0, sh), SK_L4(t, v, 4, sh))
 
-static INLINE __m128i sk_step(__m128i x, __m128i w, __m128i e) {
-  x = _mm_mulhi_epi16(_mm_add_epi16(x, x), e);
-  x = _mm_srai_epi16(_mm_add_epi16(x, _mm_set1_epi16(1)), 1);
-  return _mm_adds_epi16(x, w);
-}
-
 static INLINE int sk_node_code(const sk_sid * z, const sk_ln * l,
                                const sk_node * n, int off, int v) {
-  __m128i a = SK_G4(l->c, off), b = SK_G4(l->c + 4, off), x, y, k, f, p, e, s;
+  __m128i a = SK_G4(l->c, off), b = SK_G4(l->c + 4, off), x, y, k, f, p, e;
   __m128i wa = SK_LD(l->w), wb = SK_LD(l->w + SK_NC);
   __m128i ua = SK_LD(l->u), ub = SK_LD(l->u + SK_NC);
   int m, n1, n2, bit;
@@ -485,14 +475,12 @@ static INLINE int sk_node_code(const sk_sid * z, const sk_ln * l,
   y = _mm_min_epi16(_mm_max_epi16(y, _mm_set1_epi16(-2047)),
                     _mm_set1_epi16(2047));
   y = _mm_insert_epi16(y, n->st, 0);
-  s = _mm_add_epi32(_mm_madd_epi16(x, wa), _mm_madd_epi16(y, wb));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
-  m = _mm_cvtsi128_si32(s) >> SK_WS;  n1 = CLAMP(m, -2047, 2047);
-  s = _mm_add_epi32(_mm_madd_epi16(x, ua), _mm_madd_epi16(y, ub));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 8));
-  s = _mm_add_epi32(s, _mm_srli_si128(s, 4));
-  m = _mm_cvtsi128_si32(s) >> SK_WS;  n2 = CLAMP(m, -2047, 2047);
+  m = om_hsum(_mm_add_epi32(_mm_madd_epi16(x, wa), _mm_madd_epi16(y, wb)))
+      >> SK_WS;
+  n1 = CLAMP(m, -2047, 2047);
+  m = om_hsum(_mm_add_epi32(_mm_madd_epi16(x, ua), _mm_madd_epi16(y, ub)))
+      >> SK_WS;
+  n2 = CLAMP(m, -2047, 2047);
   bit = sk_code(cm_squash16[((n1 + n2) >> 1) + 2048], v > n->cut);
   e = _mm_set1_epi16((short) sk_miss(bit, n1, SK_CSH));
   SK_SV(l->w, sk_step(x, wa, e));

@@ -24,12 +24,6 @@ typedef struct { u16 p;  u8 n; } zc;
 #define ZS_FINE   (om_tier >= 2 ? 16 : 0)
 #define ZS_SPLIT  16
 
-static INLINE int zfix(u32 p0, int bit) {
-  bit = om_fbit(p0, bit);
-  PROF(prof_sym(om_comp, bit ? p0 : 0, bit ? 65536 : p0, 65536));
-  return bit;
-}
-
 static INLINE int zbit(zc * c, int bit, int lim) {
   bit = zfix(c->p, bit);
   c->p = rc_adapt(c->p, &c->n, lim, bit);

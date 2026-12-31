@@ -529,14 +529,17 @@ static void om_length(sz n) {
   scb = SCB - 2 * om_tier;
 }
 
-static void om_init(void) {
+static void bin_clear(void) {
   sz i;
+  Fi(nbin, bins[bin_live[i]].set = 0);
+  nbin = 0;
+}
+
+static void om_init(void) {
   if (!pvq_ut) pvq_ut = cw_new();
   pri_clear(0);
   split_reset(0);
-  arena_reset();  ctx_new(CHB0);  pctx_new();
-  Fi(nbin, bins[bin_live[i]].set = 0);
-  nbin = 0;
+  arena_reset();  ctx_new(CHB0);  pctx_new();  bin_clear();
   rc_adapt_init();  pm_lginit();  oh_reset();  fr_reset();
   om_start();
   oe_reset();
@@ -558,8 +561,7 @@ static void om_free(void) {
   xfree(pctxs);  pctxs = NULL;  pchb = 0;  npctx = 0;
   xfree(arena);  arena = NULL;  arn = arcap = 0;
   xfree(pvq_ut);  pvq_ut = NULL;
-  { sz i;  Fi(nbin, bins[bin_live[i]].set = 0); }
-  xfree(bin_live);  bin_live = NULL;  nbin = bincap = 0;
+  bin_clear();  xfree(bin_live);  bin_live = NULL;  bincap = 0;
   xfree(st_lgt);  st_lgt = NULL;
   split_reset(1);  scm_free();  sk_free();  oz_free();
   oe_reset();
@@ -612,35 +614,26 @@ static prior * prior_icdf(okey key, const void * icdf, int wide, u32 ftb) {
 }
 
 static unsigned lap_freq(unsigned fs0, int decay, int val) {
-  unsigned fl, fs;
-  int v, s, i;
-  if (val == 0) return fs0;
-  s = -(val < 0);
-  v = ABS(val);
-  fl = fs0;
-  fs = (unsigned) ((i32) (32768 - 1 * (2 * 16) - (int) fs0) *
+  unsigned fl = fs0, fs;
+  int s = -(val < 0), v = ABS(val), i;
+  if (!val) return fs0;
+  fs = (unsigned) ((i32) (32768 - 32 - (int) fs0) *
                    (i32) (16384 - decay) >> 15);
   for (i = 1; fs > 0 && i < v; i++) {
-    fs *= 2;  fl += fs + 2 * 1;
+    fs *= 2;  fl += fs + 2;
     fs = (unsigned) ((i32) fs * (i32) decay >> 15);
   }
   if (!fs) {
-    int di, ndi_max;
-    ndi_max = 32768 - (int) fl + 1 - 1;
-    ndi_max = (ndi_max - s) >> 1;
-    di = v - i;
-    if (di > ndi_max - 1) di = ndi_max - 1;
+    int di = MIN(v - i, ((32768 - (int) fl - s) >> 1) - 1);
     if (di < 0) return 0;
-    fl += (unsigned) ((2 * di + 1 + s) * 1);
-    if (fl >= 32768) return 0;
+    fl += (unsigned) (2 * di + 1 + s);
     fs = 1;
   } else {
-    fs += 1;
+    fs++;
     fl += fs & ~(unsigned) s;
   }
   if (fl >= 32768) return 0;
-  if (fl + fs > 32768) fs = 32768 - fl;
-  return fs;
+  return fl + fs > 32768 ? 32768 - fl : fs;
 }
 
 static prior * prior_laplace(u32 fs0, int decay) {
@@ -705,7 +698,6 @@ static void om_bit(okey key, u16 init, int * v) {
   p_bit(bin_slot(key, init), v);
 }
 
-static void om_int(okey key, int nsym, int scale, int inc, int cap, int * v) {
-  prior * pr = prior_uniform(nsym, scale);
-  ctx_code(ctx_find(key, pr), inc, cap, v);
+static void om_int(okey key, int nsym, int * v) {
+  ctx_code(ctx_find(key, prior_uniform(nsym, 192)), 28, 16384, v);
 }

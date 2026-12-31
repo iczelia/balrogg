@@ -28,13 +28,11 @@
 #define XC_Z0    (-192)
 #define XC_NC    5
 #define XC_LI    32
-#define XC_NM    2
 #define XC_APR   33
 #define XC_AP0   2048
 #define XC_AP1   4096
 #define XC_SAP   1024
 #define XC_SG2   1152
-#define XC_SNC   15
 #define XC_LSL   VBA_LSL
 #define XC_NR    VBA_NR
 #define XC_NF    7
@@ -44,8 +42,6 @@
 #define XC_NOGG  9
 #define XC_LSLO  256
 #define XC_LSWARM 48
-#define XC_OC    12
-#define XC_OV    8
 #define XC_OSEL  1024
 #define XC_NPART 1024
 #define XC_PPAD  8
@@ -71,7 +67,6 @@
 #define XK_RINGL 21
 #define XK_RINGB 22
 #define XK_SG    64
-#define XK_CG    8
 #define XK_KR    8
 #define XK_FKR   4
 #define XK_FIN   64

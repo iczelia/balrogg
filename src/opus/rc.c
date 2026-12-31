@@ -106,11 +106,15 @@ typedef struct { int om_comp; } ost_6;
 enum { OSTO_6 = OST_NEXT(OSTO_5, ost_5) };
 #define om_comp (OS_(ost_6, OSTO_6)->om_comp)
 
-static int om_acm_bit(void * ctx, int bit, u32 p0) {
-  (void) ctx;
+static INLINE int zfix(u32 p0, int bit) {
   bit = om_fbit(p0, bit);
   PROF(prof_sym(om_comp, bit ? p0 : 0, bit ? 65536 : p0, 65536));
   return bit;
+}
+
+static int om_acm_bit(void * ctx, int bit, u32 p0) {
+  (void) ctx;
+  return zfix(p0, bit);
 }
 
 static INLINE void p_cum(u32 fl, u32 fh, u32 ft) { orc_enc_cum(E, fl, fh, ft); }

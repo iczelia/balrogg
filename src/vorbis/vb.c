@@ -21,7 +21,6 @@
 #include "vorbis/dict.h"
 
 static void cm_alloc(vb_ctx * v);
-static void ar_clear(vb_ctx * v, sz at, sz n);
 static void tr_link(struct vb_tree * t);
 
 static const mdl_cfg CFG[M_N] = {
@@ -76,42 +75,17 @@ static const mdl_cfg APLCFG = { 4, 0, 0, 32, 1, 0 };
 
 void vb_init(vb_ctx * v) {
   sz i;
-  memset(&v->tbl, 0, sizeof v->tbl);
+  memset(v, 0, sizeof *v);
   Fi(M_N, mdl_init_in(v->m + i, CFG + i, &v->tbl));
   rc_probs_init(v->f, F_NSLOT);
   v->tailp = xmalloc(VB_TBANK * VB_TSIZE * sizeof *v->tailp);
-  v->tailc = NULL;
-  memset(v->fc, 0, sizeof v->fc);  memset(v->amc, 0, sizeof v->amc);
-  memset(v->awc, 0, sizeof v->awc);
   rc_probs_init(v->tailp, VB_TBANK * VB_TSIZE);
-  v->pb = 0;  memset(&v->i, 0, sizeof v->i);
   rc_probs_init(v->am, VB_MBANK * VB_MSTEP);
   rc_probs_init(&v->aw[0][0], 4);
   mdl_init_in(&v->apt, CFG + M_CH, &v->tbl);
   mdl_init_in(&v->apl, &APLCFG, &v->tbl);
-  v->pm = v->pw[0] = v->pw[1] = 0;
-  v->su = NULL;  v->nsu = v->csu = 0;  v->cur = NULL;
-  memset(v->sl, 0, sizeof v->sl);  memset(v->st, 0, sizeof v->st);
-  v->nsl = 0;
-  v->ar = NULL;  v->arn = 0;  v->mem = NULL;
-  memset(&v->arena, 0, sizeof v->arena);
-  v->mavg = NULL;
-  memset(v->ab, 0, sizeof v->ab);  v->aglob = v->astep = 0;
-  memset(&v->cm, 0, sizeof v->cm);  v->cm_mask = 0;  v->gate = NULL;
-  memset(v->nv0, 0, sizeof v->nv0);
-  memset(v->nidx, 0, sizeof v->nidx);
-  memset(v->nrun, 0, sizeof v->nrun);
-  v->nxv = 0;  v->npch = -1;  v->nstarted = 0;
-  v->dp = NULL;
-  v->symbols = NULL;  v->nsymbols = v->csymbols = 0;  v->symfull = 0;
-  v->ys = NULL;  v->ysn = 0;  v->cs = NULL;  v->csn = 0;
-  memset(v->fpl, 0, sizeof v->fpl);
-  v->hu = 0;  v->psl = 0;  v->acm = NULL;  v->zc = NULL;  v->olen = 0;
-  v->xc = NULL;
-  v->zsh = v->ish = v->csh = v->hsh = 0;
-  v->rule = 0;  memset(&v->rp, 0, sizeof v->rp);  v->tr = NULL;
-  rc_probs_init(v->vq, VQ_N);  memset(v->vqc, 0, sizeof v->vqc);
-  memset(v->fh, 0, 4);  memset(v->sh, 0, 4);  memset(v->mh, 0, 4);
+  v->npch = -1;
+  rc_probs_init(v->vq, VQ_N);
   vb_tune_default(&v->t);
 }
 
@@ -162,10 +136,6 @@ int vb_zcopt(const vb_tune * t) {
          (t->x2 & VB_T2_ZC2) << 5;
 }
 
-static void bk_free(vb_book * b) {
-  vba_book_free(b->acm);  vbz_book_free(b->zc);  vbx_book_free(b->xc);
-}
-
 const i32 VB_RAT[129] = {
   73, 77, 82, 88, 93, 100, 106, 113, 120, 128, 136, 145, 155, 165, 176, 187,
   199, 212, 226, 241, 256, 273, 291, 309, 330, 351, 374, 398, 424, 452, 481,
@@ -211,33 +181,26 @@ void vb_gfill(uint64_t ** m, u32 * pw, const vb_book * b, u32 n, u32 dim,
 
 void vb_free(vb_ctx * v) {
   sz i, j;
-  xfree(v->tailp);  v->tailp = NULL;
-  xfree(v->tailc);  v->tailc = NULL;
-  cm_free(&v->cm);
-  xfree(v->gate);  v->gate = NULL;
+  xfree(v->tailp);  xfree(v->tailc);
+  cm_free(&v->cm);  xfree(v->gate);
   Fi(v->nsu,
-    Fj(v->su[i]->nbk, bk_free(v->su[i]->bk + j));
-    Fj(v->su[i]->nrs,
-      vba_res_free(v->su[i]->rs[j].acm);  vbz_res_free(v->su[i]->rs[j].zc);
-      vbx_res_free(v->su[i]->rs[j].xc));
-    xfree(v->su[i]->bk);  xfree(v->su[i]->fl);  xfree(v->su[i]->rs);
-    xfree(v->su[i]->mp);  xfree(v->su[i]));
-  xfree(v->su);  v->su = NULL;  v->nsu = 0;  v->cur = NULL;
+    vb_setup * s = v->su[i];
+    Fj(s->nbk,
+      vba_book_free(s->bk[j].acm);  vbz_book_free(s->bk[j].zc);
+      vbx_book_free(s->bk[j].xc));
+    Fj(s->nrs,
+      vba_res_free(s->rs[j].acm);  vbz_res_free(s->rs[j].zc);
+      vbx_res_free(s->rs[j].xc));
+    xfree(s->bk);  xfree(s->fl);  xfree(s->rs);  xfree(s->mp);  xfree(s));
+  xfree(v->su);
   ar_free(&v->tbl);
   Fi(VB_NSLOT, xfree(v->sl[i].len));
-  memset(v->sl, 0, sizeof v->sl);  v->nsl = 0;
-  bm_free(&v->arena);  v->ar = NULL;
-  xfree(v->mem);  v->mem = NULL;
-  xfree(v->mavg);  v->mavg = NULL;
+  bm_free(&v->arena);
+  xfree(v->mem);  xfree(v->mavg);
   if (v->dp) bm_free(&v->dpmap);
-  v->dp = NULL;
-  xfree(v->symbols);  v->symbols = NULL;
-  xfree(v->ys);  v->ys = NULL;  xfree(v->cs);  v->cs = NULL;
-  v->ysn = v->csn = 0;
-  vba_free(v->acm);  v->acm = NULL;
-  vbz_free(v->zc);  v->zc = NULL;
-  vbx_free(v->xc);  v->xc = NULL;
-  xfree(v->tr);  v->tr = NULL;
+  xfree(v->symbols);  xfree(v->ys);  xfree(v->cs);
+  vba_free(v->acm);  vbz_free(v->zc);  vbx_free(v->xc);
+  xfree(v->tr);
 }
 
 #define VB_SMALL0 ((uint64_t) 16384)
@@ -296,14 +259,14 @@ void vb_level(vb_ctx * v, int lev) {
 
 void vb_use(vb_ctx * v, u32 n) {
   FATAL_UNLESS(n < v->nsu, "vorbis: no setup %lu to reuse", (unsigned long) n);
-  v->csu = n;  v->cur = v->su[n];
+  v->cur = v->su[n];
 }
 
 void vb_link(vb_ctx * v) {
   v->pm = v->pw[0] = v->pw[1] = 0;
   v->hu = 0;  v->psl = 0;
-  memset(v->fh, 0, 4);  memset(v->sh, 0, 4);  memset(v->mh, 0, 4);
-  memset(v->fpl, 0, sizeof v->fpl);
+  memset(v->fh, 0, sizeof v->fh);  memset(v->sh, 0, sizeof v->sh);
+  memset(v->mh, 0, sizeof v->mh);  memset(v->fpl, 0, sizeof v->fpl);
   memset(v->st, 0, sizeof v->st);
   if (v->mem) memset(v->mem, 0, VB_MEMSZ);
   if (v->zc) vbz_link(v->zc);
@@ -430,10 +393,8 @@ static u32 fld(io * z, int k, int n, u32 p) {
   u32 v = z->enc ? bget(z, n) : 0;
   v = mv(z, S_BULK, k, v, p);
   if (!z->enc) {
-#ifndef BLR_NO_FLD
     FATAL_IF_HOT(n < 32 && v >> n)("vorbis: field %d value %lu exceeds %d bits",
                                    k, (unsigned long) v, n);
-#endif
     bput(z, n, v);
   }
   return v;

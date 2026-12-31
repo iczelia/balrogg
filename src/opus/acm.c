@@ -161,11 +161,10 @@ static uint64_t xmass(const opa * m, i32 d) {
 }
 
 opa * opa_new(int flags) {
-  opa * m = xmalloc(sizeof *m);
+  opa * m = xcalloc(1, sizeof *m);
   int pt = OPA_PT(flags), i;
   FATAL_UNLESS(pt < NOPT && (!pt || OPT[pt].spm),
                "opus: no ACM engine assignment %d", pt);
-  memset(m, 0, sizeof *m);
   m->q = acm_new(flags & OPA_LITE ? ACM_VLITE : ACM_OPUSG);
   Fi(D_N,
     if (OPT[pt].eng >> 2 * i & 3 || OPT[pt].cap[i])

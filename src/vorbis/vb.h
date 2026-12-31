@@ -145,6 +145,15 @@ static INLINE u32 vb_pfrac(uint64_t a, uint64_t b) {
   return t >> sh ? (u32) ((a >> sh) * 65536 / (t >> sh)) : 32768;
 }
 
+static INLINE u16 vb_pclamp(u32 p) { return (u16) CLAMP(p, 2, 65534); }
+
+static INLINE int vb_point(int x0, int y0, int y1, int x, uint64_t r) {
+  int dy = y1 - y0, off;
+  if (!r) return y0;
+  off = (int) ((uint64_t) (u32) (ABS(dy) * (x - x0)) * r >> 40);
+  return dy < 0 ? y0 - off : y0 + off;
+}
+
 static INLINE int vb_unfold(int pr, int v, int range) {
   int hr = range - pr, lr = pr, room = MIN(hr, lr) * 2;
   if (!v) return pr;
@@ -302,9 +311,7 @@ typedef struct { u32 p, n; } vb_gate;
 
 typedef struct { u8 lr, flags, x, x2, x3, x4; } vb_tune;
 
-#ifndef VB_FLIM
 #define VB_FLIM     8
-#endif
 #define VB_NPRESET 22
 void vb_tune_preset(vb_tune * t, int k);
 #define CM_NLEV    4
@@ -327,7 +334,7 @@ typedef struct {
   model apl;
   u8 pm, pw[2];
 
-  vb_setup ** su;  u32 nsu, csu;
+  vb_setup ** su;  u32 nsu;
   vb_setup * cur;
   vb_slot sl[VB_NSLOT];  u32 nsl;
   u8 st[VB_NSLOT];

@@ -105,19 +105,6 @@ static int ms_split(const u8 * d, int len, u8 * out, int * olen, u8 * check) {
   return total;
 }
 
-static OpusDecoder ** decs_open(const ostream * s) {
-  OpusDecoder ** d = xcalloc((sz) s->nstreams, sizeof *d);
-  int k;
-  Fk(s->nstreams,
-    d[k] = opus_decoder_create(s->nstreams == 1 && s->channels <= 2
-                               ? s->channels : k < s->ncoupled ? 2 : 1);
-    if (!d[k]) {
-      while (k--) opus_decoder_destroy(d[k]);
-      xfree(d);  return NULL;
-    });
-  return d;
-}
-
 static void decs_close(OpusDecoder ** d, int n) {
   int k;
   if (!d) return;
@@ -125,37 +112,38 @@ static void decs_close(OpusDecoder ** d, int n) {
   xfree(d);
 }
 
+static OpusDecoder ** decs_open(const ostream * s, const char * in) {
+  OpusDecoder ** d = xcalloc((sz) s->nstreams, sizeof *d);
+  int k;
+  Fk(s->nstreams,
+    d[k] = opus_decoder_create(s->nstreams == 1 && s->channels <= 2
+                               ? s->channels : k < s->ncoupled ? 2 : 1);
+    if (!d[k]) {
+      blr_say("%s: cannot create Opus decoder", in);
+      decs_close(d, k);  return NULL;
+    });
+  return d;
+}
+
 #define OM_MIDRATE 20000
 #define OM_HIRATE  32000
 
-static opus_uint64 st_bytes(const ostream * s) {
-  opus_uint64 n = 0;
+static int st_over(const ostream * s, opus_uint64 rate) {
+  opus_uint64 n = 0, g = 0;
   int i;
   for (i = 2; i < s->npk; i++) n += (opus_uint64) s->pk[i].len;
-  return n;
-}
-
-static opus_uint64 st_gran(const ostream * s) {
-  int i;
-  for (i = s->npg - 1; i >= 0; i--)
-    if (s->pg[i].granule != ~(opus_uint64) 0 && s->pg[i].granule)
-      return s->pg[i].granule;
-  return 0;
+  for (i = s->npg - 1; i >= 0 && !g; i--)
+    if (s->pg[i].granule != ~(opus_uint64) 0) g = s->pg[i].granule;
+  return g && n * 48000 >= rate * g * (opus_uint64) s->nstreams;
 }
 
 static int st_rate(const ostream * s) {
-  opus_uint64 n = st_bytes(s), g = st_gran(s);
-  if (!g) return 0;
-  g *= (opus_uint64) s->nstreams;
-  return n * 48000 >= (opus_uint64) OM_HIRATE * g ? 2
-       : n * 48000 >= (opus_uint64) OM_MIDRATE * g;
+  return st_over(s, OM_HIRATE) ? 2 : st_over(s, OM_MIDRATE);
 }
 
 static int st_class(blr_file * input, const ostream * s) {
-  opus_uint64 n = st_bytes(s), g = st_gran(s);
   u32 npk = 0, silk = 0, celt = 0, lm0 = 0, narrow = 0;
-  int i, hi = g && n * 48000 >= (opus_uint64) OM_MIDRATE * g *
-                                (opus_uint64) s->nstreams;
+  int i, hi = st_over(s, OM_MIDRATE);
   for (i = 2; i < s->npk; i++) {
     int toc;
     if (!s->pk[i].len) continue;
@@ -237,9 +225,7 @@ static void tag_read(void * ctx, sz at, u8 * b, sz n) {
 
 static int comment_bit(void * ctx, u32 prob, int b) {
   (void) ctx;
-  b = om_fbit(prob, b);
-  PROF(prof_sym(om_comp, b ? prob : 0, b ? 65536 : prob, 65536));
-  return b;
+  return zfix(prob, b);
 }
 
 static int parse_stream(blr_file * input, sz * off, ostream * s) {
@@ -248,19 +234,14 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
   u8 head[21 + 255];
   int acclen = 0, next = 0;
   memset(s, 0, sizeof *s);
-
   while (at + OGG_HDRMIN <= len) {
     int i, boff = 0;
     sz got;
     ogg_page p;
     const u8 * h = page;
     bf_read(input, at, page, OGG_HDRMIN);
-    if (memcmp(h, "OggS", 4)) {
-      blr_say("not an Ogg file");  goto bad;
-    }
-    if (h[4]) {
-      blr_say("unsupported Ogg version %u", h[4]);  goto bad;
-    }
+    if (memcmp(h, "OggS", 4)) { blr_say("not an Ogg file");  goto bad; }
+    if (h[4]) { blr_say("unsupported Ogg version %u", h[4]);  goto bad; }
     got = ogg_read(input, at, &p, page);
     if (!got) { blr_say("truncated Ogg page");  goto bad; }
     if (s->npg && (p.serial != s->serial ||
@@ -268,16 +249,12 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
                     !memcmp(page + OGG_HDRMIN + p.nseg, "OpusHead", 8)))) {
       next = 1;  break;
     }
-    if (s->npg == INT_MAX) {
-      blr_say("too many Ogg pages");  goto bad;
-    }
+    if (s->npg == INT_MAX) { blr_say("too many Ogg pages");  goto bad; }
     s->pg = xgrow(s->pg, &s->pgcap, (sz) s->npg + 1, sizeof *s->pg, 1024);
-    s->pg[s->npg].htype = p.type;
-    s->pg[s->npg].nsegs = p.nseg;
+    s->pg[s->npg].htype = p.type;  s->pg[s->npg].nsegs = p.nseg;
     s->pg[s->npg].seqno = p.seq;
-    s->pg[s->npg].granule = (opus_uint64) p.glo | (opus_uint64) p.ghi << 32;
+    s->pg[s->npg++].granule = (opus_uint64) p.glo | (opus_uint64) p.ghi << 32;
     s->serial = p.serial;
-    s->npg++;
     Fi(p.nseg,
       int sl = p.lace[i];
       int limit = s->npk == 1 ? (int) CMT_MAXLEN : OPUS_MAXPKT;
@@ -290,14 +267,10 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
       }
       acclen += sl;  boff += sl;
       if (sl < 255) {
-        if (s->npk == INT_MAX) {
-          blr_say("too many Opus packets");  goto bad;
-        }
+        if (s->npk == INT_MAX) { blr_say("too many Opus packets");  goto bad; }
         s->pk = xgrow(s->pk, &s->pkcap, (sz) s->npk + 1, sizeof *s->pk, 4096);
-        s->pk[s->npk].off = pstart;
-        s->pk[s->npk].end = pend;
-        s->pk[s->npk].len = acclen;
-        s->npk++;  acclen = 0;
+        s->pk[s->npk].off = pstart;  s->pk[s->npk].end = pend;
+        s->pk[s->npk++].len = acclen;  acclen = 0;
       });
     at += got;
   }
@@ -309,22 +282,17 @@ static int parse_stream(blr_file * input, sz * off, ostream * s) {
   if (at != len && !next) {
     blr_say("data follows the last Ogg page");  return 1;
   }
-  if (acclen) {
-    blr_say("incomplete final Opus packet");  return 1;
-  }
+  if (acclen) { blr_say("incomplete final Opus packet");  return 1; }
   if (s->npk < 2 || s->pk[0].len < 8 || memcmp(head, "OpusHead", 8)) {
     blr_say("not an Ogg Opus stream");  return 1;
   }
-  if (s->pk[0].len < 19) {
-    blr_say("truncated OpusHead");  return 1;
-  }
+  if (s->pk[0].len < 19) { blr_say("truncated OpusHead");  return 1; }
   if (head_streams(head, s->pk[0].len, s)) {
     if (!head_family(head[18]))
-      blr_say("unsupported channel mapping family %d",
-              head[18]);
+      blr_say("unsupported channel mapping family %d", head[18]);
     else
-      blr_say("unsupported channel layout (%d channels, "
-              "family %d)", head[9], head[18]);
+      blr_say("unsupported channel layout (%d channels, family %d)", head[9],
+              head[18]);
     return 1;
   }
   s->pk = xrealloc(s->pk, (sz) s->npk * sizeof *s->pk);

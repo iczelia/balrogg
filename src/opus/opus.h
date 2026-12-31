@@ -24,7 +24,6 @@ int opus_config_acm(int n);
 enum { OC_SILK, OC_LM0, OC_NARROW, OC_MONO, OC_LOW, OC_HIGH, OC_LM0H, OC_N };
 int opus_level_cfg(int level, int cls);
 int opus_classify(const char * in);
-int opus_pack_classed(const char * in, const char * out, const int * cfg);
 int opus_pack(const char * in, const char * out, int n);
 struct ogg_cfgs;
 int opus_pack_mix(const char * in, const char * out, const int * cfg,

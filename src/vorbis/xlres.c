@@ -542,7 +542,7 @@ static INLINE int ldigit(vbx * m, const int enc, const int full,
   return dv;
 }
 
-static INLINE void lrows(vbx * m, const xpart * g, const xbook * B, xrow * r) {
+static INLINE void lrows(vbx * m, const xpart * g, xrow * r) {
   int i;
   Fi(g->nch,
     const int c = g->chs[i], nch = g->nch, bf = g->bf,
@@ -572,7 +572,7 @@ static INLINE void lpart(vbx * m, const int enc, const int full,
   const u32 nch = (u32) g->nch, dim = B->dim, nv = b->nv, fwd = nch > 1 ? 1 : step;
   xrow * const r = m->rw;
   u32 i, k;
-  lrows(m, g, B, r);
+  lrows(m, g, r);
   Fi(cnt,
     const u32 at = p0 + i * adv;
     u32 bin = nch > 1 ? at / nch : at, ci = at - bin * nch, pre = 0, pw = 1,

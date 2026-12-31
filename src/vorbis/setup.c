@@ -85,7 +85,6 @@ static int bk_look(blr_arena * ar, vb_book * b) {
   if (b->nv > VB_MAXNV) b->odd |= BK_MANY;
   if (MAX(mx - b->off, b->off - MIN(mn, b->off)) >= VB_DIGLIM ||
       b->dim > VB_MAXDIM) b->odd |= BK_WIDE;
-  b->dig = NULL;
   if ((uint64_t) b->ent * b->dim <= VB_DIGTAB && b->base <= 32768) {
     u32 k, t;
     b->dig = ar_take(ar, (sz) b->ent * b->dim * sizeof *b->dig);
@@ -97,7 +96,6 @@ static int bk_look(blr_arena * ar, vb_book * b) {
           (i16) ((i32) b->mult[t - next * b->nv] - (i32) b->off);
         t = next));
   }
-  b->fz = NULL;  b->fzm = 0;
   if (b->dim && (uint64_t) b->dim * (np / MAX(b->nv, 1)) <= VB_FZMAX) {
     sz w = np / MAX(b->nv, 1), j;
     u32 k;
@@ -125,12 +123,6 @@ static int bk_look(blr_arena * ar, vb_book * b) {
   return 1;
 }
 
-static u32 pool_dist(const vb_slot * s, const u8 * len, u32 n) {
-  u32 i, d = 0;
-  Fi(n, d += (u32) ABS(s->len[i] - len[i]));
-  return d;
-}
-
 static void pool_take(vb_ctx * v, u32 k, vb_book * b, const u8 * len) {
   vb_slot * s = v->sl + k;
   if (s->cap < b->ent) {
@@ -141,45 +133,38 @@ static void pool_take(vb_ctx * v, u32 k, vb_book * b, const u8 * len) {
   s->ds = b->ds;
 }
 
-static u8 * pool_cmp(vb_book * b, u8 * buf) {
-  u32 i, n = 0;
-  Fi(b->ent, if (b->len[i]) n++);
-  if (n == b->ent) return b->len;
-  Fi(b->ent, buf[i] = b->len[i] ? b->len[i] : 0xFF);
-  return buf;
-}
-
 static u32 pool_slot(vb_ctx * v, vb_book * b) {
-  u32 i, k, best = 0, bd = 0xFFFFFFFFUL, d, sum = 0, nrm;
-  u8 * len, * tmp = xmalloc(b->ent);
-  len = pool_cmp(b, tmp);
+  u32 i, j, k, best = 0, bd = 0xFFFFFFFFUL, d, sum = 0, nrm, nu = 0;
+  u8 * len = b->len, * tmp = xmalloc(b->ent);
+  Fi(b->ent, nu += b->len[i] != 0);
+  if (nu != b->ent) {
+    len = tmp;
+    Fi(b->ent, tmp[i] = b->len[i] ? b->len[i] : 0xFF);
+  }
   Fi(v->nsl,
     if (v->sl[i].ent != b->ent || v->sl[i].nv != b->nv ||
         v->sl[i].dm != b->dm || v->sl[i].de != b->de || v->sl[i].ds != b->ds)
       continue;
-    d = pool_dist(v->sl + i, len, b->ent);
+    d = 0;
+    Fj(b->ent, d += (u32) ABS(v->sl[i].len[j] - len[j]));
     if (d < bd) { bd = d;  best = i;  if (!d) break; });
-  { u32 nu = 0;  Fi(b->ent, if (b->len[i]) nu++);
-    nrm = bd >= 0x1000000UL ? 0xFFFFFFFFUL
-        : nu               ? (bd << 8) / nu
-        : bd               ? 0xFFFFFFFFUL : 0; }
-  if (nrm <= 0x100) {
-    v->sl[best].use++;  v->st[best] = 1;  xfree(tmp);  return best;
+  nrm = bd >= 0x1000000UL ? 0xFFFFFFFFUL
+      : nu               ? (bd << 8) / nu
+      : bd               ? 0xFFFFFFFFUL : 0;
+  if (nrm <= 0x100) { k = best;  v->sl[k].use++; }
+  else if (v->nsl < VB_NSLOT) { k = v->nsl++;  pool_take(v, k, b, len); }
+  else {
+    k = best;
+    if (nrm > 0xFFE) {
+      u32 lo = 0xFFFFFFFFUL;
+      k = 0;
+      Fi(v->nsl, if (v->sl[i].use < lo) { lo = v->sl[i].use;  k = i; });
+      v->ai[k] = 0;
+    }
+    Fi(v->nsl, if (i != k) sum += v->sl[i].use);
+    v->sl[k].use = sum >> blr_ilog(VB_NSLOT >> 1);
+    pool_take(v, k, b, len);
   }
-  if (v->nsl < VB_NSLOT) {
-    k = v->nsl++;  pool_take(v, k, b, len);  v->st[k] = 1;  xfree(tmp);
-    return k;
-  }
-  k = best;
-  if (nrm > 0xFFE) {
-    u32 lo = 0xFFFFFFFFUL;
-    k = 0;
-    Fi(v->nsl, if (v->sl[i].use < lo) { lo = v->sl[i].use;  k = i; });
-    v->ai[k] = 0;
-  }
-  Fi(v->nsl, if (i != k) sum += v->sl[i].use);
-  v->sl[k].use = sum >> blr_ilog(VB_NSLOT >> 1);
-  pool_take(v, k, b, len);
   v->st[k] = 1;  xfree(tmp);
   return k;
 }
@@ -202,16 +187,15 @@ static void lengths(io * z, vb_book * k) {
   if (z->xch && !z->quiet && ent) {
     const vb_setup * s = z->v->cur;
     const u8 * ref = NULL;
-    const int sp = used;
     xlens q;
     for (cur = 0; s->bk + cur < k; cur++)
       if (s->bk[cur].ent == ent) ref = s->bk[cur].len;
     vbx_lens(&q, ent, k->dim > 1 ? MAX(lk1(ent, k->dim), 2) : ent, k->len, ref);
     Fi(ent,
       n = 0;
-      if (z->enc && (!sp || bget(z, 1))) n = bget(z, 5) + 1;
-      n = vbx_len(z->v->xc, &q, i, sp, n);
-      if (!z->enc) { if (sp) bput(z, 1, n != 0);  if (n) bput(z, 5, n - 1); }
+      if (z->enc && (!used || bget(z, 1))) n = bget(z, 5) + 1;
+      n = vbx_len(z->v->xc, &q, i, used, n);
+      if (!z->enc) { if (used) bput(z, 1, n != 0);  if (n) bput(z, 5, n - 1); }
       k->len[i] = (u8) n);
     return;
   }
@@ -445,8 +429,7 @@ static void codebooks(io * z) {
   u32 nb, j, next = 0;
   sz room = VB_BOOKMIN + VB_BOOKPB * z->len;
   nb = fld(z, M_NBOOK, 8, 0) + 1;
-  s->bk = xmalloc(nb * sizeof *s->bk);  s->nbk = nb;
-  memset(s->bk, 0, nb * sizeof *s->bk);
+  s->bk = xcalloc(nb, sizeof *s->bk);  s->nbk = nb;
   Fj(nb,
     sz at = z->pos;
     u32 d = !z->quiet ? vd_book(z, &next) : 0;
@@ -499,8 +482,7 @@ static void floors(io * z) {
   nt = fld(z, M_NTIME, 6, 0) + 1;
   Fi(nt, cst(z, 16, 0));
   nf = fld(z, M_NFLOOR, 6, 0) + 1;
-  s->fl = xmalloc(nf * sizeof *s->fl);  s->nfl = nf;
-  memset(s->fl, 0, nf * sizeof *s->fl);
+  s->fl = xcalloc(nf, sizeof *s->fl);  s->nfl = nf;
   Fk(nf,
     q = s->fl + k;
     if (!tfld(z, F_FLTYPE, 1, 16)) { lsp_floor(z, q);  continue; }
@@ -537,11 +519,10 @@ static void residues(io * z) {
   u32 nr, k, i, j, cb, m0, m1, v, c, fl;
   vb_res * q;
   nr = fld(z, M_NRES, 6, 0) + 1;
-  s->rs = xmalloc(nr * sizeof *s->rs);  s->nrs = nr;
-  memset(s->rs, 0, nr * sizeof *s->rs);
-  Fk(nr, memset(s->rs[k].th, 0xFF, sizeof s->rs[k].th));
+  s->rs = xcalloc(nr, sizeof *s->rs);  s->nrs = nr;
   Fk(nr,
     q = s->rs + k;
+    memset(q->th, 0xFF, sizeof q->th);
     q->type = tfld(z, F_RSTYPE, 2, 16);
     FATAL_UNLESS(q->type <= 2, "vorbis: residue type above 2");
     q->beg = fld(z, M_RBEG, 24, 0);  q->end = fld(z, M_REND, 24, 0);
@@ -583,8 +564,7 @@ static void mappings(io * z, u32 ch) {
   u32 nm, j, i, sub = 1, steps = 0, nmode, fl;
   vb_map * q;
   nm = fld(z, M_NMAP, 6, 0) + 1;
-  s->mp = xmalloc(nm * sizeof *s->mp);  s->nmp = nm;
-  memset(s->mp, 0, nm * sizeof *s->mp);
+  s->mp = xcalloc(nm, sizeof *s->mp);  s->nmp = nm;
   Fj(nm,
     q = s->mp + j;
     cst(z, 16, 0);
@@ -637,11 +617,16 @@ static void mappings(io * z, u32 ch) {
   cst(z, 1, 1);
 }
 
+static void magic(io * z, u32 type) {
+  const char * c = "vorbis";
+  cst(z, 8, type);
+  while (*c) cst(z, 8, (u8) *c++);
+}
+
 static void ident(io * z) {
   vb_info * n = &z->v->i;
   u32 v, nominal;
-  cst(z, 8, 1);  cst(z, 8, 'v');  cst(z, 8, 'o');  cst(z, 8, 'r');
-  cst(z, 8, 'b');  cst(z, 8, 'i');  cst(z, 8, 's');  cst(z, 32, 0);
+  magic(z, 1);  cst(z, 32, 0);
   n->ch = fld(z, M_CH, 8, 0);
   n->rate = fld(z, M_RATE, 32, 0);
   fld(z, M_BRMAX, 32, 0);  nominal = fld(z, M_BRNOM, 32, 0);
@@ -719,21 +704,19 @@ static void su_check(vb_setup * s) {
 
 static void setup(io * z) {
   vb_ctx * v = z->v;
-  vb_setup * s;
+  vb_setup * s = xcalloc(1, sizeof *s);
   sz i;
-  int whole = 0, rest = 0;
-  vd_prepare();  whole = vd_pick(z, 0);
-  if (whole) vd_quiet(z, 1);
-  cst(z, 8, 5);  cst(z, 8, 'v');  cst(z, 8, 'o');  cst(z, 8, 'r');
-  cst(z, 8, 'b');  cst(z, 8, 'i');  cst(z, 8, 's');
-  Fi(ARRAY_LEN(RST), mdl_reset(z->v->m + RST[i]));
-  z->v->pb = 0;
-  s = xmalloc(sizeof *s);  memset(s, 0, sizeof *s);
+  int whole, rest = 0;
+  vd_prepare();
+  if ((whole = vd_pick(z, 0)) != 0) vd_quiet(z, 1);
+  magic(z, 5);
+  Fi(ARRAY_LEN(RST), mdl_reset(v->m + RST[i]));
+  v->pb = 0;
   v->su = xrealloc(v->su, (v->nsu + 1) * sizeof *v->su);
-  v->su[v->nsu] = s;  v->csu = v->nsu++;  v->cur = s;
+  v->su[v->nsu++] = v->cur = s;
   codebooks(z);
   if (!whole && (rest = vd_pick(z, 1)) != 0) vd_quiet(z, 1);
-  floors(z);  residues(z);  mappings(z, z->v->i.ch);
+  floors(z);  residues(z);  mappings(z, v->i.ch);
   if (whole || rest) vd_quiet(z, 0);
   su_check(s);
 }

@@ -52,7 +52,7 @@ typedef struct {
 typedef struct { int htype, nsegs;  u32 seqno;  opus_uint64 granule; } opage;
 
 static void byte_ctx(okey base, int slot, int prev, int * v) {
-  om_int(base | (okey) slot << 16 | (okey) (prev & 0xFF), 256, 192, 28, 16384, v);
+  om_int(base | (okey) slot << 16 | (okey) (prev & 0xFF), 256, v);
 }
 
 enum { GAP_LIBOPUS, GAP_LAVC, GAP_OTHER, GAP_NCLS };
@@ -156,35 +156,30 @@ void om_frame(u8 * buf, const u8 * mir, u32 n) {
 }
 
 static void resid(okey base, opus_int64 * v) {
-  int zero, sg, nbits = 0;
-  opus_uint64 mag;
-  zero = om_mode != OM_DEC && *v == 0;
-  sg = om_mode != OM_DEC && *v < 0;
-  mag = om_mode != OM_DEC ? sg ? 0 - (opus_uint64) *v : (opus_uint64) *v : 0;
+  int dec = om_mode == OM_DEC, zero = !dec && !*v, sg = !dec && *v < 0;
+  int nbits = 0, sh;
+  opus_uint64 mag = dec ? 0 : sg ? 0 - (opus_uint64) *v : (opus_uint64) *v;
+  opus_uint64 m = 0;
   om_bit(base | 1, 0x8000, &zero);
-  if (zero) { if (om_mode == OM_DEC) *v = 0;  return; }
+  if (zero) { if (dec) *v = 0;  return; }
   om_bit(base | 2, 0x8000, &sg);
-  if (om_mode != OM_DEC) nbits = (int) blr_ilog64(mag) - 1;
-  om_int(base | 3, 64, 192, 28, 16384, &nbits);
-  if (nbits > 0) {
-    opus_uint64 m = 0;
-    int sh = nbits;
-    while (sh > 0) {
-      int k = MIN(16, sh);
-      u32 part;
-      sh -= k;
-      part = om_mode == OM_DEC ? 0 : (u32) (mag >> sh & ((1UL << k) - 1));
-      p_uniform(&part, (u32) 1 << k);
-      m |= (opus_uint64) part << sh;
-    }
-    if (om_mode == OM_DEC) mag = (opus_uint64) 1 << nbits | m;
-  } else if (om_mode == OM_DEC) mag = 1;
-  if (om_mode == OM_DEC) *v = (opus_int64) (sg ? 0 - mag : mag);
+  if (!dec) nbits = (int) blr_ilog64(mag) - 1;
+  om_int(base | 3, 64, &nbits);
+  for (sh = nbits; sh > 0;) {
+    int k = MIN(16, sh);
+    u32 part;
+    sh -= k;
+    part = dec ? 0 : (u32) (mag >> sh & ((1UL << k) - 1));
+    p_uniform(&part, (u32) 1 << k);
+    m |= (opus_uint64) part << sh;
+  }
+  mag = (opus_uint64) 1 << nbits | m;
+  if (dec) *v = (opus_int64) (sg ? 0 - mag : mag);
 }
 
 static int oc_len(okey key, int esc, int n) {
   int v = MIN(n, esc);
-  om_int(key, esc + 1, 192, 28, 16384, &v);
+  om_int(key, esc + 1, &v);
   if (v == esc) {
     opus_int64 extra = om_mode == OM_DEC ? 0 : (opus_int64) n - esc;
     resid(key | 0x40000, &extra);
@@ -200,7 +195,7 @@ int om_paylen(int hybrid, int cls, int need, int end, int len) {
   if (hybrid) {
     int x = om_mode == OM_DEC || len < need ? OC_LENESC
                                             : MIN(len - need, OC_LENESC);
-    om_int(K_PAYLEN | (okey) cls << 8, OC_LENESC + 1, 192, 28, 16384, &x);
+    om_int(K_PAYLEN | (okey) cls << 8, OC_LENESC + 1, &x);
     if (x < OC_LENESC) {
       FATAL_UNLESS(need + x <= OPUS_MAXFRAME, "opus: invalid frame length");
       return need + x;
@@ -299,23 +294,22 @@ static void oc_count(okey base, u32 * v) {
   *v = (u32) d;
 }
 
+static int oc_byte(okey key, int * prev, int x) {
+  int v = om_mode == OM_DEC ? 0 : x;
+  om_int(key | (okey) *prev, 256, &v);
+  return *prev = v;
+}
+
 static void oc_page(oc_state * s, opage * p) {
   int v;
   opus_int64 dd;
-  v = om_mode == OM_DEC ? 0 : p->htype;
-  om_int(K_HTYPE | (okey) s->prev_htype, 256, 192, 28, 16384, &v);
-  p->htype = v;  s->prev_htype = v;
-
-  v = om_mode == OM_DEC ? 0 : p->nsegs;
-  om_int(K_NSEGS | (okey) s->prev_nsegs, 256, 192, 28, 16384, &v);
-  p->nsegs = v;  s->prev_nsegs = v;
-
+  p->htype = oc_byte(K_HTYPE, &s->prev_htype, p->htype);
+  p->nsegs = oc_byte(K_NSEGS, &s->prev_nsegs, p->nsegs);
   v = om_mode == OM_DEC ? 0 : p->seqno == s->prev_seq + 1;
   om_bit(K_SEQOK, 0xF000, &v);
   if (v) { if (om_mode == OM_DEC) p->seqno = s->prev_seq + 1; }
   else { u32 x = p->seqno;  oc_u32(&x);  p->seqno = x; }
   s->prev_seq = p->seqno;
-
   v = om_mode == OM_DEC ? 0 : p->granule == ~(opus_uint64) 0;
   om_bit(K_GDOK | 1, 0x0400, &v);
   if (v) { if (om_mode == OM_DEC) p->granule = ~(opus_uint64) 0;  return; }

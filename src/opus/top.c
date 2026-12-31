@@ -949,14 +949,6 @@ static const tx_tn * tx_prior(tx_st * z, int n, int k) {
   return *s;
 }
 
-static INLINE int tx_rel(int mid, i32 kq) {
-  i32 d, m;
-  if (kq < 0) return 0;
-  d = (i32) mid * 256 - kq;  m = ABS(d);
-  return 1 + (m <= 128 ? 0 : m <= 384 ? 1 : m <= 768 ? 2 : m <= 1536 ? 3 : 4) +
-         (d > 0) * 5;
-}
-
 static INLINE int tx_sg3(int v) { return v > 0 ? 1 : v < 0 ? 2 : 0; }
 
 static int tx_sign(tx_st * z, tx_pv * g, const int * y, int j, int mg,
@@ -1100,13 +1092,13 @@ static INLINE void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
     up = (s + 1) * 2 > k;
     tx_bind(&q, &x);
     di = ((dp * 4 + sb) * 11) * 9 * 2;
-    if (nd > 0) q.d[q.nd++] = dcb + di + (tx_rel(s + 1, kp) * 9 + bk) * 2 + up;
+    if (nd > 0) q.d[q.nd++] = dcb + di + (pvq_rel(s + 1, kp) * 9 + bk) * 2 + up;
     if (nd > 1)
-      q.d[q.nd++] = dcb + TX_D_SP + di + (tx_rel(s + 1, kx) * 9 + bk) * 2 + up;
+      q.d[q.nd++] = dcb + TX_D_SP + di + (pvq_rel(s + 1, kx) * 9 + bk) * 2 + up;
     if (nd > 2)
-      q.d[q.nd++] = dcb + 2 * TX_D_SP + di + (tx_rel(s + 1, kf) * 9 + bk) * 2 + up;
+      q.d[q.nd++] = dcb + 2 * TX_D_SP + di + (pvq_rel(s + 1, kf) * 9 + bk) * 2 + up;
     if (nd > 3)
-      q.d[q.nd++] = dcb + 3 * TX_D_SP + di + (tx_rel(s + 1, kg) * 9 + bk) * 2 + up;
+      q.d[q.nd++] = dcb + 3 * TX_D_SP + di + (pvq_rel(s + 1, kg) * 9 + bk) * 2 + up;
     th = s * 256 + 128;  rc = z->rcp[wd];
     q.x[q.xn] = kx < 0 ? 0 : tx_nr(kx - th, rc);
     q.x[q.xn + 1] = kf < 0 ? 0 : tx_nr(kf - th, rc);
@@ -1178,7 +1170,7 @@ static tx_st * tx_new(int var) {
               z->sgv[i][3] = z->sgv[i][4] = z->sgv[i][5] = TX_SG_W1);
   z->h = xcalloc(1, sizeof *z->h);
   z->h->lastfs = -1;
-  Fi(OPA_PB, Fj(5, int k;  Fk(64, z->ths[i][j][k] = -1)));
+  memset(z->ths, -1, sizeof z->ths);
   tx_tables(z);
   return z;
 }

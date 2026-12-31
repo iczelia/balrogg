@@ -136,7 +136,6 @@ typedef struct {
 } orec_st;
 
 extern OREC_TLS orec_st * blr_orec;
-void orec_enter(void);
 void celt_tables_init(void);
 
 #ifndef BLR_COMMON_H
@@ -191,13 +190,8 @@ void xfree(void * p);
 #define OREC_SC_PRED 256
 #define OREC_SF_LBRR 1
 #define OREC_SF_CH   2
-#define OREC_SF_IX(f) ((f) >> 2 & 3)
 #define OREC_SF_COND 16
 #define OREC_SF_HEAD 32
-#define OREC_SI_FS(i)   ((i) & 31)
-#define OREC_SI_NSUB(i) ((i) >> 5 & 7)
-#define OREC_SI_NFR(i)  ((i) >> 8 & 3)
-#define OREC_SI_NCH(i)  ((i) >> 10 & 3)
 #define OREC_SI_HYB 0x1000
 
 opus_int32 om_icdf(oprec * op);

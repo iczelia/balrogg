@@ -20,7 +20,8 @@ static void pvq_choice(void) {
   if (!own)
     Fi(PVQ_MIXMAX,
       int v = pvq_opt[i];
-      om_int(K_CHOICE | (okey) (i + 1), PO_N, 256, 24, 8192, &v);
+      ctx_code(ctx_find(K_CHOICE | (okey) (i + 1), prior_uniform(PO_N, 256)),
+               24, 8192, &v);
       pvq_opt[i] = (u8) v);
   pvq_ext = 0;
   Fi(PVQ_MIXMAX, pvq_ext |= pvq_opt[i] == PO_MIXX);
@@ -41,11 +42,9 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
   sz off = 0;
   int i, err = 0, rc = BLR_EXIT_REFUSED, more, ndec = 0;
   u32 u;
-
   memset(&e, 0, sizeof e);
   if (parse_stream(input, &off, &s)) goto done;
   blr_progress_begin(in, om_stat ? "tuning" : "encoding", input->len);
-
   om_init();
   if (om_stat) {
     rc_enc_init(&e);  st_lginit();
@@ -58,21 +57,18 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
   om_mode = OM_ENC;  E = &e;  D = NULL;
   memset(&cs, 0, sizeof cs);
   pvq_choice();
-
   for (;;) {
     if (s.npk > 1L << 24 || s.npg > 1L << 24) {
-      blr_say("%s: %d packets on %d pages, limit %ld",
-              in, s.npk, s.npg, 1L << 24);
+      blr_say("%s: %d packets on %d pages, limit %ld", in, s.npk, s.npg,
+              1L << 24);
       goto done;
     }
     more = 1;  om_bit(K_LINK, 0x8000, &more);
     om_reset();
-
     u = (u32) s.npk;  oc_count(K_COUNT, &u);
     u = (u32) s.npg;  oc_count(K_COUNT | 0x100, &u);
     u = s.serial;  oc_u32(&u);
     Fi(s.npg, oc_page(&cs, s.pg + i));
-
     { int n = s.pk[0].len;
       packet_read(input, s.pk, packet);  oc_blob(packet, &n); }
     { cmt_io c;
@@ -87,19 +83,14 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
           tag_read(&r, 12, vb, vn);
           gap_cls = gap_class(vb, vn);
         }
-        om_int(K_GAPCLS, GAP_NCLS, 192, 28, 16384, &gap_cls); }
+        om_int(K_GAPCLS, GAP_NCLS, &gap_cls); }
       c.enc = 1;  c.input = &r;  c.read = tag_read;
       c.coder = NULL;  c.bit = comment_bit;  c.output = NULL;  c.write = NULL;
       cmt_code(&c, u, om_feat & OF_TAGS ? CMT_OPUS | CMT_ODICT : CMT_OPUS);
       xfree(r.ext);
     }
-
-    dec = decs_open(&s);  ndec = s.nstreams;
-    if (!dec) {
-      blr_say("%s: cannot create Opus decoder", in);
-      goto done;
-    }
-
+    dec = decs_open(&s, in);  ndec = s.nstreams;
+    if (!dec) goto done;
     for (i = 2; i < s.npk; i++) {
       int at = 0, k, len = s.pk[i].len;
       packet_read(input, s.pk + i, packet);
@@ -116,8 +107,8 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
         if (k < s.nstreams - 1) {
           used = ms_split(packet + at, len - at, msb, &L, msb + OPUS_MAXPKT);
           if (used < 0) {
-            blr_say("%s: packet %d stream %d is not "
-                    "self-delimited", in, i, k);
+            blr_say("%s: packet %d stream %d is not self-delimited", in, i,
+                    k);
             goto done;
           }
           sub = msb;
@@ -149,13 +140,11 @@ static int pack_pass(blr_file * input, const char * in, const char * out,
       blr_progress_update(s.pk[i].off + (sz) s.pk[i].len);
     }
     decs_close(dec, ndec);  dec = NULL;
-
     if (off >= input->len) break;
     st_free(&s);
     if (parse_stream(input, &off, &s)) goto done;
   }
   more = 0;  om_bit(K_LINK, 0x8000, &more);
-
   if (!om_stat) {
     rc_enc_finish(&e);
     if (oz_on) zr_finish();
@@ -172,6 +161,18 @@ done:
   if (!om_stat || rc) om_free();
   if (!rc) blr_progress_end();
   return rc;
+}
+
+static void om_coders(const ocfg * c) {
+  if (c->acm == OA_ACM) {
+    om_acm = opa_new(om_opaf(c->feat));  opa_bind(om_acm, om_acm_bit, NULL);
+  }
+  if (c->acm >= OA_TOP) om_top = tx_new(c->acm - OA_TOP);
+}
+
+static void om_drop(void) {
+  opa_free(om_acm);  om_acm = NULL;
+  tx_free(om_top);  om_top = NULL;
 }
 
 static void om_close(blr_file * raw, ogg_demux * dx) {
@@ -205,13 +206,11 @@ int opus_pack_mix(const char * in, const char * out, const int * cfg,
                   const ogg_cfgs * mix) {
   blr_file * raw, * input, * output = NULL;
   archive a;
-  ocfg c;
   ostream s;
   ogg_demux dx;
   sz off = 0;
-  const ocfg * row;
+  const ocfg * cf;
   int rc = BLR_EXIT_OK, act = RA_OWN, i, id;
-
   opus_enter();
   raw = bf_open(in, 0);
   om_length(raw->len);
@@ -222,51 +221,40 @@ int opus_pack_mix(const char * in, const char * out, const int * cfg,
     return BLR_EXIT_REFUSED;
   }
   input = dx.sec[0].view;
-  id = cfg[st_class(input, &s)];  row = om_cfg(id);
-  FATAL_UNLESS(row != NULL, "opus: no configuration %d", id);
-  if (row->act) act = row->act >> 2 * st_rate(&s) & 3;
+  id = cfg[st_class(input, &s)];  cf = om_cfg(id);
+  FATAL_UNLESS(cf != NULL, "opus: no configuration %d", id);
+  if (cf->act) act = cf->act >> 2 * st_rate(&s) & 3;
   st_free(&s);
   orec_log = bf_special(out);  orec_lost = 0;
   for (;;) {
-    c = *row;  om_level(&c);
+    om_level(cf);
     if (act == RA_RULE)
-      Fi(PVQ_MIXMAX,
-        pvq_opt[i] = (u8) (i >= c.hi ? PO_BLEND : c.ext ? PO_MIXX : PO_MIX));
+      Fi(PVQ_MIXMAX, pvq_opt[i] = (u8) (i >= cf->hi ? PO_BLEND
+                                        : cf->ext ? PO_MIXX : PO_MIX));
     arc_init(&a, 1, id - OM_CFG0);
     a.gaps = dx.gaps.n != 0;  a.ext = (u8) ogg_demux_ext(&dx);
     a.size = raw->len;
-    if (c.acm == OA_ACM) {
-      om_acm = opa_new(om_opaf(c.feat));  opa_bind(om_acm, om_acm_bit, NULL);
-    }
-    if (c.acm >= OA_TOP) om_top = tx_new(c.acm - OA_TOP);
+    om_coders(cf);
     if (act == RA_COST) {
       om_stat = 1;
       rc = pack_pass(input, in, out, &dx, &a, &output, mix);
       om_stat = 0;
-      if (!rc) pvq_pick(c.lam);
+      if (!rc) pvq_pick(cf->lam);
     }
     if (!rc) rc = pack_pass(input, in, out, &dx, &a, &output, mix);
     if (rc != OM_RETRY) break;
-    arc_free(&a);  bf_close(output);  output = NULL;
-    opa_free(om_acm);  om_acm = NULL;
-    tx_free(om_top);  om_top = NULL;
+    arc_free(&a);  bf_close(output);  output = NULL;  om_drop();
     orec_log = 1;  orec_lost = 0;  rc = BLR_EXIT_OK;
   }
   orec_log = 0;
-  arc_free(&a);  bf_close(output);  om_close(raw, &dx);
-  opa_free(om_acm);  om_acm = NULL;
-  tx_free(om_top);  om_top = NULL;
+  arc_free(&a);  bf_close(output);  om_close(raw, &dx);  om_drop();
   return rc;
-}
-
-int opus_pack_classed(const char * in, const char * out, const int * cfg) {
-  return opus_pack_mix(in, out, cfg, NULL);
 }
 
 int opus_pack(const char * in, const char * out, int n) {
   int cfg[OC_N], i;
   Fi(OC_N, cfg[i] = n);
-  return opus_pack_classed(in, out, cfg);
+  return opus_pack_mix(in, out, cfg, NULL);
 }
 
 int opus_unpack(const char * in, const char * out) {
@@ -279,17 +267,15 @@ int opus_unpack(const char * in, const char * out) {
   u8 * packet, * msb;
   blr_file * input, * output = NULL;
   page_writer w;
-  ocfg cf;
+  const ocfg * cf;
   ogg_ext x;
   int i, err = 0, rc = BLR_EXIT_REFUSED, links = 0, more, ndec = 0, gap, ext;
   u32 u = 0;
   sz own = 0;
-
   opus_enter();
   cx = xcalloc(256, sizeof *cx);
   packet = xmalloc(2 * OPUS_MAXPKT);  msb = xmalloc(OPUS_MAXPKT);
   input = bf_open(in, 0);
-
   memset(&w, 0, sizeof w);  memset(&d, 0, sizeof d);
   memset(&s, 0, sizeof s);  ogg_ext_none(&x);
   arc_read(&a, input);
@@ -300,31 +286,20 @@ int opus_unpack(const char * in, const char * out) {
                    (sz) a.size);
     own = a.n - (sz) (gap + ext) - ogg_sec_arcs(&x, a.n - (sz) (gap + ext) - 1);
   }
-  if (!a.opus || own < 1 || own > 2) {
-    blr_say("%s: invalid Opus archive (%lu streams)", in,
-            (unsigned long) a.n);
+  cf = om_cfg(OM_CFG0 + a.cfg);
+  if (!a.opus || own < 1 || own > 2 ||
+      (cf && own != (sz) 1 + (sz) (cf->oz != 0))) {
+    blr_say("%s: invalid Opus archive (%lu streams)", in, (unsigned long) a.n);
     goto done;
   }
+  if (!cf) { blr_say("%s: unknown Opus configuration", in);  goto done; }
   rc_dec_file(&d, a.s[0].file, a.s[0].off, a.s[0].len);
   om_length((sz) a.size);
-  if (!om_cfg(OM_CFG0 + a.cfg)) {
-    blr_say("%s: unknown Opus configuration", in);
-    goto done;
-  }
-  cf = *om_cfg(OM_CFG0 + a.cfg);
-  om_level(&cf);  om_init();  om_mode = OM_DEC;  E = NULL;  D = &d;
+  om_level(cf);  om_init();  om_mode = OM_DEC;  E = NULL;  D = &d;
   memset(&cs, 0, sizeof cs);
-  if (own != (sz) 1 + (sz) (cf.oz != 0)) {
-    blr_say("%s: invalid Opus archive (%lu streams)", in,
-            (unsigned long) a.n);
-    goto done;
-  }
   pvq_choice();
   if (oz_on) zr_start(a.s[1].file, a.s[1].off, a.s[1].len);
-  if (cf.acm == OA_ACM) {
-    om_acm = opa_new(om_opaf(cf.feat));  opa_bind(om_acm, om_acm_bit, NULL);
-  }
-  if (cf.acm >= OA_TOP) om_top = tx_new(cf.acm - OA_TOP);
+  om_coders(cf);
   blr_progress_begin(in, "decoding", a.s[0].len);
   output = bf_open(out, 1);
   w.output = ogg_ext_place(&x, output, out, (sz) a.size,
@@ -343,15 +318,13 @@ int opus_unpack(const char * in, const char * out) {
 
     oc_count(K_COUNT, &u);
     if (u < 2 || u > 1UL << 24) {
-      blr_say("%s: invalid packet count %lu", in,
-              (unsigned long) u);
+      blr_say("%s: invalid packet count %lu", in, (unsigned long) u);
       goto done;
     }
     s.npk = (int) u;
     oc_count(K_COUNT | 0x100, &u);
     if (u < 1 || u > 1UL << 24) {
-      blr_say("%s: invalid page count %lu", in,
-              (unsigned long) u);
+      blr_say("%s: invalid page count %lu", in, (unsigned long) u);
       goto done;
     }
     s.npg = (int) u;
@@ -362,15 +335,13 @@ int opus_unpack(const char * in, const char * out) {
       s.pg = xgrow(s.pg, &s.pgcap, (sz) i + 1, sizeof *s.pg, 1024);
       memset(s.pg + i, 0, sizeof *s.pg);
       oc_page(&cs, s.pg + i));
-
     { int n = 0;
       oc_blob(packet, &n);
       if (n < 19 || memcmp(packet, "OpusHead", 8)) {
         blr_say("%s: missing OpusHead", in);  goto done;
       }
       if (head_streams(packet, n, &s)) {
-        blr_say("%s: invalid Opus channel mapping", in);
-        goto done;
+        blr_say("%s: invalid Opus channel mapping", in);  goto done;
       }
       page_packet(&w, packet, (sz) n);
     }
@@ -380,18 +351,13 @@ int opus_unpack(const char * in, const char * out) {
       c.enc = 0;  c.input = NULL;  c.read = NULL;
       c.coder = NULL;  c.bit = comment_bit;
       c.output = &w;  c.write = page_bytes;
-      gap_cls = 0;  om_int(K_GAPCLS, GAP_NCLS, 192, 28, 16384, &gap_cls);
+      gap_cls = 0;  om_int(K_GAPCLS, GAP_NCLS, &gap_cls);
       FATAL_UNLESS(gap_cls < GAP_NCLS, "opus: invalid encoder class");
       cmt_code(&c, u, om_feat & OF_TAGS ? CMT_OPUS | CMT_ODICT : CMT_OPUS);
       page_endpacket(&w);
     }
-
-    dec = decs_open(&s);  ndec = s.nstreams;
-    if (!dec) {
-      blr_say("%s: cannot create Opus decoder", in);
-      goto done;
-    }
-
+    dec = decs_open(&s, in);  ndec = s.nstreams;
+    if (!dec) goto done;
     for (i = 2; i < s.npk; i++) {
       int at = 0, k;
       FATAL_UNLESS(!rc_dec_spent(&d), "%s: truncated Opus archive", in);
@@ -440,21 +406,15 @@ int opus_unpack(const char * in, const char * out) {
       blr_progress_update(MIN(d.pos, d.len));
     }
     decs_close(dec, ndec);  dec = NULL;
-
     page_empty(&w);
     FATAL_UNLESS(w.pg == s.npg && !w.seg, "opus: page layout exceeds packets");
     links++;
   }
-  if (!links) {
-    blr_say("%s: no Opus stream", in);
-    goto done;
-  }
+  if (!links) { blr_say("%s: no Opus stream", in);  goto done; }
   if (!rc_dec_exact(&d) || (oz_on && !zr_whole())) {
-    blr_say("%s: corrupt Opus archive", in);
-    goto done;
+    blr_say("%s: corrupt Opus archive", in);  goto done;
   }
-  om_free();  opa_free(om_acm);  om_acm = NULL;
-  tx_free(om_top);  om_top = NULL;
+  om_free();  om_drop();
   ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, w.output, in);
   ogg_ext_finish(&x, output);
   FATAL_UNLESS(output->len == a.size,
@@ -466,9 +426,7 @@ done:
   decs_close(dec, ndec);
   bf_close(output);  xfree(w.page);
   bf_close(input);  xfree(packet);  xfree(msb);  xfree(cx);  rc_dec_free(&d);
-  arc_free(&a);  st_free(&s);  om_free();  ogg_ext_free(&x);
-  opa_free(om_acm);  om_acm = NULL;
-  tx_free(om_top);  om_top = NULL;
+  arc_free(&a);  st_free(&s);  om_free();  ogg_ext_free(&x);  om_drop();
   if (!rc) blr_progress_end();
   return rc;
 }

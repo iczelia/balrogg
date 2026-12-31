@@ -64,7 +64,7 @@ static void orec_init(void * p) {
   orec_mode = OREC_OFF;  orec_th1 = 1;  orec_sctx = -1;
 }
 
-void orec_enter(void) {
+static void orec_enter(void) {
   blr_orec = blr_st(BLR_ST_OREC, sizeof (orec_st), orec_init);
 }
 
@@ -75,21 +75,10 @@ static void opus_enter(void) {
 #ifdef BLR_PROFILE
     om_comp = P_OOTHER;
 #endif
-    KP = KP1;
-    th_sc = 1024;
-    th_inc = 24;
-    scb = SCB;
-    c0_qib = -1;
-    c0_fineb = -1;
-    c0_finen = -1;
-    bl_lr = BL_LR;
-    sc_lr = SC_LR;
-    th_band = -1;
-    th_frame = -1;
-    fr_frame = -1;
-    en_frame = -1;
-    dn_frame = -1;
-    zs_frame = -1;
+    KP = KP1;  th_sc = 1024;  th_inc = 24;  scb = SCB;
+    bl_lr = BL_LR;  sc_lr = SC_LR;
+    c0_qib = c0_fineb = c0_finen = -1;
+    th_band = th_frame = fr_frame = en_frame = dn_frame = zs_frame = -1;
   }
   opus_st = o->st[BLR_ST_OPUS];
   orec_enter();

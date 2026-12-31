@@ -19,7 +19,6 @@
 #define NBIN  4096
 #define NPART 1024
 #define NR    VBA_NR
-#define NA    (NR * (NR + 1) / 2)
 #define MM_LB 16
 #define MM_HB 15
 #define MM_K  ((1u << MM_LB) - 1)
@@ -80,7 +79,6 @@ struct vba {
 #define CUR(m) (&(m)->f[(m)->ci])
 #define PRV(m) (&(m)->f[(m)->pi[(m)->bf]])
 #define PRV2(m) (&(m)->f[(m)->p2[(m)->bf]])
-#define PRV3(m) (&(m)->f[(m)->p3[(m)->bf]])
 #define LST(m) (&(m)->f[(m)->pi[(m)->lastbf < 0 ? 0 : (m)->lastbf]])
 #define CX(h) (d->cx[d->ncx++] = (acm_h) (h))
 
@@ -102,8 +100,7 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
 }
 
 vba * vba_new(void) {
-  vba * m = xmalloc(sizeof *m);
-  memset(m, 0, sizeof *m);
+  vba * m = xcalloc(1, sizeof *m);
   m->q = acm_new(ACM_VORBISG | ACM_SMALL);
   m->mmb = xcalloc((sz) MM_K + 1, 1);
   m->mmt = xcalloc((sz) 1 << MM_HB, sizeof *m->mmt);
@@ -180,7 +177,9 @@ void vba_res_free(void * q) {
   xfree(p);
 }
 
-static void hpush(vba * m, acm_h f) {
+static void hpush(vba * m, int k, u32 v, acm_h f) {
+  u32 * l = m->hl[k & 63];
+  l[1] = l[0];  l[0] = v;
   m->hh[3] = PH2(m->hh[2], f);  m->hh[2] = PH2(m->hh[1], f);
   m->hh[1] = PH2(m->hh[0], f);  m->hh[0] = f;
 }
@@ -218,8 +217,7 @@ u32 vba_field(vba * m, int k, u32 r) {
                                 PH4(0x5003, nb, i, nb - i <= 3 ? v : 0));
     if (neg) v = 0u - v;
   }
-  m->hl[k & 63][1] = m->hl[k & 63][0];  m->hl[k & 63][0] = v;
-  hpush(m, PH3(0x5004, k, v));
+  hpush(m, k, v, PH3(0x5004, k, v));
   return v;
 }
 
@@ -232,9 +230,7 @@ u32 vba_tbits(vba * m, int slot, int dep, u32 v) {
     idx = idx * 2 + (u32) acm_bit(m->q, (int) (v >> i & 1), 32768,
                                   PH2(0x5101, idx));
   idx -= 1UL << dep;
-  m->hl[(100 + slot) & 63][1] = m->hl[(100 + slot) & 63][0];
-  m->hl[(100 + slot) & 63][0] = idx;
-  hpush(m, PH3(0x5102, slot, idx));
+  hpush(m, 100 + slot, idx, PH3(0x5102, slot, idx));
   return idx;
 }
 
