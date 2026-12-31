@@ -53,7 +53,6 @@ static INLINE u32 tree_mix(rcoder * rc, ctr * nodes, ctr * c2, mix2 * x,
   return v;
 }
 
-
 #define SCF_CTX  4
 #define SCF_ROWS 2048
 #define SCF_SETS 10

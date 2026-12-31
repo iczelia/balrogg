@@ -56,7 +56,6 @@ struct acm {
   acm_dec d;
 };
 
-
 int64_t acm_dot_scalar(const i32 * w, const int * x, int n) {
   int64_t a = 0;
   int i;
