@@ -114,9 +114,9 @@ static void line_init(line_eng * e, int nc) {
     {7, 6, 2, 31, 11, 16, 11, 9}, {13, 10, 7, 21, 8, 20, 21, 13}
   };
   static const u32 END[LN_MAXCTX + 1] = {
-    offsetof(line_eng, ct), offsetof(line_eng, ct), offsetof(line_eng, ck),
-    offsetof(line_eng, cx), offsetof(line_eng, cr), offsetof(line_eng, cb),
-    offsetof(line_eng, cs), sizeof (line_eng)
+    offsetof(line_eng, ct), offsetof(line_eng, ct), sizeof (line_eng),
+    sizeof (line_eng), offsetof(line_eng, cr), offsetof(line_eng, cb),
+    sizeof (line_eng), sizeof (line_eng)
   };
   ctr * c = &e->mant[0][0][0];
   i16 * w = &e->w1[0][0][0];
