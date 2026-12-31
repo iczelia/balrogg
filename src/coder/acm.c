@@ -57,36 +57,40 @@ struct acm {
 };
 
 
-static int64_t dot_c(const i32 * w, const int * x, int n) {
+int64_t acm_dot_scalar(const i32 * w, const int * x, int n) {
   int64_t a = 0;
   int i;
   Fi(n, a += (int64_t) w[i] * x[i]);
   return a;
 }
 
-static void train_c(i32 * w, const int * x, int n, int e) {
+void acm_train_scalar(i32 * w, const int * x, int n, int e) {
   int i;
   Fi(n, w[i] = acm_wadd(w[i], (i32) (((int64_t) x[i] * e) >> 20)));
 }
 
-static int64_t dot16_c(const i16 * w, const i16 * x, int n) {
+int64_t acm_dot16_scalar(const i16 * w, const i16 * x, int n) {
   int64_t a = 0;
   int i;
   Fi(n, a += (int) w[i] * x[i]);
   return a;
 }
 
-static void train16_c(i16 * w, const i16 * x, int n, int e) {
+void acm_train16_scalar(i16 * w, const i16 * x, int n, int e) {
   int i;
   Fi(n,
     int v = w[i] + ((x[i] * e + 16384) >> 15);
     w[i] = (i16) (v > 32767 ? 32767 : v < -32768 ? -32768 : v));
 }
 
-static int64_t (*row_dot)(const i32 * w, const int * x, int n) = dot_c;
-static int64_t (*row_dot16)(const i16 * w, const i16 * x, int n) = dot16_c;
-static void (*row_train16)(i16 * w, const i16 * x, int n, int e) = train16_c;
-static void (*row_train)(i32 * w, const int * x, int n, int e) = train_c;
+static int64_t (*row_dot)(const i32 * w, const int * x, int n) =
+  acm_dot_scalar;
+static int64_t (*row_dot16)(const i16 * w, const i16 * x, int n) =
+  acm_dot16_scalar;
+static void (*row_train16)(i16 * w, const i16 * x, int n, int e) =
+  acm_train16_scalar;
+static void (*row_train)(i32 * w, const int * x, int n, int e) =
+  acm_train_scalar;
 
 short acm_str[4096];
 static u16 SQ[4095];

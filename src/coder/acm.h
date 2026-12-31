@@ -58,6 +58,10 @@ u32 acm_qtree(acm * q, u32 v, const uint64_t * pmf, u32 n, acm_h base,
               int dsel, int mid);
 u32 acm_utree(acm * q, u32 v, u32 n, acm_h base);
 
+int64_t acm_dot_scalar(const i32 * w, const int * x, int n);
+void acm_train_scalar(i32 * w, const int * x, int n, int e);
+int64_t acm_dot16_scalar(const i16 * w, const i16 * x, int n);
+void acm_train16_scalar(i16 * w, const i16 * x, int n, int e);
 #if defined(HAVE_AVX2)
 int64_t acm_dot_avx2(const i32 * w, const int * x, int n);
 void acm_train_avx2(i32 * w, const int * x, int n, int e);
