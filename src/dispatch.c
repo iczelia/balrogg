@@ -85,7 +85,7 @@ static int store_larger(const char * in, const char * out) {
   if (bf_special(out) || bf_special(in)) return BLR_EXIT_OK;
   if (bf_peek(in, &x, 0, &n) < 0) n = 0;
   if (bf_peek(out, &x, 0, &m) < 0) m = 0;
-  if (!n || m <= n + arc_head_len()) return BLR_EXIT_OK;
+  if (!n || m < n + arc_head_len()) return BLR_EXIT_OK;
   return arc_store(in, out);
 }
 
