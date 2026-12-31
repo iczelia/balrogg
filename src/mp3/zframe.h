@@ -56,12 +56,8 @@ typedef struct {
 #define HDR_RATE_RESERVED  3
 #define HDR_MODE_EXT_IS    1
 
-static inline u32 hdr_emphasis(u32 h) { return h & 3; }
-static inline u32 hdr_original(u32 h) { return (h >> 2) & 1; }
-static inline u32 hdr_copyright(u32 h) { return (h >> 3) & 1; }
 static inline u32 hdr_mode_ext(u32 h) { return (h >> 4) & 3; }
 static inline u32 hdr_mode(u32 h) { return (h >> 6) & 3; }
-static inline u32 hdr_private(u32 h) { return (h >> 8) & 1; }
 static inline u32 hdr_padding(u32 h) { return (h >> 9) & 1; }
 static inline u32 hdr_samplerate(u32 h) { return (h >> 10) & 3; }
 static inline u32 hdr_bitrate(u32 h) { return (h >> 12) & 15; }

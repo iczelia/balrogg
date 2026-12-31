@@ -9,7 +9,6 @@
 #define ANC_HIST_MASK 0x7f
 
 #define MDB_BITS 9
-#define MDB_MAX  0x1ff
 
 static void anc_code_length(model * m) {
   rcoder * rc = &m->rc;
