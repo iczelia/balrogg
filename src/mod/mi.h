@@ -16,7 +16,6 @@
 #ifndef BLR_MODI_H
 #define BLR_MODI_H
 
-#define _POSIX_C_SOURCE 199309L
 #include "mod/mod.h"
 #include "coder/acm.h"
 #include "coder/rc.h"
