@@ -22,10 +22,6 @@
 typedef uint64_t u64;
 typedef int64_t i64;
 
-#if (-1 >> 1) != -1
-#error "the z engine requires arithmetic signed right shift"
-#endif
-
 static inline void write_le32(blr_file * f, long at, u32 v) {
   u8 b[4];  wr32le(b, v);
   bf_write(f, (sz) at, b, 4);

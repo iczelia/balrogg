@@ -26,7 +26,6 @@
 #define code_runbit mp3z_code_runbit
 #define code_tree mp3z_code_tree
 #define coef_model_code mp3z_coef_model_code
-#define coef_model_free mp3z_coef_model_free
 #define coef_model_init mp3z_coef_model_init
 #define count1_codes mp3z_count1_codes
 #define count1a_trees mp3z_count1a_trees

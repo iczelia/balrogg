@@ -197,12 +197,8 @@ i32 mp3_read_frame(model * m) {
 void mp3_reader_init(model * m, blr_file * in) {
   m->mp3_in = in;
   m->file_size = (i32) in->len;
-  m->in_pos = 0;
   bs_open(&m->mp3_bs, in, 0, 0);
-
-  memset(m->in.mem, 0, sizeof m->in.mem);
   m->in.top = BITBUF_SIZE;
-  m->in.bitpos = 0;  m->in.frame_bits = 0;
   m->anc_bits_expected = -1;  m->anc_bits = -1;  m->main_end = -1;
   m->in_resync = 1;
   m->reading = 1;

@@ -47,7 +47,6 @@ void l12_shape(l12_frame * f, const l12_hdr * h, int tab);
 int l12_albits(const l12_frame * f, int sb);
 int l12_qclass(const l12_frame * f, int sb, int al);
 int l12_sfmask(const l12_frame * f, int si);
-void l12_sffill(u8 * sf, int si);
 int l12_parse(l12_frame * f, const u8 * b, int len);
 int l12_write(l12_frame * f, u8 * b, int len);
 u32 l12_crc(const u8 * b, int nbits);

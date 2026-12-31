@@ -196,11 +196,8 @@ void mp3_writer_init(model * m, blr_file * out) {
   m->mp3_out = out;
   bs_open(&m->mp3_bs, out, 0, 1);
   m->out_remaining = m->file_size;
-  memset(m->out.buf, 0, sizeof m->out.buf);
   m->out.bitpos = OUT_START * 8;
   m->out.readpos = OUT_START - 1;
   m->anc_bits_expected = -1;
   m->out_end = -1;
-  m->slot_head = m->slot_tail = 0;
-  m->reading = 0;
 }

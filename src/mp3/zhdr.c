@@ -14,45 +14,41 @@
 
 #include "mp3/zhdr.h"
 
-static int model_create(zctx * z) {
+static void model_create(zctx * z) {
   model * m = z->model = xcalloc(1, sizeof *m);
   side_model_init(m);  scf_model_init(m);
   part23_model_init(m);  anc_model_init(m);
-
   counters_init(&z->frame_flag, 1);
   counters_init(z->literal, ARRAY_LEN(z->literal));
-  return coef_model_init(m);
+  coef_model_init(m);
 }
 
 void z_free(zctx * z) {
   if (!z->model) return;
-  coef_model_free(z->model);
+  xfree(z->model->coef.line);
   xfree(z->model->slots);
   xfree(z->model);  z->model = NULL;
 }
 
-int z_encoder_init(zctx * z, blr_file * mp3, blr_file * out, long at) {
-  z->in = mp3;  z->out = out;
-  z->nframes = z->stored_nframes = 0;
-  z->base = at;
-  if (model_create(z)) return 1;
+void z_encoder_init(zctx * z, blr_file * mp3, blr_file * out, long at) {
+  z->in = mp3;  z->out = out;  z->base = at;
+  model_create(z);
   mp3_reader_init(z->model, mp3);
   write_le32(out, at, 0);  write_le32(out, at + 4, 0);
   bs_open(&z->model->rc_bs, out, at + 8, 1);
   rc_init_encoder(&z->model->rc, &z->model->rc_bs);
-  return 0;
 }
 
 int z_decoder_init(zctx * z, blr_file * in, long at, blr_file * mp3,
                    u32 size) {
   u32 nframes, flags;
   sz end = in->len;
-  z->in = in;  z->out = mp3;  z->nframes = 0;
+  z->in = in;  z->out = mp3;
   if (!read_le32(in, at, &nframes) || !read_le32(in, at + 4, &flags) ||
       flags || (i32) size <= 0)
     return 1;
   z->stored_nframes = (i32) nframes;
-  if (model_create(z)) return 1;
+  model_create(z);
   z->model->rc_limit = end - (sz) at > 0x7fffffffL
                        ? 0xffffffffu : (u32) (end - (sz) at) + 64;
   z->model->file_size = (i32) size;

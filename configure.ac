@@ -354,7 +354,7 @@ else
   BLR_PIC_CFLAGS="-fPIC -fvisibility=hidden"
   BLR_PIC_LDFLAGS="-shared"
   AX_APPEND_LINK_FLAGS([-Wl,--no-undefined -Wl,-z,defs], [BLR_PIC_LDFLAGS])
-  BLR_PIC_LIBS="-lpthread -lm"
+  BLR_PIC_LIBS="-lpthread"
   BLR_PLUGIN_FILE=balrogg.so
   BLR_SHARED_FILE=libbalrogg.so.0
   BLR_SHARED_LINK=libbalrogg.so

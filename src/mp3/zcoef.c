@@ -352,26 +352,13 @@ static void coef_lines_init(model * m) {
   line_init(m->coef.line, MP3Z_NCTX(m->zc.opt));
 }
 
-int coef_model_init(model * m) {
+void coef_model_init(model * m) {
   coef_model * cm = &m->coef;
-
   MIX_INIT(m->zc.nzm);  MIX_INIT(m->zc.rm);
-
   COUNTERS_INIT(cm->region0);
   COUNTERS_INIT(cm->region1);
   COUNTERS_INIT(cm->table_select);
-  memset(cm->nz1_hist, 0, sizeof cm->nz1_hist);
-  memset(cm->nz_hist, 0, sizeof cm->nz_hist);
   counters_init(&cm->bv_escape, 1);
   COUNTERS_INIT(cm->bv_tree);
   COUNTERS_INIT(cm->bv_is_est);
-  memset(cm->prev_nz, 0, sizeof cm->prev_nz);
-  memset(cm->prev_nz1, 0, sizeof cm->prev_nz1);
-
-  return 0;
-}
-
-void coef_model_free(model * m) {
-  xfree(m->coef.line);
-  m->coef.line = NULL;
 }

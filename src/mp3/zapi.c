@@ -29,9 +29,8 @@ static void zc_setup(zctx * z, unsigned opt) {
 int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt) {
   zctx z;
   memset(&z, 0, sizeof z);
-  if (z_encoder_init(&z, in, out, at) || z.model->file_size == 0) {
-    z_free(&z);  return 1;
-  }
+  z_encoder_init(&z, in, out, at);
+  if (!z.model->file_size) { z_free(&z);  return 1; }
   zc_setup(&z, opt);
   while (z_compress_frame(&z)) {}
   return z_encoder_finish(&z) ? 2 : 0;

@@ -57,9 +57,8 @@ void rc_init_encoder(rcoder * rc, bstream * out) {
 
 int rc_init_decoder(rcoder * rc, bstream * in) {
   int i;
-  rc->bs = in;  rc->decoding = 1;
-  rc->range = 0xffffffffu;
-  rc->low = rc->ffnum = rc->carry = rc->nbytes = 0;
+  rc_init_encoder(rc, in);
+  rc->decoding = 1;
   if (bs_getc(rc->bs) != 0) return 1;
   Fi(4, rc->code = (rc->code << 8) + (u32) bs_getc(rc->bs));
   return 0;

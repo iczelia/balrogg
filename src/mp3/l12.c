@@ -93,7 +93,7 @@ int l12_sniff(const u8 * b, sz n, int eof, int loose) {
 
 typedef struct { blr_file * f;  u8 * b;  sz base, n; } win;
 
-static const u8 * win_at(win * w, sz at) {
+static u8 * win_at(win * w, sz at) {
   if (at < w->base || (w->base + w->n < w->f->len && at + L12_LOOK > w->base + w->n)) {
     w->base = at;  w->n = MIN(L12_WIN, w->f->len - at);
     bf_read(w->f, at, w->b, w->n);
@@ -130,13 +130,12 @@ enum { K_RAW, K_FRAME };
 typedef struct { l12_mdl * m;  frun r;  int dec, freeb;  l12_frame f; } codec;
 
 static void frame_head(codec * c, u32 * h) {
-  int same = 1;
   *h = l12_mdl_header(c->m, *h);
   FATAL_UNLESS(l12_header(*h, L12_MAXFRAME, &c->r.f), "corrupt MPEG audio frame");
   if (!c->r.f.bri) {
-    same = (int) l12_mdl_num(c->m, L12_SFREE, 1, c->r.freeb == c->freeb);
-    if (!same) c->freeb = (int) l12_mdl_num(c->m, L12_SFREE, L12_FREEBITS,
-                                            (u32) c->r.freeb);
+    if (!l12_mdl_num(c->m, L12_SFREE, 1, c->r.freeb == c->freeb))
+      c->freeb = (int) l12_mdl_num(c->m, L12_SFREE, L12_FREEBITS,
+                                   (u32) c->r.freeb);
     FATAL_UNLESS(l12_header(*h, c->freeb, &c->r.f) &&
                  c->r.f.bytes >= L12_MINFRAME, "corrupt MPEG audio frame");
     c->r.freeb = c->freeb;
@@ -153,8 +152,7 @@ static void code_frame(codec * c, u8 * b, sz left) {
   frame_head(c, &h);
   if (dec) {
     memset(b, 0, (sz) f->bytes + L12_SLACK);
-    b[0] = (u8) (h >> 24);  b[1] = (u8) (h >> 16);
-    b[2] = (u8) (h >> 8);  b[3] = (u8) h;
+    wr16be(b, h >> 16);  wr16be(b + 2, h);
     l12_shape(&c->f, f, c->r.tab ? c->r.tab - 1 : l12_table(f));
   }
   end = 8 * (int) MIN((sz) f->bytes, left);
@@ -163,12 +161,9 @@ static void code_frame(codec * c, u8 * b, sz left) {
                "corrupt MPEG audio frame");
   if (f->crc) {
     crc = l12_crc(b, c->f.crcbits);
-    if (l12_mdl_num(c->m, L12_SCRC, 1, dec ? 0 : rd16be(b + 4) == crc)) {
-      if (dec) wr16be(b + 4, crc);
-    } else {
+    if (!l12_mdl_num(c->m, L12_SCRC, 1, dec ? 0 : rd16be(b + 4) == crc))
       crc = l12_mdl_num(c->m, L12_SRAW, 16, rd16be(b + 4));
-      if (dec) wr16be(b + 4, crc);
-    }
+    if (dec) wr16be(b + 4, crc);
   }
   l12_mdl_tail(c->m, b, c->f.endbit, end);
 }
@@ -202,9 +197,9 @@ static void encode(codec * c, blr_file * fi) {
     l12_mdl_num(c->m, L12_SKIND, 1, K_RAW);
     l12_mdl_num(c->m, L12_SRAW, L12_RAWBITS, (u32) (n - 1));
     while (n) {
-      const u8 * b = win_at(&w, at);
+      u8 * b = win_at(&w, at);
       sz k = MIN(n, w.n - (at - w.base));
-      l12_mdl_bytes(c->m, w.b + (b - w.b), k);
+      l12_mdl_bytes(c->m, b, k);
       at += k;  n -= k;
     }
     blr_progress_update(at);
@@ -265,20 +260,18 @@ int l12_unpack(const char * in, const char * out) {
   arc_head a;
   codec * c;
   rc_dec d;
-  sz hl;
   bf_read(fi, 0, h, MIN(fi->len, sizeof h));
   FATAL_UNLESS(!arc_head_get(h, MIN(fi->len, sizeof h), &a) &&
                a.kind == ARC_KMP3 && a.a == L12_ENGINE &&
                fi->len >= a.len + 8, "%s: corrupt MPEG audio archive", in);
-  hl = a.len;
   bf_read(fi, fi->len - 8, t, 8);
   FATAL_UNLESS(l12_cfg_known(a.b) && a.size <= SIZE_MAX,
                "%s: unknown MPEG audio configuration %d", in, a.b);
-  FATAL_UNLESS(rd64le(t) == fi->len - hl - 8,
+  FATAL_UNLESS(rd64le(t) == fi->len - a.len - 8,
                "%s: invalid MPEG audio archive length", in);
   fo = bf_open(out, 1);
   blr_progress_begin(in, "decoding", fi->len);
-  rc_dec_file(&d, fi, hl, fi->len - hl - 8);
+  rc_dec_file(&d, fi, a.len, fi->len - a.len - 8);
   c = xcalloc(1, sizeof *c);
   c->dec = 1;
   c->m = l12_mdl_new(a.b, NULL, &d);

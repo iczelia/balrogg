@@ -122,7 +122,7 @@ int l12_sfmask(const l12_frame * f, int si) {
   return f->layer == 1 ? 1 : M[si];
 }
 
-void l12_sffill(u8 * sf, int si) {
+static void l12_sffill(u8 * sf, int si) {
   if (si == 1 || si == 2) sf[1] = sf[0];
   if (si == 2) sf[2] = sf[0];
   if (si == 3) sf[2] = sf[1];

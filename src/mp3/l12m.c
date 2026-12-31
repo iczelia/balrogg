@@ -178,10 +178,8 @@ l12_tabs l12_tab;
 void l12_tables_init(void) {
   static const u32 CB[3] = { 2147483648u, 1704458901u, 1352829926u };
   static const u32 CBI[3] = { 1073741824u, 1352829926u, 1704458901u };
-  static int done;
   int i, j;
   i64 s = 0;
-  if (done) return;
   cm_prepare();
   Fi(4096, STR[i] = (i16) CLAMP(cm_str16[i * 16 + 8], -ST_LIM, ST_LIM));
   Fi(4096, SP[i] = (i16) ((s + 32768) >> 16);  s += cm_squash16[i]);
@@ -196,7 +194,6 @@ void l12_tables_init(void) {
   Fi(L12_NQ, Fj(3,
     STEP[i][j] = ((i64) CB[j] << 26) / l12_qlev[i];
     ISTEP[i][j] = ((i64) CBI[j] * l12_qlev[i] + (1 << 15)) >> 16));
-  done = 1;
 }
 #endif
 
@@ -893,16 +890,13 @@ int l12_mdl_frame(l12_mdl * m, l12_frame * f) {
   return frame_base(m, f);
 }
 
-static u32 code_bits(l12_mdl * m, ctr * c, int nb, u32 v) {
+u32 l12_mdl_num(l12_mdl * m, int slot, int nb, u32 v) {
+  ctr * c = m->slot[slot];
   u32 node = 1;
   int i;
   for (i = nb - 1; i >= 0; i--)
     node = node * 2 + (u32) code_ctr(m, c + MIN(node, 63), (int) (v >> i & 1), LIM_FAST);
   return node - (1u << nb);
-}
-
-u32 l12_mdl_num(l12_mdl * m, int slot, int nb, u32 v) {
-  return code_bits(m, m->slot[slot], nb, v);
 }
 
 #define PADBIT 9
@@ -1018,7 +1012,6 @@ static void ws_init(wset * w, sz n, int nx, int nc, int one) {
 l12_mdl * l12_mdl_new(int cfg, rc_enc * e, rc_dec * d) {
   l12_mdl * m = xcalloc(1, sizeof *m);
   int i, j, k;
-  l12_tables_init();
   m->avx2 = blr_cpu_avx2();
   m->c = CFGS[cfg];  m->e = e;  m->d = d;
   m->lr = 164;

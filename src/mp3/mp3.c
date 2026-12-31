@@ -267,44 +267,6 @@ static int ilog8(u64 x) {
   return e * 256 + LOGM[(e >= 8 ? x >> (e - 8) : x << (8 - e)) & 255];
 }
 
-static void tcode_init(void);
-static void tfast_init(void);
-
-static int mp_done, mp_cdone;
-
-static void mp_prepare(int code) {
-  int t, i, j;
-  if (!mp_cdone) {
-    Fi(16, TREE_OF[i] = mp3_pairs[i].code ? i : -1);
-    for (t = 16; t < 24; t++) TREE_OF[t] = 16;
-    for (t = 24; t < 32; t++) TREE_OF[t] = 17;
-    tcode_init();
-    mp_cdone = 1;
-  }
-  if (mp_done || code) return;
-  Fj(MP3_NTREE,
-    const mp3_huff * h = &mp3_pairs[j];
-    TREEN[j] = 1;
-    if (!h->code) continue;
-    Fi(h->dim * h->dim,
-      tree_add(j, h->code[i], h->len[i], (i / h->dim) << 4 | i % h->dim)));
-  TREEN[QTREE] = 1;
-  Fi(16, tree_add(QTREE, mp3_quad.code[i], mp3_quad.len[i], i));
-  tfast_init();
-  Fi(256,
-    u64 m = 256 + (u64) i, x = m << 16, r = 0;
-    Fj(8,
-      x = x * x >> 24;
-      r <<= 1;
-      if (x >= (u64) 2 << 24) { x >>= 1;  r |= 1; });
-    LOGM[i] = (u8) r);
-  mp_done = 1;
-}
-
-void mp3_tables_init(void) {
-  mp_prepare(0);  mp3z_tables_init();  l12_tables_init();
-}
-
 enum { F_MDB, F_PRIV, F_SCFSI, F_P23, F_BV, F_GG, F_SC, F_WS, F_BT, F_MIX,
        F_TS, F_SBG, F_R0, F_R1, F_PRE, F_SCS, F_C1T, F_N };
 
@@ -541,6 +503,29 @@ static void tfast_init(void) {
       u32 e = TFAST[TREE_OF[j]][i];
       if (e) TFULL[j][i] = (u16) ((PKT[j][e & 255] >> 5 & 63) << 8 | (e & 255));
     });
+}
+
+void mp3_tables_init(void) {
+  int i, j;
+  Fi(32, TREE_OF[i] = i >= 16 ? 14 + i / 8 : mp3_pairs[i].code ? i : -1);
+  tcode_init();
+  Fj(MP3_NTREE,
+    const mp3_huff * h = &mp3_pairs[j];
+    TREEN[j] = 1;
+    if (!h->code) continue;
+    Fi(h->dim * h->dim,
+      tree_add(j, h->code[i], h->len[i], (i / h->dim) << 4 | i % h->dim)));
+  TREEN[QTREE] = 1;
+  Fi(16, tree_add(QTREE, mp3_quad.code[i], mp3_quad.len[i], i));
+  tfast_init();
+  Fi(256,
+    u64 m = 256 + (u64) i, x = m << 16, r = 0;
+    Fj(8,
+      x = x * x >> 24;
+      r <<= 1;
+      if (x >= (u64) 2 << 24) { x >>= 1;  r |= 1; });
+    LOGM[i] = (u8) r);
+  mp3z_tables_init();  l12_tables_init();
 }
 
 typedef struct {
@@ -1235,13 +1220,11 @@ static void fz_init(fz * z, int dec, u64 n, int sgn) {
   static const u32 TIER[5][3] = { { 16384, 32, 13 }, { 65536, 64, 13 },
                                   { 262144, 128, 13 }, { 1048576, 512, 14 },
                                   { 0, 1024, 14 } };
+  int t = 0;
   memset(z, 0, sizeof *z);
-  z->mode = dec;
-  z->sgn = sgn;
-  z->zmul = n < 65536 ? 0 : 27;
-  { int t = 0;
-    while (t < 4 && n >= TIER[t][0]) t++;
-    z->rbk = TIER[t][1];  z->hv = TIER[t][2]; }
+  z->mode = dec;  z->sgn = sgn;  z->zmul = n < 65536 ? 0 : 27;
+  while (t < 4 && n >= TIER[t][0]) t++;
+  z->rbk = TIER[t][1];  z->hv = TIER[t][2];
   z->w = xcalloc(1, sizeof *z->w);
   z->csg = z->signs[0];  z->psg[0] = z->signs[1];  z->psg[1] = z->signs[2];
   z->cb = z->lines[0];  z->pmb[0] = z->lines[1];  z->pmb[1] = z->lines[2];
@@ -1252,10 +1235,9 @@ static void fz_free(fz * z) {
   xfree(z->ev);  xfree(z->rb);  xfree(z->w);
 }
 
-static void fz_main(fz * z, const mh * f, const u8 * side, u8 * m, i64 len) {
+static void fz_main(fz * z, const mh * f, u8 * m, i64 len) {
   mw * w = z->w;
   int i, j, k;
-  (void) side;
   z->m = m;  z->pos = 0;
   z->op = m;  z->wb = 0;  z->wn = 0;
   Fi(f->lsf ? 1 : 2,
@@ -1385,7 +1367,7 @@ static void fz_segment(fz * z, u8 * t, const mseg * sg) {
     fz_settle(z);
     fz_bytes(z, t + o + (sz) f.hbytes, (sz) (s - pe), ZGAP);
     if (l)
-      fz_main(z, &f, t + o + 4, t + o + (sz) f.hbytes + (sz) (s - pe), l);
+      fz_main(z, &f, t + o + (sz) f.hbytes + (sz) (s - pe), l);
     memcpy(z->w->pval, z->w->val, sizeof z->w->val);
     o += (sz) f.hbytes + (sz) (s + l - pe));
   fz_bytes(z, t + o, len - o, ZGAP);
@@ -1487,16 +1469,14 @@ static mseg * segments(const u8 * b, sz n, sz lim, u8 * t, sz * nseg,
     if (!ok) { at += r.nfr >= MP_MINRUN ? r.len : 1;  continue; }
     s = xgrow(s, &cap, ns + 2, sizeof *s, 16);
     if (at > raw) {
-      s[ns].at = raw;  s[ns].len = at - raw;  s[ns].run = 0;  s[ns].nfr = 0;
-      s[ns].freeb = 0;  ns++;
+      memset(s + ns, 0, sizeof *s);  s[ns].at = raw;  s[ns++].len = at - raw;
     }
     s[ns++] = r;
     at += r.len;  raw = at;
   }
   if (at > raw) {
     s = xgrow(s, &cap, ns + 1, sizeof *s, 16);
-    s[ns].at = raw;  s[ns].len = at - raw;  s[ns].run = 0;  s[ns].nfr = 0;
-    s[ns].freeb = 0;  ns++;
+    memset(s + ns, 0, sizeof *s);  s[ns].at = raw;  s[ns++].len = at - raw;
   }
   xfree(chk);
   Fi(ns,
@@ -1519,7 +1499,6 @@ static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   mcur ci, co;
   fz z;
   ci.f = fi;  ci.at = 0;  co.f = fo;  co.at = 0;
-  mp_prepare(0);
   fz_init(&z, 0, n0, (int) (CFGS[cfg - MP_CFG0].cls & 1));
   hl = put_head(h, MP_SYM, cfg - MP_CFG0, 0);
   cput(&co, h, hl);
@@ -1612,7 +1591,6 @@ static void unpack_sym(blr_file * fi, blr_file * fo, const char * in,
   mcur ci, co;
   fz z;
   ci.f = fi;  ci.at = a->len;  co.f = fo;  co.at = 0;
-  mp_prepare(1);
   fz_init(&z, 1, n, (int) (CFGS[a->b].cls & 1));
   while (pos < n) {
     sz ns = (sz) fget_var(&ci, in), wl = 0, i;
@@ -1634,10 +1612,10 @@ static void unpack_sym(blr_file * fi, blr_file * fo, const char * in,
     memset(t, 0, wl + 8);
     Fi(ns, if (s[i].run == SEG_STORED) fget(&ci, o + s[i].at, s[i].len, in));
     cl = fget_var(&ci, in);
-    FATAL_UNLESS(cl <= (u64) (alen - ci.at), "%s: truncated archive", in);
+    FATAL_UNLESS(cl >= 4 * NLANE && cl <= (u64) (alen - ci.at),
+                 "%s: truncated archive", in);
     if (cl + 2 > ccap) { ccap = (sz) cl + 2;  cd = xrealloc(cd, ccap); }
     fget(&ci, cd, (sz) cl, in);
-    FATAL_UNLESS(cl >= 4 * NLANE, "%s: truncated archive", in);
     cd[cl] = cd[cl + 1] = 0;
     z.p = cd + 4 * NLANE;  z.pe = cd + cl;  z.rr = 0;
     Fi(NLANE, z.x[i] = rd32le(cd + 4 * i));

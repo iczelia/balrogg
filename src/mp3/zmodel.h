@@ -110,8 +110,7 @@ void part23_model_code(model * m);
 void anc_model_init(model * m);
 void anc_model_code_trailing(model * m);
 
-int coef_model_init(model * m);
-void coef_model_free(model * m);
+void coef_model_init(model * m);
 void coef_model_code(model * m);
 
 #endif

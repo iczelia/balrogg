@@ -29,7 +29,7 @@ typedef struct {
   long base;
 } zctx;
 
-int z_encoder_init(zctx * z, blr_file * mp3, blr_file * out, long at);
+void z_encoder_init(zctx * z, blr_file * mp3, blr_file * out, long at);
 int z_decoder_init(zctx * z, blr_file * in, long at, blr_file * mp3,
                    u32 size);
 int z_encoder_finish(zctx * z);

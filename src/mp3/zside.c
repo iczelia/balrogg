@@ -187,7 +187,6 @@ void side_model_code(model * m) {
 
 void side_model_init(model * m) {
   side_model * s = &m->side;
-  memset(s, 0, sizeof *s);
   counters_init((ctr *) s, offsetof(side_model, padding) / sizeof(ctr));
   runbit_init(&s->padding);
   runbit_init(&s->block_type_miss);

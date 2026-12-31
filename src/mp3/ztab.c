@@ -49,21 +49,15 @@ static void rates_init(void) {
 u16 count1_codes[2][256];
 
 static void build_quad_table(void) {
-  int i, k;
-  Fk(2,
-    const u32 * code = HUFF_CODE[32 + k];
-    const u8 * len = HUFF_LEN[32 + k];
-    for (int v = -1; v <= 1; v++)
-      for (int w = -1; w <= 1; w++)
-        for (int x = -1; x <= 1; x++)
-          for (int y = -1; y <= 1; y++) {
-            int q[4] = {v, w, x, y};
-            int idx = (v != 0) << 3 | (w != 0) << 2 | (x != 0) << 1 | (y != 0);
-            u32 c = code[idx], l = len[idx];
-            Fi(4, if (q[i]) c = c << 1 | (q[i] < 0), l++);
-            count1_codes[k][(v & 3) << 6 | (w & 3) << 4 | (x & 3) << 2 |
-                            (y & 3)] = (u16) (c + (l << 10));
-          });
+  int i, j, k;
+  Fk(2, Fj(81,
+    int q[4], t = j;
+    u32 c, l, idx = 0, at = 0;
+    for (i = 3; i >= 0; i--) { q[i] = t % 3 - 1;  t /= 3; }
+    Fi(4, idx = idx << 1 | (q[i] != 0);  at = at << 2 | (q[i] & 3));
+    c = HUFF_CODE[32 + k][idx];  l = HUFF_LEN[32 + k][idx];
+    Fi(4, if (q[i]) { c = c << 1 | (q[i] < 0);  l++; });
+    count1_codes[k][at] = (u16) (c + (l << 10))));
 }
 
 u32 lsf_slen_tab[512], lsf_slen_is_tab[256];
@@ -71,10 +65,7 @@ u32 lsf_slen_tab[512], lsf_slen_is_tab[256];
 static void build_lsf_slen(void) {
   u32 * t = lsf_slen_tab;
   u32 i, j, k;
-  for (u32 a = 0; a < 5; a++)
-    for (u32 b = 0; b < 5; b++)
-      for (u32 c = 0; c < 4; c++)
-        for (u32 d = 0; d < 4; d++) *t++ = a | b << 3 | c << 6 | d << 9;
+  Fi(400, *t++ = i / 80 | i / 16 % 5 << 3 | i / 4 % 4 << 6 | i % 4 << 9);
   Fi(5, Fj(5, Fk(4, *t++ = i | j << 3 | k << 6 | 0x1000)));
   Fi(4, Fj(3, *t++ = i | j << 3 | 0xa000));
   t = lsf_slen_is_tab;

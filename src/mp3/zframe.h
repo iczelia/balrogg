@@ -27,9 +27,7 @@
 #define SCF_SHORT 39
 
 #define BLOCK_LONG  0
-#define BLOCK_START 1
 #define BLOCK_SHORT 2
-#define BLOCK_STOP  3
 
 typedef struct {
   i32 part2_length;

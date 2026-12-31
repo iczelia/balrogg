@@ -64,8 +64,7 @@ i32 z_decompress_frame(zctx * z) {
 
     anc_model_code_trailing(m);
     mp3_flush_all(m);
-    if (m->bad) return 0;
-    if (m->out_remaining < 1) return 0;
+    if (m->bad || m->out_remaining < 1) return 0;
 
     for (u32 v; (v = code_literal(z, 0)) != LITERAL_END; m->out_remaining--) {
       if (m->out_remaining < 1 || m->rc.nbytes > m->rc_limit) {
