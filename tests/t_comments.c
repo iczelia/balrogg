@@ -217,8 +217,8 @@ static void t_sdict(void) {
   static const char * const vendors[] = {
     "libopus 1.5.2, libopusenc 0.2.1", "libopus 1.1.2", "Lavf61.7.100",
     "Xiphophorus libVorbis I 20010813",
-    "Xiph.Org libVorbis I 20150105 "
-    "(\342\233\204\342\233\204\342\233\204\342\233\204)",
+    ("Xiph.Org libVorbis I 20150105 "
+     "(\342\233\204\342\233\204\342\233\204\342\233\204)"),
     "Xiph.Org libVorbis I 20200704 (Reducing Environment) ",
     "libopus 1.5.2, libopusenc 0.2", "libopus 1.5.3", ""
   };

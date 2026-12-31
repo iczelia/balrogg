@@ -218,7 +218,7 @@ static int rg_cycle(void * p) {
 
 static void t_region(void) {
   u8 * p[48], * v;
-  sz i, j, n, d = 1;
+  sz i, j, n = 0, d = 1;
   int bad = 0;
   blr_op o;
   xt_section_begin("region");

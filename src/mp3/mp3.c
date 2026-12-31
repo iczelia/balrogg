@@ -616,7 +616,7 @@ static NOINLINE void rs_setup(fz * z, int k) {
   while (z->mode && lb < 11 && 1 << lb < 4 * n) lb++;
   a = ar_take(&z->ar, (sz) n * 4 + (sz) (n + 1) * 2 + ((sz) 1 << lb) + 8);
   x->n = (u16) n;  x->sh = (u8) (RSB - lb);
-  x->cnt = (u32 *) a;  x->c = (u16 *) (a + (sz) n * 4);
+  x->cnt = (u32 *) (void *) a;  x->c = (u16 *) (void *) (a + (sz) n * 4);
   x->lut = a + (sz) n * 4 + (sz) (n + 1) * 2;
   x->seen = 0;  x->sb = 0;  x->next = 8;  x->due = 0;
   rs_prior(z, k);

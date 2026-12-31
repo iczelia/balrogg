@@ -394,10 +394,10 @@ static void wl_end(trl * l, tbw * o) { if (l->on) put_long(o, l->run); }
 
 static void flags_read(th_frame * f, const th_setup * s, tbr * r) {
   trl l;
-  int i, j, any = 0, full = 0, bit = 0, run = 0, on = 0;
+  int i, j, full = 0, bit = 0, run = 0, on = 0;
   u8 * t = f->sbk;
   memset(&l, 0, sizeof l);
-  Fi(s->nsb, t[i] = (u8) rl_long(&l, r);  any |= t[i];  full |= !t[i]);
+  Fi(s->nsb, t[i] = (u8) rl_long(&l, r);  full |= !t[i]);
   if (full) {
     memset(&l, 0, sizeof l);
     Fi(s->nsb, if (!t[i] && rl_long(&l, r)) t[i] = 2);
