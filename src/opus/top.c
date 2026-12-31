@@ -66,7 +66,7 @@
 #define TX_SP_SR 3
 #define TX_PF_R0 2
 #define TX_PF_R1 4
-#define TX_NVAR  5
+#define TX_NVAR  4
 #define TX_HALF  32768
 #define TX_PFMIN 32
 #define TX_AR    12
@@ -139,21 +139,19 @@ typedef struct {
 
 typedef struct { u16 p1;  u8 s, l, r, id; } tx_tn;
 
-typedef struct { u8 tb, nh, nd, nws, fm, a2; } tx_var;
+typedef struct { u8 nh, nd, nws, fm, a2; } tx_var;
 
-#define TX_V0 { TX_TB - 1, 1, 0, 2, 0, 0 }
-#define TX_V1 { TX_TB, 2, 2, 2, 0, 0 }
-#define TX_V2 { TX_TB, 3, 2, 2, 1, 0 }
-#define TX_V3 { TX_TB, 4, 2, 2, 1, 1 }
-#define TX_V4 { TX_TB, 7, 4, 3, 1, 1 }
+#define TX_V0 { 2, 2, 2, 0, 0 }
+#define TX_V1 { 3, 2, 2, 1, 0 }
+#define TX_V2 { 4, 2, 2, 1, 1 }
+#define TX_V3 { 7, 4, 3, 1, 1 }
 
-static const tx_var TX_VAR[TX_NVAR] = { TX_V0, TX_V1, TX_V2, TX_V3, TX_V4 };
+static const tx_var TX_VAR[TX_NVAR] = { TX_V0, TX_V1, TX_V2, TX_V3 };
 
 struct tx_pv;
 typedef struct tx_st {
   blr_map map;
   u32 * t;
-  int tb;
   i32 * LV;
   u32 X2[256];
   tx_tn ** pc;
@@ -270,7 +268,7 @@ static void tx_free(tx_st * z) {
 static INLINE u32 * tx_addr(const tx_st * z, uint64_t key, u32 * tag) {
   uint64_t h = key * K_GOLD;
   *tag = (u32) (h >> 20) | 1;
-  return z->t + ((sz) (h >> (64 - (z->tb - TX_LB))) << TX_LB);
+  return z->t + ((sz) (h >> (64 - (TX_TB - TX_LB))) << TX_LB);
 }
 
 static INLINE u32 * tx_claim(const tx_st * z, u32 * l, u32 tag) {
@@ -1142,10 +1140,9 @@ TX_NODE(0, TX_V0)
 TX_NODE(1, TX_V1)
 TX_NODE(2, TX_V2)
 TX_NODE(3, TX_V3)
-TX_NODE(4, TX_V4)
 
 static const tx_nodef TX_NODES[TX_NVAR] = {
-  tx_node0, tx_node1, tx_node2, tx_node3, tx_node4
+  tx_node0, tx_node1, tx_node2, tx_node3
 };
 
 static tx_st * tx_new(int var) {
@@ -1153,8 +1150,8 @@ static tx_st * tx_new(int var) {
   const tx_var * v = TX_VAR + CLAMP(var, 0, TX_NVAR - 1);
   int i, j;
   cm_prepare();
-  z->tb = v->tb;  z->node = TX_NODES[v - TX_VAR];
-  bm_alloc_huge(&z->map, ((sz) 1 << z->tb) * sizeof *z->t);
+  z->node = TX_NODES[v - TX_VAR];
+  bm_alloc_huge(&z->map, ((sz) 1 << TX_TB) * sizeof *z->t);
   z->t = (u32 *) (void *) z->map.p;
   Fi(TX_CMAX + 1,
     z->conf[i] = (i16) (MIN(i, TX_CONF) * 256 / TX_CONF);

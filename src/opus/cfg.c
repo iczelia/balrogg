@@ -91,7 +91,7 @@ static const struct { short id;  ocfg c; } OCFGS[] = {
   { 384, TREEZ(FASM, 2, 1) }, { 385, TREEZ(FASM, 4, 1) }, { 386, FZTL(FS) },
   { 392, TREES(FASC, 4, 1, 2) }, { 393, TREES(FASL, 4, 1, 2) },
   { 394, TREES(FASL, 4, 1, 3) },
-  { 400, TOP(0) }, { 401, TOP(1) }, { 402, TOP(2) }, { 403, TOP(3) }, { 404, TOP(4) }
+  { 401, TOP(0) }, { 402, TOP(1) }, { 403, TOP(2) }, { 404, TOP(3) }
 };
 #define OM_NCFG ((int) ARRAY_LEN(OCFGS))
 
