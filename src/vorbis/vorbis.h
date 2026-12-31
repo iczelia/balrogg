@@ -28,7 +28,7 @@ int vb_config_tune(int n, vb_tune * t);
 enum { VC_MONO, VC_MONO_HI, VC_MULTI, VC_MULTI_HI, VC_MULTI_X, VC_SURR,
        VC_RARE, VC_ALT, VC_MANY, VC_N };
 int vb_classify(const char * in);
-int vb_level_cfg(int level, int cls);
+int vb_level_cfg(int level, int cls, sz len);
 
 void vb_pack(const char * in, const char * out, int cfg);
 void vb_pack_level(const char * in, const char * out, const int * cfg);

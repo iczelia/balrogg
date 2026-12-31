@@ -299,12 +299,19 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
   xfree(c);  xfree(page);  xfree(jb);
 }
 
-static const short SLEV[BLR_NLEV] = {
+#define SPX_SMALL 65536
+
+static const short SLEV[2][BLR_NLEV] = { {
   300, 301, 302, 303, 304, 305, 306, 307, 308, 309,
   310, 311, 312, 313, 314, 315, 316, 317, 318, 319
-};
+}, {
+  300, 302, 302, 303, 304, 305, 306, 307, 308, 309,
+  310, 311, 312, 313, 314, 314, 316, 317, 318, 319
+} };
 
-int spx_level_cfg(int level) { return SLEV[level - 1]; }
+int spx_level_cfg(int level, sz len) {
+  return SLEV[len < SPX_SMALL][level - 1];
+}
 
 void spx_sec_enc(ogg_demux * d, int i, archive * a, int cfg, const char * in) {
   ogg_sec * q = d->sec + i;

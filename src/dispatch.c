@@ -53,6 +53,10 @@ static sz path_len(const char * path) {
   return n;
 }
 
+static sz top_len(const char * path) {
+  return blr_cur_op->nest ? SIZE_MAX : path_len(path);
+}
+
 static int sniff_ogg(const char * path) {
   blr_file * f = bf_open(path, 0);
   sz head;
@@ -482,18 +486,19 @@ static int pack(const char * in, const char * out, int level) {
   case F_VORBIS:
   case F_SPEEX:
     { ogg_cfgs c;
+      sz n = top_len(in);
       int i;
       memset(&c, 0, sizeof c);
-      Fi(OC_N, c.opus[i] = opus_level_cfg(level, i));
-      Fi(VC_N, c.vorbis[i] = vb_level_cfg(level, i));
-      c.speex = spx_level_cfg(level);
+      Fi(OC_N, c.opus[i] = opus_level_cfg(level, i, n));
+      Fi(VC_N, c.vorbis[i] = vb_level_cfg(level, i, n));
+      c.speex = spx_level_cfg(level, n);
       return ogg_pack_all(in, out, &c,
                           kind == F_VORBIS ? OGG_VORBIS
                           : kind == F_SPEEX ? OGG_SPEEX : OGG_OPUS); }
   case F_MP3:
     return mp3_pack(in, out, mp3_level_cfg(level));
   case F_MP2:
-    return l12_pack(in, out, l12_level_cfg(level));
+    return l12_pack(in, out, l12_level_cfg(level, top_len(in)));
   case F_MOD:
     return mod_pack(in, out, mod_level_cfg(level), mod_level_scfg(level));
   case F_IT:
@@ -506,7 +511,8 @@ static int pack(const char * in, const char * out, int level) {
   case F_MKV:
     return mkv_pack(in, out, level);
   case F_FLAC:
-    return flac_pack(in, out, flac_level_cfg(level, path_len(in)));
+    return flac_pack(in, out,
+                     flac_level_cfg(level, path_len(in), top_len(in)));
   case F_THEORA:
     return theora_pack(in, out, level);
   case F_UNKNOWN:

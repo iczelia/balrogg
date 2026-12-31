@@ -217,9 +217,11 @@ static int same_file(const char * a, const char * b) {
 }
 
 static int level_acm(int level) {
-  int i, acm = 0;
-  Fi(VC_N, acm |= vb_config_acm(vb_level_cfg(level, i)));
-  Fi(OC_N, acm |= opus_config_acm(opus_level_cfg(level, i)));
+  int i, j, acm = 0;
+  Fj(2,
+    sz n = j ? SIZE_MAX : 0;
+    Fi(VC_N, acm |= vb_config_acm(vb_level_cfg(level, i, n)));
+    Fi(OC_N, acm |= opus_config_acm(opus_level_cfg(level, i, n))));
   return acm;
 }
 

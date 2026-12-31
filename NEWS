@@ -17,6 +17,9 @@ v1.9 (31-12-2026)
   start cut off or damaged frames.
 - Smaller and faster FLAC recompression.
 - Smaller and faster Vorbis recompression at -17 to -20, in much less memory.
+- Vorbis, Opus, Speex, MP2 and FLAC files under 64 KiB have their own level
+  choices. They are smaller at many levels, and on average a higher level no
+  longer gives a larger file.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
   unusual setups, and Ogg Opus files with channel mapping family 2 or 3 or one
   stream of over 2 channels.

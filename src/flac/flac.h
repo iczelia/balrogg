@@ -24,7 +24,7 @@ enum { FLAC_NATIVE = 1, FLAC_OGG = 2 };
 int flac_kind(const u8 * b, sz n);
 int flac_sniff(const char * path);
 int flac_config(int cfg);
-int flac_level_cfg(int level, sz len);
+int flac_level_cfg(int level, sz len, sz top);
 int flac_pack(const char * in, const char * out, int cfg);
 int flac_unpack(const char * in, const char * out);
 

@@ -261,7 +261,7 @@ static void t_smaller(void) {
     for (lv = 17; lv <= 20; lv++) {
       int c[VC_N];
       long n;
-      Fj(VC_N, c[j] = vb_level_cfg(lv, j));
+      Fj(VC_N, c[j] = vb_level_cfg(lv, j, (sz) xt_file_size(in)));
       vb_pack(in, arc, c[vb_classify(in)]);  n = xt_file_size(arc);
       vb_pack_level(in, arc, c);  vb_unpack(arc, out);
       CHECK(xt_same_file(in, out), "%s: not lossless at level %d", VB[i], lv);
@@ -566,8 +566,8 @@ static void l12_rt(const char * in, const char * name) {
   Fi(BLR_NLEV,
     blr_op o;
     int rc;
-    j.cfg = l12_level_cfg(i + 1);
-    if (i && j.cfg == l12_level_cfg(i)) continue;
+    j.cfg = l12_level_cfg(i + 1, SIZE_MAX);
+    if (i && j.cfg == l12_level_cfg(i, SIZE_MAX)) continue;
     blr_op_init(&o, 0);
     rc = blr_op_run(&o, l12_body, &j);
     blr_op_free(&o);
@@ -652,9 +652,9 @@ static void t_l12_state(void) {
   xt_section_begin("mpeg audio layer I and II leftover state");
   xt_seed(&r, 17);
   Fi((int) ARRAY_LEN(H), Fj(BLR_NLEV,
-    int cfg = l12_level_cfg(j + 1);
+    int cfg = l12_level_cfg(j + 1, SIZE_MAX);
     sz n, na, nb;
-    if (j && cfg == l12_level_cfg(j)) continue;
+    if (j && cfg == l12_level_cfg(j, SIZE_MAX)) continue;
     n = l12_frames(t, H[i], 0, -1, 24, 1, &r);
     na = l12_coded(t, n, cfg, 0, &a);  nb = l12_coded(t, n, cfg, 0xA5, &b);
     CHECK(na == nb && !memcmp(a, b, na), "header %08lx, level %d: old frame data was used",
@@ -729,10 +729,10 @@ static void t_flac(void) {
   int cfg[100], n = flac_cfgs(cfg), e, j;
   long sizes[100], in = 0;
   xt_section_begin("flac round trip");
-  CHECK(n >= 3 && flac_level_cfg(1, 1 << 20) == cfg[0] &&
-        flac_level_cfg(20, 1 << 20) == cfg[n - 2] &&
-        flac_level_cfg(20, 1000) == cfg[n - 1], "FLAC levels do not span the "
-        "configurations");
+  CHECK(n >= 3 && flac_level_cfg(1, 1 << 20, SIZE_MAX) == cfg[0] &&
+        flac_level_cfg(20, 1 << 20, SIZE_MAX) == cfg[n - 2] &&
+        flac_level_cfg(20, 1000, 1000) == cfg[n - 1],
+        "FLAC levels do not span the configurations");
   Fj(n, sizes[j] = 0);
   for (e = 0; e < 2; e++) {
     char ** files = xt_files(EXT[e]), ** p;
@@ -769,7 +769,8 @@ static void t_flac_damage(void) {
   a = slurp(xt_fixture(xt_data, A), &na);
   b = slurp(xt_fixture(xt_data, B), &nb);
   t = xmalloc(2 * (na + nb) + 8192);
-  cfg[0] = flac_level_cfg(1, 1 << 20);  cfg[1] = flac_level_cfg(8, 1 << 20);
+  cfg[0] = flac_level_cfg(1, 1 << 20, SIZE_MAX);
+  cfg[1] = flac_level_cfg(8, 1 << 20, SIZE_MAX);
   xt_seed(&r, 9);
   Fi(14,
     sz n = 0;
@@ -1073,7 +1074,7 @@ static void t_speex(void) {
   Fi(n,
     sz a = 0, z = 0, t = 0;
     Fj(BLR_NLEV,
-      CHECK(spx_same(files[i], spx_level_cfg(j + 1), &t),
+      CHECK(spx_same(files[i], spx_level_cfg(j + 1, SIZE_MAX), &t),
             "%s: not lossless at depth %d", xt_basename(files[i]), j);
       if (!j) a = t;
       z = t);
@@ -1097,7 +1098,7 @@ static void t_speex_same(void) {
     u8 * b;
     sz n;
     memset(&c, 0, sizeof c);
-    c.speex = spx_level_cfg(i ? BLR_NLEV : 8);
+    c.speex = spx_level_cfg(i ? BLR_NLEV : 8, SIZE_MAX);
     spx_pack(*p, arc, &c);
     b = slurp(arc, &n);
     if (!arc_head_get(b, n, &h)) sum[i] = crc32c(sum[i], b + h.len, n - h.len);
@@ -1116,7 +1117,7 @@ static void t_speex_packets(void) {
   xt_section_begin("speex packets");
   xt_seed(&r, 20261227UL);
   Fj(8,
-    const int cfg = spx_level_cfg(1 + (int) xt_next(&r, BLR_NLEV));
+    const int cfg = spx_level_cfg(1 + (int) xt_next(&r, BLR_NLEV), SIZE_MAX);
     const int lay = 1 + j % 3, fpp = j % 4;
     rc_enc e;
     rc_dec d;

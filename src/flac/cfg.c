@@ -15,6 +15,7 @@
 #include "flac/fm.h"
 
 #define CTOP 5
+#define CSMALL 3
 #define CSHORT 7
 #define SHORT 65536
 
@@ -24,7 +25,8 @@ static const u8 LEVELS[BLR_NLEV] = {
 
 int flac_config(int cfg) { return fl_cfg_of(cfg - FLAC_CFG0) != NULL; }
 
-int flac_level_cfg(int level, sz len) {
+int flac_level_cfg(int level, sz len, sz top) {
   int c = LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
-  return FLAC_CFG0 + (c >= CTOP && len <= SHORT ? CSHORT : c);
+  int k = top <= SHORT ? CSMALL : CTOP;
+  return FLAC_CFG0 + (c >= k && len <= SHORT ? CSHORT : c);
 }

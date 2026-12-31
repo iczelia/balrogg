@@ -19,7 +19,7 @@
 
 #define L12_ENGINE 6
 
-int l12_level_cfg(int level);
+int l12_level_cfg(int level, sz len);
 int l12_sniff(const u8 * b, sz n, int eof, int loose);
 int l12_pack(const char * in, const char * out, int cfg);
 int l12_unpack(const char * in, const char * out);

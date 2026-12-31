@@ -19,7 +19,7 @@
 
 #define SPX_CFG0 300
 void sx_prepare(void);
-int spx_level_cfg(int level);
+int spx_level_cfg(int level, sz len);
 void spx_pack(const char * in, const char * out, const ogg_cfgs * c);
 int spx_unpack(const char * in, const char * out);
 void spx_sec_enc(ogg_demux * d, int i, archive * a, int cfg, const char * in);

@@ -226,11 +226,17 @@ static void decode(codec * c, rc_dec * d, blr_file * fo, sz size, const char * i
   xfree(b);
 }
 
-static const u8 LEVELS[BLR_NLEV] = {
-  0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5
-};
+#define L12_SMALL 65536
 
-int l12_level_cfg(int level) { return LEVELS[CLAMP(level, 1, BLR_NLEV) - 1]; }
+static const u8 LEVELS[2][BLR_NLEV] = { {
+  0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5
+}, {
+  0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 5, 5, 5
+} };
+
+int l12_level_cfg(int level, sz len) {
+  return LEVELS[len < L12_SMALL][CLAMP(level, 1, BLR_NLEV) - 1];
+}
 
 int l12_pack(const char * in, const char * out, int cfg) {
   blr_file * fi = bf_open(in, 0), * fo = bf_open(out, 1);

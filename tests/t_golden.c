@@ -242,13 +242,21 @@ static void ids_expected(gids * s) {
   int l, i, f;
   memset(s, 0, sizeof *s);
   for (l = 1; l <= BLR_NLEV; l++) {
-    Fi(VC_N, if (vb_level_cfg(l, i)) gid_add(s, GT_VORBIS, vb_level_cfg(l, i)));
-    Fi(OC_N, gid_add(s, GT_OPUS, opus_level_cfg(l, i)));
-    gid_add(s, GT_SPEEX, spx_level_cfg(l));
+    Fi(VC_N,
+      if (vb_level_cfg(l, i, 1)) gid_add(s, GT_VORBIS, vb_level_cfg(l, i, 1));
+      if (vb_level_cfg(l, i, GZ_BIG))
+        gid_add(s, GT_VORBIS, vb_level_cfg(l, i, GZ_BIG)));
+    Fi(OC_N,
+      gid_add(s, GT_OPUS, opus_level_cfg(l, i, 1));
+      gid_add(s, GT_OPUS, opus_level_cfg(l, i, GZ_BIG)));
+    gid_add(s, GT_SPEEX, spx_level_cfg(l, 1));
+    gid_add(s, GT_SPEEX, spx_level_cfg(l, GZ_BIG));
     gid_add(s, GT_MP3, mp3_level_cfg(l));
-    gid_add(s, GT_MP2, l12_level_cfg(l));
-    gid_add(s, GT_FLAC, flac_level_cfg(l, 1));
-    gid_add(s, GT_FLAC, flac_level_cfg(l, GZ_BIG));
+    gid_add(s, GT_MP2, l12_level_cfg(l, 1));
+    gid_add(s, GT_MP2, l12_level_cfg(l, GZ_BIG));
+    gid_add(s, GT_FLAC, flac_level_cfg(l, 1, 1));
+    gid_add(s, GT_FLAC, flac_level_cfg(l, 1, SIZE_MAX));
+    gid_add(s, GT_FLAC, flac_level_cfg(l, GZ_BIG, SIZE_MAX));
     gid_add(s, GT_MOD, mod_level_cfg(l));
     gid_add(s, GT_SMP, mod_level_scfg(l));
     for (f = IT_FIT; f <= IT_FXM; f++) {
