@@ -205,11 +205,7 @@ static INLINE sf sfn(i64 m, int e) {
   int s;
   r.m = 0;  r.e = -SFE;
   if (!m) return r;
-#if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
-  s = 2 - __builtin_clzll(m < 0 ? 0 - (uint64_t) m : (uint64_t) m);
-#else
   s = (int) blr_ilog64(m < 0 ? 0 - (uint64_t) m : (uint64_t) m) - 62;
-#endif
   if (s > 0) m >>= s;
   else m *= (i64) 1 << -s;
   if (e + s < -SFE) return r;

@@ -77,7 +77,11 @@ static INLINE int64_t blr_fdiv(int64_t a, int64_t b) {
 }
 
 static INLINE u32 blr_ilog64(uint64_t v) {
+#if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
+  return v ? 64 - (u32) __builtin_clzll(v) : 0;
+#else
   return v >> 32 ? 32 + blr_ilog((u32) (v >> 32)) : blr_ilog((u32) v);
+#endif
 }
 
 static INLINE int64_t blr_cl64(int64_t v, int64_t b) {

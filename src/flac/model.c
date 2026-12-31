@@ -171,23 +171,7 @@ const fl_cfg * fl_cfg_of(int cfg) {
 }
 #endif
 
-static INLINE int ilogp(uint64_t v) {
-#if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
-  return 64 - __builtin_clzll(v);
-#else
-  return (int) blr_ilog64(v);
-#endif
-}
-
 static INLINE int sat16(i64 v) { return (int) blr_cl64(v, 32767); }
-
-static INLINE int ilog64(uint64_t v) {
-#if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
-  return v ? 64 - __builtin_clzll(v) : 0;
-#else
-  return (int) blr_ilog64(v);
-#endif
-}
 
 static INLINE i64 shs(i64 v, int s) {
   if (s >= 0) return s > 62 ? 0 : (i64) ((uint64_t) v << s);
@@ -204,7 +188,7 @@ static const u8 RSQ[96] = {
 };
 
 static INLINE u32 rsq(uint64_t v, int * e) {
-  int z = (64 - ilog64(v)) & ~1, k;
+  int z = (64 - (int) blr_ilog64(v)) & ~1, k;
   uint64_t m = (v << z) >> 32,
            y = (uint64_t) (256 + RSQ[(m >> 25) - 32]) << 21, t;
   Fk(RSQ_IT,
@@ -302,7 +286,7 @@ static void chol(fl_mdl * m, int n, int nb, i64 (*b)[NK], i32 (*w)[NK],
 }
 
 static INLINE int flog8(i64 v) {
-  int n = ilogp((uint64_t) v);
+  int n = (int) blr_ilog64((uint64_t) v);
   return n < 4 ? (int) v : n * 8 + (int) ((v >> (n - 4)) & 7);
 }
 
@@ -350,7 +334,7 @@ static void ols_fit(fl_mdl * m, grp * gp, i64 * const * cv, int n, int alt) {
   Fk(nc,
     i64 mx = 1, lv = m->ch[gp->c0 + k].lev >> (8 + ysh);
     Fi(n1, mx = MAX(mx, CV(cv[k], i, i)));
-    sc[k] = (60 - ilog64((uint64_t) mx)) >> 1;
+    sc[k] = (60 - (int) blr_ilog64((uint64_t) mx)) >> 1;
     u += (lv * lv) >> 16);
   u = ((u / nc) * ORC >> 4) + 1;
   Fk(nc, rg[k] = MIN(shs(u, 2 * sc[k]), (i64) 1 << 58));
@@ -442,7 +426,7 @@ static void gsolve(fl_mdl * m, knd * g) {
   i64 mx = 1, b[1][NK], rd[GN] = { 0 };
   i32 w[1][NK];
   Fi(n, mx = MAX(mx, g->c[i][i]));
-  z = (60 - ilog64((uint64_t) mx)) & ~1;
+  z = (60 - (int) blr_ilog64((uint64_t) mx)) & ~1;
   Fi(n,
     Fj(i + 1, m->A[j][i] = shs(g->c[i][j], z));
     b[0][i] = shs(g->b[i], z);
@@ -597,7 +581,7 @@ static void level(chs * s, int bps) {
     }
   } else { s->low = 0;  s->nlow = 0; }
   s->sum = 0;
-  w = MAX(ilog64((uint64_t) s->lev >> 8) - 9, 0);
+  w = MAX((int) blr_ilog64((uint64_t) s->lev >> 8) - 9, 0);
   if (s->lr < 0 || w > s->lr || w < s->lr - 1) rescale(s, w);
 }
 
@@ -606,8 +590,8 @@ static void gscale(knd * g, int want) {
   i64 mx = 0;
   if (g->lr >= 0 && sh) {
     Fi(g->n, mx = MAX(mx, g->c[i][i]));
-    if (sh > 0 && ilog64((uint64_t) mx) + sh > 40)
-      sh = 40 - ilog64((uint64_t) mx);
+    if (sh > 0 && (int) blr_ilog64((uint64_t) mx) + sh > 40)
+      sh = 40 - (int) blr_ilog64((uint64_t) mx);
     Fi(g->n, Fj(i + 1, g->c[i][j] = shs(g->c[i][j], sh));
              g->b[i] = shs(g->b[i], sh));
   }
@@ -735,8 +719,8 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
       return (i32) pv;
     }
   }
-  k = CLAMP(ilog64((uint64_t) (s->a1 + 2 * s->a2 + s->a3) >> KSH) - 1, 0,
-            KMAX);
+  k = (int) blr_ilog64((uint64_t) (s->a1 + 2 * s->a2 + s->a3) >> KSH) - 1;
+  k = CLAMP(k, 0, KMAX);
   base = (k + 12) * 8;
   l2 = flog8(s->a2 + EBIAS) - base;
   r1 = CLAMP((flog8(s->a1 + EBIAS) - base) >> 1, 1 - GR, GR - 1) + GR;
