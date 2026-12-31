@@ -12,7 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-
 #ifndef BLR_MODI_H
 #define BLR_MODI_H
 
@@ -24,7 +23,6 @@ enum {
   T_KIND, T_HDR, T_SNUM, T_NOTE, T_PITCH, T_PIDX, T_SMP, T_EFF, T_PAR, T_TAIL,
   T_PCM
 };
-
 
 #define NSYM (MOD_NSEMI + 1)
 #define NOC  ((sz) -1)
@@ -205,6 +203,5 @@ void smp_fast_free(void * st);
 void * smp_ls_new(mx * m);
 void smp_ls_one(mx * m, void * st, int si, const u8 * src, u8 * dst, sz n);
 void smp_ls_free(void * st);
-
 
 #endif

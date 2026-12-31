@@ -12,7 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-
 #include "mod/mi.h"
 #include "mod/lstm.h"
 
@@ -62,7 +61,6 @@ static u32 num(mx * m, u32 v, u32 n, int f, acm_h c0, acm_h c1, acm_h c2) {
   use(m, T_SNUM, 5, PH2(f, c0), f, PH2(f, c1), PH2(f, c2));
   return val(m, v, n, PH2(T_SNUM, f));
 }
-
 
 static void header(mx * m, int ns, u8 * t) {
   acm_dec * d = m->d;
