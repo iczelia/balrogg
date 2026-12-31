@@ -17,6 +17,7 @@ balrogg is licensed under GNU GPL version 3. See [COPYING](COPYING), and
 Discussion:
 - [HN - Balrogg: Demonically compacting (up to 15%) lossless Vorbis/Opus recompressor](https://news.ycombinator.com/item?id=49549778)
 - [FileForums - balrogg: lossless Vorbis/Opus recompressor](https://fileforums.com/showthread.php?p=510887)
+- [Encode.su - balrogg - lossless Vorbis/Opus recompressor](https://encode.su/threads/4545-balrogg-Lossless-Vorbis-Opus-recompressor)
 
 ## Quick start
 
