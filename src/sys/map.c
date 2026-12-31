@@ -372,6 +372,7 @@ RG_RAW void * rg_take(sz n, int zero) {
   blr_charge(rg_csize(c));
   for (k = c; k < c + 4 && k < RG_NCLS && !R->list[k]; k++);
   if (k < c + 4 && k < RG_NCLS) {
+    blr_charge(rg_csize(k) - rg_csize(c));
     h = R->list[k];  b = (u8 *) h;  c = k;  reused = 1;
     if (h->st != RG_FREE || h->tag != rg_mark(h))
       rg_fail("overwritten free block", b + RG_PRE);

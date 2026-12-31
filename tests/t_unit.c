@@ -200,10 +200,22 @@ static void t_mapping(void) {
   CHECK(!m.p && !m.len, "mapping can be released twice");
 }
 
+static int rg_cycle(void * p) {
+  sz * d = p, u0;
+  u8 * w = xmalloc((sz) 1 << 20), * v;
+  u0 = blr_cur_op->used;
+  v = xmalloc(1800);  xfree(v);
+  v = xmalloc(1100);  xfree(v);
+  *d = u0 - blr_cur_op->used;
+  xfree(w);
+  return 0;
+}
+
 static void t_region(void) {
   u8 * p[48], * v;
-  sz i, j, n;
+  sz i, j, n, d = 1;
   int bad = 0;
+  blr_op o;
   xt_section_begin("region");
   v = rg_take(5000, 0);
   if (!v) { CHECK(1, "no region on this host");  return; }
@@ -233,6 +245,10 @@ static void t_region(void) {
   CHECK(!bad, "a large block reads as zero after its pages are given back");
   xfree(v);
   CHECK(!rg_walk(), "every block of the region is consistent");
+  blr_op_init(&o, 0);
+  CHECK(!blr_op_run(&o, rg_cycle, &d) && !d,
+        "a block reused from a larger class is charged what it gives back");
+  blr_op_free(&o);
 }
 
 #ifdef T_FORK
