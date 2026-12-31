@@ -33,7 +33,7 @@ cm_bit_fn cm_bit = cm_bit_scalar;
 cm_plain_fn cm_plain = cm_plain_scalar;
 int cm_inl = 0;
 
-static void cm_init(void) {
+void cm_prepare(void) {
   int x, i, j, pi = 0, st, n;
   static int done = 0;
   if (done) return;
@@ -124,10 +124,8 @@ static void cm_init(void) {
   done = 1;
 }
 
-void cm_prepare(void) { cm_init(); }
-
 const char * cm_dispatched(void) {
-  cm_init();
+  cm_prepare();
   return cm_inl ? "sse2 (inlined)" : blr_simd_dispatched();
 }
 
@@ -136,7 +134,7 @@ void cm_new(cm * c, int nst, int bits, int nsel, int lr) {
   FATAL_UNLESS(!c->live, "internal: the context mixer is already built");
   FATAL_UNLESS(lr >= 1 && lr <= 31,
                "internal: mixer learning rate %d out of range", lr);
-  cm_init();
+  cm_prepare();
   c->nst = nst;  c->nsel = nsel;  c->lr = lr;
   c->hmask = ((u32) 1 << bits) - 1;
   c->e = NULL;  c->d = NULL;
