@@ -345,6 +345,7 @@ if test "x$blr_is_windows" = "xyes"; then
   BLR_PLUGIN_FILE=balrogg.dll
   BLR_SHARED_FILE=libbalrogg.dll
   BLR_SHARED_LINK=
+  BLR_SHARED_DIR='$(bindir)'
   BLR_SHARED_LDFLAGS="-Wl,--out-implib,libbalrogg.dll.a"
   BLR_SHARED_LIBS='$(top_srcdir)/src/libbalrogg.def'
 else
@@ -355,6 +356,7 @@ else
   BLR_PLUGIN_FILE=balrogg.so
   BLR_SHARED_FILE=libbalrogg.so.0
   BLR_SHARED_LINK=libbalrogg.so
+  BLR_SHARED_DIR='$(libdir)'
   BLR_SHARED_LDFLAGS="-Wl,-soname,libbalrogg.so.0"
   BLR_SHARED_LIBS=
   case $host_os in
@@ -372,6 +374,7 @@ AC_SUBST([BLR_PIC_LIBS])
 AC_SUBST([BLR_PLUGIN_FILE])
 AC_SUBST([BLR_SHARED_FILE])
 AC_SUBST([BLR_SHARED_LINK])
+AC_SUBST([BLR_SHARED_DIR])
 AC_SUBST([BLR_SHARED_LDFLAGS])
 AC_SUBST([BLR_SHARED_LIBS])
 

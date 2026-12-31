@@ -352,6 +352,26 @@ all-local: $(BLR_ALL_LOCAL)
 CLEANFILES += $(EXTRA_LIBRARIES) blr7z$(EXEEXT) blrlib$(EXEEXT) \
               $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE) $(BLR_SHARED_LINK) libbalrogg.dll.a
 
+##  Install the shared library and its link or import library.
+if BLR_SHARED_LIB
+install-exec-local: $(BLR_SHARED_FILE)
+	$(MKDIR_P) '$(DESTDIR)$(BLR_SHARED_DIR)' '$(DESTDIR)$(libdir)'
+	$(INSTALL_PROGRAM) $(BLR_SHARED_FILE) '$(DESTDIR)$(BLR_SHARED_DIR)/$(BLR_SHARED_FILE)'
+	if test -n '$(BLR_SHARED_LINK)'; then \
+	  cd '$(DESTDIR)$(libdir)' && rm -f '$(BLR_SHARED_LINK)' && \
+	  $(LN_S) '$(BLR_SHARED_FILE)' '$(BLR_SHARED_LINK)'; \
+	else \
+	  $(INSTALL_DATA) libbalrogg.dll.a '$(DESTDIR)$(libdir)/libbalrogg.dll.a'; \
+	fi
+
+uninstall-local:
+	rm -f '$(DESTDIR)$(BLR_SHARED_DIR)/$(BLR_SHARED_FILE)' \
+	      '$(DESTDIR)$(libdir)/libbalrogg.dll.a'
+	if test -n '$(BLR_SHARED_LINK)'; then \
+	  rm -f '$(DESTDIR)$(libdir)/$(BLR_SHARED_LINK)'; \
+	fi
+endif
+
 ##  Test the codec with 7-Zip.  Skipped if there is no 7z.
 check-plugin: plugin balrogg$(EXEEXT)
 	SEVENZIP='$(SEVENZIP)' BLR_TEST_DATA='$(abs_top_srcdir)/tests/data' \

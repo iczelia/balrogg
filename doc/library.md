@@ -5,8 +5,9 @@ later) and macOS, as `libbalrogg-*.zip`.
 
 `make shared` builds `libbalrogg.so.0` with the link `libbalrogg.so`
 (`libbalrogg.dll` on Windows, `libbalrogg.0.dylib` on macOS). Configure with
-`--enable-shared-lib` to build it with `make`. `make check-shared` tests it. The
-API is in [src/balrogg.h](../src/balrogg.h). Use a separate handle for each thread.
+`--enable-shared-lib` to build it with `make`; `make install` then installs it.
+`make check-shared` tests it. The API is in
+[src/balrogg.h](../src/balrogg.h). Use a separate handle for each thread.
 
 ```c
 blr_options o;
