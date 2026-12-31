@@ -144,12 +144,11 @@ static sz valid_at(blr_file * f, sz at, ogg_page * p, u8 * image) {
   return n && ogg_crc_ok(image, n) ? n : 0;
 }
 
-#define GAP_BLK 65536
 static sz resync(blr_file * f, sz at, sz lim, ogg_page * p, u8 * image,
                  u8 * blk) {
   sz x = at + 1;
   while (x < lim && x + OGG_HDRMIN <= f->len) {
-    sz n = MIN((sz) GAP_BLK + 3, f->len - x), i;
+    sz n = MIN((sz) OGG_BLK + 3, f->len - x), i;
     bf_read(f, x, blk, n);
     Fi(n - 3,
       if (x + i >= lim) return f->len;
@@ -212,15 +211,15 @@ void ogg_gaps_enc(const ogg_gaps * gs, blr_file * input, blr_file * stream) {
   rc_enc e;
   gap_model m;
   sz i, j, prev = 0;
-  u8 * b = xmalloc(GAP_BLK);
+  u8 * b = xmalloc(OGG_BLK);
   rc_enc_file(&e, stream);  gm_init(&m);
   gap_num_enc(&e, gs->n);
   Fi(gs->n,
     gap_num_enc(&e, gs->g[i].at - prev);  gap_num_enc(&e, gs->g[i].len - 1);
     prev = gs->g[i].at);
   for (i = gs->n; i-- > 0;)
-    for (j = 0; j < gs->g[i].len; j += GAP_BLK) {
-      sz n = MIN((sz) GAP_BLK, gs->g[i].len - j), k;
+    for (j = 0; j < gs->g[i].len; j += OGG_BLK) {
+      sz n = MIN((sz) OGG_BLK, gs->g[i].len - j), k;
       bf_read(input, gs->g[i].src + j, b, n);
       Fk(n, gm_enc(&m, &e, b[k]));
     }
@@ -246,11 +245,11 @@ static sz gaps_table(rc_dec * d, ogg_gaps * gs, sz len, sz clean) {
 
 static void gaps_bytes(rc_dec * d, gap_model * m, const ogg_gaps * gs,
                        blr_file * f) {
-  u8 * b = xmalloc(GAP_BLK);
+  u8 * b = xmalloc(OGG_BLK);
   sz i, j;
   for (i = gs->n; i-- > 0;)
-    for (j = 0; j < gs->g[i].len; j += GAP_BLK) {
-      sz k, c = MIN((sz) GAP_BLK, gs->g[i].len - j);
+    for (j = 0; j < gs->g[i].len; j += OGG_BLK) {
+      sz k, c = MIN((sz) OGG_BLK, gs->g[i].len - j);
       Fk(c, b[k] = (u8) gm_dec(m, d));
       FATAL_UNLESS(!rc_dec_spent(d), "truncated Ogg gap data");
       bf_write(f, gs->g[i].src + j, b, c);

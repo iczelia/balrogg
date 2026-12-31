@@ -20,7 +20,6 @@
 #include "fmt/ogg.h"
 #include "sys/op.h"
 
-#define PGMAX    (OGG_HDRMIN + OGG_MAXSEG + OGG_MAXSEG * OGG_MAXSEG)
 #define NSLOT    4
 #define NINNER   8
 #define NFMAX    ((sz) 1 << 20)
@@ -94,7 +93,7 @@ int theora_sniff(const char * path) {
   int i, r = 0;
   if (bf_peek(path, h, 4, NULL) < 4 || memcmp(h, "OggS", 4)) return 0;
   f = bf_open(path, 0);
-  b = xmalloc(PGMAX);
+  b = xmalloc(OGG_MAXPAGE);
   Fi(SNIFFPG,
     ogg_page p;
     sz n = ogg_read(f, at, &p, b);
@@ -186,7 +185,7 @@ static void sr_add(tx * x) {
 
 static void scan(tx * x) {
   sz at = 0, n, i;
-  u8 * blk = xmalloc(65536 + 3);
+  u8 * blk = xmalloc(OGG_BLK + 3);
   int slot = 0, nother = 1;
   Fi(NSLOT, x->sl[i] = -1);
   x->shk = (u32) (uintptr_t) (void *) blk;
@@ -296,7 +295,7 @@ static int seg_load(tx * x, tvid * v) {
   int cut;
   while (v->pg >= 0) {
     const tpage * p = x->pg + v->pg;
-    if (!v->img) v->img = xmalloc(PGMAX);
+    if (!v->img) v->img = xmalloc(OGG_MAXPAGE);
     if (v->seg < 0) {
       page_at(x->in, p->off, &v->p, v->img, &cut);
       v->at = OGG_HDRMIN + (sz) v->p.nseg;  v->room = p->len;  v->seg = 0;
@@ -405,11 +404,11 @@ static void packet(tx * x, tvid * v) {
     }
   } else if (kind != P_EMPTY) {
     n = (sz) tm_num(m, N_LEN, n);
-    FATAL_UNLESS(n <= x->size + PGMAX, "corrupt Theora archive");
+    FATAL_UNLESS(n <= x->size + OGG_MAXPAGE, "corrupt Theora archive");
     if (kind == P_OPEN) {
       open = tm_sym(m, 31, 1, (u32) open, 0);
       avail = n - (sz) tm_num(m, N_AVAIL, n - avail);
-      FATAL_UNLESS(avail <= n && n - avail <= OGG_MAXSEG * OGG_MAXSEG &&
+      FATAL_UNLESS(avail <= n && n - avail <= OGG_MAXPAY &&
                    (!open || (n && n % 255 == 0)), "corrupt Theora archive");
     } else avail = n;
     if (x->dec) {
@@ -618,7 +617,7 @@ int theora_pack(const char * in, const char * out, int level) {
   sz j;
   x->in = bf_open(in, 0);  x->size = x->in->len;
   FATAL_UNLESS(x->size < SIZE_MAX / 4, "%s: too large for this build", in);
-  x->img = xmalloc(PGMAX);
+  x->img = xmalloc(OGG_MAXPAGE);
   scan(x);
   Fi(NINNER, inner_enc(x, i, level));
   x->out = bf_open(out, 1);
@@ -684,7 +683,7 @@ int theora_unpack(const char * in, const char * out) {
   FATAL_UNLESS(n == x->in->len - at - 8, "%s: corrupt Theora archive", in);
   x->out = bf_open(out, 1);
   bf_cap(x->out, x->size);
-  x->img = xmalloc(PGMAX);
+  x->img = xmalloc(OGG_MAXPAGE);
   rc_dec_file(&x->d, x->in, at, (sz) n);
   x->m = tm_new(a.a, NULL, &x->d);
   blr_progress_begin(in, "decoding", x->size);

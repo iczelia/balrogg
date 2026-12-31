@@ -29,8 +29,6 @@
 
 static const mdl_cfg BACKCFG = { 5, 0, 0, 2, 1, 0 };
 
-#define MAXPAY  (OGG_MAXSEG * OGG_MAXSEG)
-
 typedef struct {
   sz off, len, body;
   u32 serial, first;
@@ -86,7 +84,6 @@ static int allhdr(const ogg_page * p, const u8 * body) {
   return 1;
 }
 
-#define PAGE_BYTES (OGG_HDRMIN + OGG_MAXSEG + MAXPAY)
 static sz join_len(const pg_t * pg, int i, int z, sz pl) {
   sz total = pl;
   int k;
@@ -201,7 +198,7 @@ static int hdrrun(const pg_t * pg, const lnk_t * l, sz * off, sz * len) {
 static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
                      const lnk_t * l, blr_file * input) {
   rc_enc et, em, eb;
-  u8 * page = xmalloc(PAGE_BYTES);
+  u8 * page = xmalloc(OGG_MAXPAGE);
   u8 * jb = NULL;
   u8 df[OGG_MAXSEG];
   sz jc = 0, spill = 0;
@@ -246,7 +243,7 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
         sz tot;
         FATAL_UNLESS(!pg[i].skip, "page %d continues a dropped run", i);
         tot = join_len(pg, i, l->z, pl);
-        FATAL_UNLESS(tot - pl <= MAXPAY * (sz) OGG_MAXSEG,
+        FATAL_UNLESS(tot - pl <= OGG_MAXPAY * (sz) OGG_MAXSEG,
                      "page %d: continued packet is too long", i);
         jb = xgrow(jb, &jc, tot, 1, tot);
         join_pkt(input, pg, i, l->z, off, pl, tot, jb);
@@ -280,7 +277,7 @@ static int enc_links(blr_file * input, const char * in, int cfg,
   vb_tune tu;
   int lev, tonal;
   sz len = input->len;
-  u8 * page = xmalloc(PAGE_BYTES);
+  u8 * page = xmalloc(OGG_MAXPAGE);
   pg_t * pg = NULL;
   lnk_t * lk = NULL;
   vb_ctx v;
@@ -434,7 +431,7 @@ static int class_at(blr_file * f, sz at, int * kind) {
 void vb_sec_enc(ogg_demux * d, int i, archive * a, const int * cfg,
                 const char * in) {
   ogg_sec * q = d->sec + i;
-  u8 * page = xmalloc(PAGE_BYTES);
+  u8 * page = xmalloc(OGG_MAXPAGE);
   ogg_page p;
   sz n0 = a->n, got = ogg_read(q->view, 0, &p, page);
   int kind, c = cfg[got ? class_at(q->view, OGG_HDRMIN + (sz) p.nseg, &kind)
@@ -530,7 +527,7 @@ typedef struct { sz off, len;  int setup, npk; } run_t;
 static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
                       const char * in) {
   sz progress_base = 0;
-  u8 * pagebuf, * body, * jb = NULL, * page = xmalloc(PAGE_BYTES);
+  u8 * pagebuf, * body, * jb = NULL, * page = xmalloc(OGG_MAXPAGE);
   sz jc = 0, dirty = 0, crec = 0, ckeep = 0;
   rc_dec d0;
   u16 cp[C_NPROB];
@@ -553,7 +550,7 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
     vb_tune_set(&v, &tu);  vb_level(&v, lev); }
   ogg_hdr_init(&h);
   mdl_init(&lrep, &BACKCFG);  mdl_init(&hrep, &BACKCFG);
-  pagebuf = xcalloc(PAGE_BYTES, 1);
+  pagebuf = xcalloc(OGG_MAXPAGE, 1);
   body = pagebuf + OGG_HDRMIN + OGG_MAXSEG;
 
   for (;;) {
@@ -606,7 +603,7 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
       FATAL_UNLESS(!rc_dec_spent(&dm) && !rc_dec_spent(&db),
                    "%s: link streams end before the final page", in);
       nopen = ogg_hdr_dec(&h, &dm, &q, first, df);
-      FATAL_UNLESS(nopen || q.blen <= MAXPAY,
+      FATAL_UNLESS(nopen || q.blen <= OGG_MAXPAY,
                    "%s: invalid page payload size %lu", in,
                    (unsigned long) q.blen);
       memset(body, 0, nopen ? dirty : MAX(dirty, q.blen));
@@ -627,19 +624,19 @@ static void dec_links(archive * a, sz s0, sz ns, int cfg, blr_file * ob,
         if (df[j]) {
           FATAL_UNLESS(w >= 3,
                        "%s: invalid header packet length", in);
-          FATAL_UNLESS(at < MAXPAY,
+          FATAL_UNLESS(at < OGG_MAXPAY,
                        "%s: packets exceed the page size", in);
-          vb_aud_dec(&v, &db, &dm, &dt, body + at, MAXPAY - at, q.type & 1,
+          vb_aud_dec(&v, &db, &dm, &dt, body + at, OGG_MAXPAY - at, q.type & 1,
                      &pl);
           FATAL_UNLESS(pl > 0, "%s: an empty audio packet", in);
           q.plen[j] = (u32) pl;  at += pl;  continue;
         }
         if (!pl) continue;
-        FATAL_UNLESS(pl <= MAXPAY - at,
+        FATAL_UNLESS(pl <= OGG_MAXPAY - at,
                      "%s: packets exceed the page size", in);
         if (j == q.np - 1 && q.tail) {
           sz ex = ogg_cont_dec(&h, &dm), tot;
-          FATAL_UNLESS(ex <= MAXPAY * (sz) OGG_MAXSEG,
+          FATAL_UNLESS(ex <= OGG_MAXPAY * (sz) OGG_MAXSEG,
                        "%s: invalid packet continuation of %lu bytes", in,
                        (unsigned long) ex);
           tot = pl + ex;

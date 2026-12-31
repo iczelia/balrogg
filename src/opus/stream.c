@@ -246,7 +246,7 @@ static int comment_bit(void * ctx, u32 prob, int b) {
 
 static int parse_stream(blr_file * input, sz * off, ostream * s) {
   sz at = *off, len = input->len, pstart = 0, pend = 0;
-  u8 * page = xmalloc(OGG_HDRMIN + OGG_MAXSEG + 65025);
+  u8 * page = xmalloc(OGG_MAXPAGE);
   u8 head[21 + 255];
   int acclen = 0, next = 0;
   memset(s, 0, sizeof *s);

@@ -14,7 +14,6 @@
 
 #define DX_SPAN   65536
 #define DX_LIVE   64
-#define DX_PAGE   (OGG_HDRMIN + OGG_MAXSEG + OGG_MAXSEG * OGG_MAXSEG)
 #define DX_PATCH  1
 #define DX_MUX    2
 
@@ -48,7 +47,7 @@ static sz id3_end(blr_file * f) {
 }
 
 int ogg_probe(blr_file * f, sz * head) {
-  u8 * image = xmalloc(DX_PAGE), * blk = xmalloc(GAP_BLK + 3);
+  u8 * image = xmalloc(OGG_MAXPAGE), * blk = xmalloc(OGG_BLK + 3);
   sz x = id3_end(f), lim;
   int k = 0;
   ogg_page p;
@@ -150,7 +149,7 @@ static blr_file * dx_view(ogg_demux * d, int k0, int k1) {
   if (!d->gaps.n && !d->mux && !d->npatch) return d->raw;
   v = bf_splice(d->raw);
   if (d->npatch) {
-    image = xmalloc(DX_PAGE);  page = xmalloc(DX_PAGE);
+    image = xmalloc(OGG_MAXPAGE);  page = xmalloc(OGG_MAXPAGE);
     bf_splice_more(v, d->strip);
   }
   for (k = k0; k < k1; k++) {
@@ -184,7 +183,7 @@ static int dx_active(const ogg_demux * d) {
 }
 
 int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead) {
-  u8 * image = xmalloc(DX_PAGE), * blk = NULL;
+  u8 * image = xmalloc(OGG_MAXPAGE), * blk = NULL;
   dx_stream * st = NULL;
   int live[DX_LIVE], cs[OGG_NSEC], k0[OGG_NSEC], k1[OGG_NSEC], * id = NULL;
   int nlive = 0, nst = 0, foreign = 0, nc = 0, i, j, k;
@@ -198,7 +197,7 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead) {
     sz n = valid_at(raw, at, &p, image);
     int s = -1, h;
     if (!n) {
-      if (!blk) blk = xmalloc(GAP_BLK + 3);
+      if (!blk) blk = xmalloc(OGG_BLK + 3);
       at = resync(raw, at, raw->len, &p, image, blk);  continue;
     }
     FATAL_UNLESS(d->npg < INT_MAX, "too many Ogg pages");
@@ -300,7 +299,7 @@ static int dx_ctx(sz prev, sz run) { return (int) (prev & 7) * 4 + (int) MIN(run
 void ogg_demux_enc(const ogg_demux * d, blr_file * stream) {
   rc_enc e;
   gap_model m;
-  u8 * image = xmalloc(DX_PAGE);
+  u8 * image = xmalloc(OGG_MAXPAGE);
   int k, prev = -1;
   rc_enc_file(&e, stream);  gm_init(&m);
   rc_enc_bits(&e, (uint64_t) ((d->npatch ? DX_PATCH : 0) |
@@ -571,7 +570,7 @@ static sz dx_pagelen(blr_file * f, sz at, sz end, u8 * hdr) {
 }
 
 static void dx_patch_all(const ogg_ext * x, blr_file * out) {
-  u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE),
+  u8 * c = xmalloc(OGG_MAXPAGE), * o = xmalloc(OGG_MAXPAGE),
      hdr[OGG_HDRMIN + OGG_MAXSEG];
   sz * po = xmalloc(2 * x->npt * sizeof *po), at = 0, npg = 0, k = 0, end,
      shift = x->grow;
@@ -740,7 +739,7 @@ static void dx_inorder(const ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
 static void dx_emit_all(ogg_ext * x, blr_file * out) {
   dx_emit e;
   ogg_gaps gs;
-  u8 * c = xmalloc(DX_PAGE), * o = xmalloc(DX_PAGE);
+  u8 * c = xmalloc(OGG_MAXPAGE), * o = xmalloc(OGG_MAXPAGE);
   blr_file * v = x->dst;
   memset(&e, 0, sizeof e);  memset(&gs, 0, sizeof gs);
   FATAL_UNLESS(v->len <= SIZE_MAX - x->grow, "invalid Ogg strips");

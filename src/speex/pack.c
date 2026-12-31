@@ -16,8 +16,6 @@
 #include "fmt/cmt.h"
 #include "sys/file.h"
 
-#define SP_MAXPAY  (OGG_MAXSEG * OGG_MAXSEG)
-#define SP_PAGE    (OGG_HDRMIN + OGG_MAXSEG + SP_MAXPAY)
 #define SP_HEAD    80
 #define SP_MAXHDR  1024
 #define SP_CMT     7
@@ -191,7 +189,7 @@ static void sp_join(blr_file * f, sz at, u8 * page, u8 * d) {
 static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
   sp_ctx * c = xmalloc(sizeof *c);
   rc_enc e;
-  u8 * page = xmalloc(SP_PAGE), * next = xmalloc(SP_PAGE), * jb = NULL,
+  u8 * page = xmalloc(OGG_MAXPAGE), * next = xmalloc(OGG_MAXPAGE), * jb = NULL,
      df[OGG_MAXSEG];
   sz at = 0, jc = 0;
   int cont = 0, j;
@@ -228,7 +226,7 @@ static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
       if (!pl) continue;
       if (split) {
         const sz more = sp_rest(f, at, next);
-        FATAL_UNLESS(more <= SP_MAXPAY * (sz) OGG_MAXSEG,
+        FATAL_UNLESS(more <= OGG_MAXPAY * (sz) OGG_MAXSEG,
                      "%s: Ogg packet is too long", in);
         jb = xgrow(jb, &jc, pl + more, 1, pl + more);
         memcpy(jb, b, pl);  sp_join(f, at, next, jb + pl);
@@ -254,7 +252,7 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
                       const char * in) {
   sp_ctx * c = xmalloc(sizeof *c);
   rc_dec d;
-  u8 * page = xcalloc(SP_PAGE, 1), * body = page + OGG_HDRMIN + OGG_MAXSEG,
+  u8 * page = xcalloc(OGG_MAXPAGE, 1), * body = page + OGG_HDRMIN + OGG_MAXSEG,
      * jb = NULL, df[OGG_MAXSEG];
   sz jc = 0, jn = 0, left = 0, dirty = 0;
   int cont = 0, j, k;
@@ -277,7 +275,7 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
       sz pl = q.plen[j];
       const int split = j == q.np - 1 && q.tail;
       if (!df[j])
-        FATAL_UNLESS(pl <= SP_MAXPAY - at, "%s: invalid page payload size", in);
+        FATAL_UNLESS(pl <= OGG_MAXPAY - at, "%s: invalid page payload size", in);
       if (j == 0 && q.type & 1 && cont) {
         FATAL_UNLESS(pl <= left && (split || pl == left),
                      "%s: invalid Ogg packet continuation", in);
@@ -287,14 +285,14 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
       }
       if (df[j]) {
         FATAL_UNLESS(c->w >= c->nhdr, "%s: invalid header packet length", in);
-        pl = sp_packet(c, body + at, SP_MAXPAY - at, 1);
+        pl = sp_packet(c, body + at, OGG_MAXPAY - at, 1);
         FATAL_UNLESS(pl > 0, "%s: an empty Speex packet", in);
         q.plen[j] = (u32) pl;  at += pl;  ends++;  continue;
       }
       if (!pl) continue;
       if (split) {
         const sz more = ogg_cont_dec(&c->h, &d);
-        FATAL_UNLESS(more <= SP_MAXPAY * (sz) OGG_MAXSEG,
+        FATAL_UNLESS(more <= OGG_MAXPAY * (sz) OGG_MAXSEG,
                      "%s: invalid Ogg packet continuation", in);
         jn = pl + more;  left = more;
         jb = xgrow(jb, &jc, jn, 1, jn);

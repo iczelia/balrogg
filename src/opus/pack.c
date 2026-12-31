@@ -332,7 +332,7 @@ int opus_unpack(const char * in, const char * out) {
                            gap ? a.s[a.n - 1 - ext].off : 0,
                            gap ? a.s[a.n - 1 - ext].len : 0);
   ogg_sec_run(&x, &a, own, 0, x.lead, w.output, in);
-  w.page = xmalloc(OGG_HDRMIN + OGG_MAXSEG + 65025);
+  w.page = xmalloc(OGG_MAXPAGE);
   for (;;) {
     FATAL_UNLESS(!rc_dec_spent(&d), "%s: truncated Opus archive", in);
     more = 0;  om_bit(K_LINK, 0x8000, &more);

@@ -20,6 +20,9 @@
 #define OGG_HDRMIN  27
 #define OGG_MAXSEG  255
 #define OGG_NFIELD  7
+#define OGG_MAXPAY  (OGG_MAXSEG * OGG_MAXSEG)
+#define OGG_MAXPAGE (OGG_HDRMIN + OGG_MAXSEG + OGG_MAXPAY)
+#define OGG_BLK     65536
 
 typedef struct {
   u8 type;
