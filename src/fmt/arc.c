@@ -15,6 +15,8 @@
 #include "fmt/arc.h"
 #include "sys/op.h"
 
+typedef char arc_chunk_ok[ARC_CHUNK == BLR_IO_CHUNK ? 1 : -1];
+
 void arc_sum_set(u32 crc) { blr_cur_op->sum = crc; }
 
 u32 arc_sum_get(void) { return blr_cur_op->sum; }
@@ -113,7 +115,7 @@ void arc_free(archive * a) {
 sz arc_size(const archive * a) {
   sz i, n = ARC_OGGHDR + 4;
   Fi(a->n,
-    sz len = a->s[i].len, chunks = 1 + (len - 1) / BLR_IO_CHUNK;
+    sz len = a->s[i].len, chunks = 1 + (len - 1) / ARC_CHUNK;
     FATAL_UNLESS(len && chunks <= (SIZE_MAX - n) / 8 &&
                  len <= SIZE_MAX - n - 8 * chunks, "archive is too large");
     n += len + 8 * chunks);
@@ -179,14 +181,14 @@ static void chunk_read(archive * a, blr_file * file, sz pos) {
                  "invalid chunk stream");
     bf_readmeta(file, pos, h + 4, 4);  pos += 4;
     len = rd32le(h + 4);
-    FATAL_UNLESS(len && len <= BLR_IO_CHUNK && len <= file->len - pos,
+    FATAL_UNLESS(len && len <= ARC_CHUNK && len <= file->len - pos,
                  "invalid chunk length");
     while (a->n < id) {
       blr_file * f = bf_view(file);
       arc_slice(a, f, 0, 1);  a->s[a->n - 1].owned = 1;
     }
     old = a->s[id - 1].file->len;
-    FATAL_UNLESS(old % BLR_IO_CHUNK == 0,
+    FATAL_UNLESS(old % ARC_CHUNK == 0,
                  "chunk follows a final partial chunk");
     bf_extent_add(a->s[id - 1].file, pos, len);
     a->s[id - 1].len = old + len;

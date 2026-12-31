@@ -41,6 +41,7 @@
 #define ARC_OGGHDR    (ARC_HDRLEN + ARC_LENLEN + ARC_SUMLEN)
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
 #define ARC_MODHDR    ARC_MP3HDR
+#define ARC_CHUNK     ((sz) 1 << 20)
 
 typedef struct { blr_file * file;  sz off, len;  int owned; } arc_stream;
 
