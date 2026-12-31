@@ -167,51 +167,8 @@ static void gap_add(ogg_gaps * gs, sz at, sz src, sz len) {
   gs->g[gs->n].at = at;  gs->g[gs->n].src = src;  gs->g[gs->n++].len = len;
 }
 
-void ogg_gaps_find(ogg_gaps * gs, blr_file * input, int eos) {
-  u8 * image = xmalloc(OGG_HDRMIN + OGG_MAXSEG + OGG_MAXSEG * OGG_MAXSEG),
-     * blk = NULL;
-  sz at = 0, clean = 0;
-  int ended = 0;
-  gs->g = NULL;  gs->n = gs->cap = 0;
-  while (at < input->len) {
-    ogg_page p;
-    sz n = valid_at(input, at, &p, image);
-    if (!n) {
-      sz next;
-      if (!blk) blk = xmalloc(GAP_BLK + 3);
-      next = resync(input, at, input->len, &p, image, blk);
-      gap_add(gs, clean, at, next - at);  at = next;  continue;
-    }
-    if (eos && ended && !(p.type & 2)) {
-      gap_add(gs, clean, at, n);  at += n;  continue;
-    }
-    ended = p.type & 2 ? 0 : ended;
-    if (p.type & 4) ended = 1;
-    clean += n;  at += n;
-  }
-  xfree(image);  xfree(blk);
-}
-
 void ogg_gaps_free(ogg_gaps * gs) {
   xfree(gs->g);  gs->g = NULL;  gs->n = gs->cap = 0;
-}
-
-sz ogg_gaps_len(const ogg_gaps * gs) {
-  sz i, n = 0;
-  Fi(gs->n, n += gs->g[i].len);
-  return n;
-}
-
-blr_file * ogg_gaps_view(const ogg_gaps * gs, blr_file * input) {
-  blr_file * v;
-  sz i, from = 0;
-  if (!gs->n) return input;
-  v = bf_splice(input);
-  Fi(gs->n,
-    bf_splice_add(v, from, gs->g[i].src - from);
-    from = gs->g[i].src + gs->g[i].len);
-  bf_splice_add(v, from, input->len - from);
-  return v;
 }
 
 static void gap_num_enc(rc_enc * e, sz v) {

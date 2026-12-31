@@ -48,10 +48,7 @@ void ogg_pack(ogg_page * p);
 typedef struct { sz at, len, src; } ogg_gap;
 typedef struct { ogg_gap * g;  sz n, cap; } ogg_gaps;
 
-void ogg_gaps_find(ogg_gaps * gs, blr_file * input, int eos);
 void ogg_gaps_free(ogg_gaps * gs);
-sz ogg_gaps_len(const ogg_gaps * gs);
-blr_file * ogg_gaps_view(const ogg_gaps * gs, blr_file * input);
 void ogg_gaps_enc(const ogg_gaps * gs, blr_file * input, blr_file * stream);
 void ogg_gaps_dec(blr_file * out, blr_file * f, sz off, sz len);
 blr_file * ogg_gaps_spool(ogg_gaps * gs, blr_file * f, sz off, sz len,
