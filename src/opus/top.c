@@ -12,7 +12,6 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-#define TX_PB    21
 #define TX_PBIN  800
 #define TX_EQ    10
 #define TX_NI    32
@@ -98,7 +97,7 @@
 #define TX_SG_A  (2 * 16 * 8 * 4)
 #define TX_SG_B  (2 * 9 * 8 * 4)
 #define TX_SG_C  (4 * TX_PBIN)
-#define TX_SG_D  (TX_PB * 4 * 27)
+#define TX_SG_D  (OPA_PB * 4 * 27)
 #define TX_SG_E  (4 * 4 * 16 * 2)
 #define TX_SG_W  160
 #define TX_SG_H  (3 * 6 * 2 * 2)
@@ -119,29 +118,25 @@
 #define TX_X_W1  6000
 #define TX_X_W2  3000
 
-static const u8 TX_EB[TX_PB + 1] = {
-  0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100
-};
-
 typedef struct {
   int LM, trans, intra, spread, trim, C, flen, cb, inten, dual;
   int pf, pfo, pfp, pfg, pft, nskip;
-  int qi[2][TX_PB], fv[2][TX_PB], fn[2][TX_PB], fz[2][TX_PB];
-  i32 en[2][TX_PB], eo[2][TX_PB], ce[2][TX_PB];
-  int tfb[TX_PB], tf[TX_PB], dyn[TX_PB];
-  u8 dest[TX_PB];
+  int qi[2][OPA_PB], fv[2][OPA_PB], fn[2][OPA_PB], fz[2][OPA_PB];
+  i32 en[2][OPA_PB], eo[2][OPA_PB], ce[2][OPA_PB];
+  int tfb[OPA_PB], tf[OPA_PB], dyn[OPA_PB];
+  u8 dest[OPA_PB];
   int dynfs;
-  short th[TX_PB][5][64];
+  short th[OPA_PB][5][64];
   signed char y[4][TX_PBIN];
-  u8 hy[4][TX_PB];
-  int kband[4][TX_PB];
+  u8 hy[4][OPA_PB];
+  int kband[4][OPA_PB];
 } tx_fr;
 
 typedef struct {
   tx_fr F[4];
   int fi, lastfs, tfcur;
-  i32 prev[2], Eold[2][TX_PB], Es[2][TX_PB], vol[2][TX_PB];
-  short gv[4][OREC_S_COUNT][TX_PB];
+  i32 prev[2], Eold[2][OPA_PB], Es[2][OPA_PB], vol[2][OPA_PB];
+  short gv[4][OREC_S_COUNT][OPA_PB];
 } tx_hs;
 
 typedef struct { u16 p1;  u8 s, l, r, id; } tx_tn;
@@ -175,7 +170,7 @@ typedef struct tx_st {
   i16 xw[TX_X_N * 4][TX_SG_N];
   int lastsite[128], sitehist[128];
   int sklast[4][OREC_S_SILK_SIGN + 1], skhist[4][OREC_S_SILK_SIGN + 1];
-  short ths[TX_PB][5][64];
+  short ths[OPA_PB][5][64];
   i16 conf[TX_CMAX + 1], rt[256], st[4096];
   u16 rcp[TX_VK + 1];
   uint64_t rq[TX_RQ];
@@ -510,7 +505,7 @@ static void tx_frame(tx_st * z) {
   if ((int) orec_fstart == z->h->lastfs) return;
   z->h->lastfs = (int) orec_fstart;
   f = TX_CUR(z);
-  Fj(2, Fi(TX_PB,
+  Fj(2, Fi(OPA_PB,
     i32 d = ABS(z->h->Eold[j][i] - f->eo[j][i]);
     z->h->vol[j][i] += (d - z->h->vol[j][i]) >> TX_VSR));
   z->h->fi++;
@@ -526,11 +521,11 @@ static void tx_frame(tx_st * z) {
   memcpy(f->eo, z->h->Eold, sizeof z->h->Eold);
   memcpy(f->en, z->h->Eold, sizeof z->h->Eold);
   z->h->prev[0] = z->h->prev[1] = 0;  z->h->tfcur = 0;
-  Fj(2, Fi(TX_PB, z->h->Es[j][i] += (z->h->Eold[j][i] - z->h->Es[j][i]) >> TX_ESR));
+  Fj(2, Fi(OPA_PB, z->h->Es[j][i] += (z->h->Eold[j][i] - z->h->Es[j][i]) >> TX_ESR));
 }
 
 static int tx_bandn(const tx_fr * f, int b) {
-  return (TX_EB[b + 1] - TX_EB[b]) << f->LM;
+  return (OPA_EB[b + 1] - OPA_EB[b]) << f->LM;
 }
 
 static INLINE int tx_share(int l, int r) {
@@ -629,10 +624,10 @@ static void tx_epred(tx_st * z, int b, int c, int fine, i32 * P) {
     P[4] = b > s0 + 1 ? eo[b] + (d1 + en[b - 2] - eo[b - 2]) / 2 : P[2];
     P[5] = p2->en[c][b];
   }
-  if (fine && b + 1 < orec_bend && b + 1 < TX_PB)
+  if (fine && b + 1 < orec_bend && b + 1 < OPA_PB)
     P[3] = eo[b] + (en[bm] - eo[bm] + en[b + 1] - eo[b + 1]) / 2;
   P[6] = eo[b] + (b > s0 + 1 ? en[b - 2] - eo[b - 2] : 0);
-  P[7] = c && b + 1 < orec_bend && b + 1 < TX_PB
+  P[7] = c && b + 1 < orec_bend && b + 1 < OPA_PB
        ? eo[b] + f->en[0][b + 1] - f->eo[0][b + 1] : eo[b] + d1 / 2;
   P[8] = 2 * eo[b] - p2->en[c][b];
 }
@@ -854,7 +849,7 @@ static INLINE u32 tx_thc(int mode, int qn, int x) {
 }
 
 static int tx_mass(const tx_fr * f, int role, int b, int lo, int hi) {
-  int i, base = TX_EB[b] << f->LM, s = 0;
+  int i, base = OPA_EB[b] << f->LM, s = 0;
   if (!f->hy[role][b]) return -1;
   hi = MIN(hi, tx_bandn(f, b));
   for (i = lo; i < hi; i++) s += ABS(f->y[role][base + i]);
@@ -876,7 +871,7 @@ static int tx_ang(const tx_st * z, int64_t el, int64_t er) {
 }
 
 static int64_t tx_en(const tx_fr * f, int role, int b, int lo, int hi) {
-  int i, base = TX_EB[b] << f->LM;
+  int i, base = OPA_EB[b] << f->LM;
   int64_t s = 0;
   if (!f->hy[role][b]) return -1;
   hi = MIN(hi, tx_bandn(f, b));
@@ -1241,7 +1236,7 @@ static tx_st * tx_new(int var) {
               z->sgv[i][3] = z->sgv[i][4] = z->sgv[i][5] = TX_SG_W1);
   z->h = xcalloc(1, sizeof *z->h);
   z->h->lastfs = -1;
-  Fi(TX_PB, Fj(5, int k;  Fk(64, z->ths[i][j][k] = -1)));
+  Fi(OPA_PB, Fj(5, int k;  Fk(64, z->ths[i][j][k] = -1)));
   tx_tables(z);
   return z;
 }
@@ -1256,7 +1251,7 @@ static void tx_pvq(tx_st * z, oprec * op, int b, int dec) {
   g.LM = orec_LM & 3;  f->LM = g.LM;
   g.W = tx_bandn(f, b);  g.base = MAX(orec_pvqoff, 0);  g.N = N;  g.K = K;
   g.B = orec_pB;
-  at = (TX_EB[b] << g.LM) + g.base;
+  at = (OPA_EB[b] << g.LM) + g.base;
   g.at = at;  g.ok = g.base + N <= g.W && at + N <= TX_PBIN;
   if (!g.ok) { g.at = at = 0;  }
   g.prole = g.role ^ 1;  g.pavail = g.ok && f->hy[g.prole][b];
@@ -1332,9 +1327,9 @@ static void tx_gen_cx(tx_st * z, tx_cx * x, int site, int b, int c) {
     if (f->flen < OPA_DYNMIN(orec_LM & 3)) dyne = 10;
     else {
       if (f->dynfs != (int) orec_fstart) {
-        i32 L[2][TX_PB];
+        i32 L[2][OPA_PB];
         int i, j;
-        Fj(2, Fi(TX_PB, L[j][i] = (i32) blr_fdiv(f->en[j][i], 1 << (TX_EQ - 8))));
+        Fj(2, Fi(OPA_PB, L[j][i] = (i32) blr_fdiv(f->en[j][i], 1 << (TX_EQ - 8))));
         opa_dynest(L[0], L[1], f->C == 2 ? 2 : 1, orec_bstart, orec_bend,
                    orec_LM & 3, f->dest);
         f->dynfs = (int) orec_fstart;
@@ -1352,7 +1347,7 @@ static void tx_gen_cx(tx_st * z, tx_cx * x, int site, int b, int c) {
     x->key[7] = TK5(site, b, p->cb, tx_lb(f->flen), 8);
   } else if (site == OREC_S_CELT_TRIM || site == OREC_S_CELT_SPREAD) {
     x->key[6] = TK5(site, p->trim, p->spread, f->trans, 7);
-    x->key[7] = TK5(site, tx_fq(f->en[0][TX_PB - 1] - f->en[0][5], 2 << TX_EQ, 6),
+    x->key[7] = TK5(site, tx_fq(f->en[0][OPA_PB - 1] - f->en[0][5], 2 << TX_EQ, 6),
                     f->trans, TX_PRV(z, 2)->trim, 8);
   } else if (site == OREC_S_CELT_INTENSITY || site == OREC_S_CELT_DUAL) {
     x->key[6] = TK5(site, p->inten, f->cb, p->dual, 7);
@@ -1523,13 +1518,13 @@ static int tx_pvq_ok(const oprec * op) {
 }
 
 static void tx_see(tx_st * z, const oprec * op) {
-  int b = CLAMP(orec_band, 0, TX_PB - 1), c = orec_ch & 1, i;
+  int b = CLAMP(orec_band, 0, OPA_PB - 1), c = orec_ch & 1, i;
   tx_fr * f;
   tx_frame(z);
   f = TX_CUR(z);  f->LM = orec_LM & 3;
   if (op->site == OREC_S_CELT_PVQ) {
     int y[TX_UN + 8], base = MAX(orec_pvqoff, 0), N = orec_pvqN;
-    int role = orec_pvqrole & 3, at = (TX_EB[b] << f->LM) + base;
+    int role = orec_pvqrole & 3, at = (OPA_EB[b] << f->LM) + base;
     if (tx_pvq_ok(op) && base + N <= tx_bandn(f, b) && at + N <= TX_PBIN) {
       cw_dec(pvq_ut, N, orec_pvqK, (u32) op->v, y);
       Fi(N, f->y[role][at + i] = (signed char) CLAMP(y[i], -127, 127));
@@ -1549,7 +1544,7 @@ static void tx_see(tx_st * z, const oprec * op) {
 }
 
 static void tx_op(tx_st * z, oprec * op, int dec) {
-  int b = CLAMP(orec_band, 0, TX_PB - 1), c = orec_ch & 1, v = 0;
+  int b = CLAMP(orec_band, 0, OPA_PB - 1), c = orec_ch & 1, v = 0;
   if (UNLIKELY(z->sink)) { tx_see(z, op);  return; }
   tx_frame(z);
   switch (op->site) {

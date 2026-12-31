@@ -20,6 +20,9 @@
 
 typedef struct opa opa;
 
+#define OPA_PB 21
+extern const u8 OPA_EB[OPA_PB + 1];
+
 #define OPA_XIN  2
 #define OPA_PRI  4
 #define OPA_LITE 8

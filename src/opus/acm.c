@@ -15,7 +15,6 @@
 #include "opus/acm.h"
 #include "opus/cwrs.h"
 
-#define PB    21
 #define PBIN  800
 #define EQ    10
 #define VN    260
@@ -41,22 +40,22 @@ static const opt OPT[] = {
 };
 #define NOPT ((int) ARRAY_LEN(OPT))
 
-static const int EB[PB + 1] = {
+const u8 OPA_EB[OPA_PB + 1] = {
   0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 34, 40, 48, 60, 78, 100
 };
 
 typedef struct {
   int LM, trans, intra, spread, trim, C, flen, cb, inten, dual, silence;
   int pf, pfo, pfp, pfg, pft, tfsel, nskip;
-  int qi[2][PB], fv[2][PB], fn[2][PB], fz[2][PB];
-  i32 E[2][PB], Eo[2][PB];
-  int tfb[PB], tf[PB], dyn[PB];
-  u8 dest[PB];
+  int qi[2][OPA_PB], fv[2][OPA_PB], fn[2][OPA_PB], fz[2][OPA_PB];
+  i32 E[2][OPA_PB], Eo[2][OPA_PB];
+  int tfb[OPA_PB], tf[OPA_PB], dyn[OPA_PB];
+  u8 dest[OPA_PB];
   int dynfs;
-  short th[PB][5][64];
+  short th[OPA_PB][5][64];
   signed char y[4][PBIN];
-  u8 hy[4][PB];
-  int kband[4][PB];
+  u8 hy[4][OPA_PB];
+  int kband[4][OPA_PB];
 } fstate;
 
 typedef struct {
@@ -71,7 +70,7 @@ struct opa {
   fstate F[4];
   int fi, lastfs, tfcur, lastsite[128], sitehist[128];
   int sklast[4][OREC_S_SILK_SIGN + 1], skhist[4][OREC_S_SILK_SIGN + 1];
-  i32 prev[2], Eold[2][PB];
+  i32 prev[2], Eold[2][OPA_PB];
   int lastsg, lastsgd, hist[8];
   u32 * U;
   i32 * LV;
@@ -111,16 +110,16 @@ static i32 med5(const i32 * x) {
 
 void opa_dynest(const i32 * L0, const i32 * L1, int C, int start, int end,
                 int LM, u8 * est) {
-  static const i32 NF[PB] = {
+  static const i32 NF[OPA_PB] = {
     -5321, -5255, -5107, -4971, -4880, -4786, -4673, -4604, -4564, -4474,
     -4396, -4314, -4246, -4127, -3988, -3894, -3797, -3745, -3626, -3391,
     -3105
   };
   const i32 * L[2];
-  i32 f[2][PB], t;
+  i32 f[2][OPA_PB], t;
   int i, j;
-  memset(est, 0, PB);
-  if (end > PB) end = PB;
+  memset(est, 0, OPA_PB);
+  if (end > OPA_PB) end = OPA_PB;
   if (start < 0 || end - start < 1) return;
   L[0] = L0;  L[1] = C == 2 ? L1 : L0;
   Fj(C,
@@ -144,7 +143,7 @@ void opa_dynest(const i32 * L0, const i32 * L1, int C, int start, int end,
     }
     for (i = start; i < end; i++) g[i] = MAX(g[i], NF[i]));
   for (i = start; i < end; i++) {
-    i32 x, w = (i32) (C * (EB[i + 1] - EB[i]) << LM);
+    i32 x, w = (i32) (C * (OPA_EB[i + 1] - OPA_EB[i]) << LM);
     if (C == 2) {
       i32 a = MAX(f[1][i], f[0][i] - 1024), b = MAX(f[0][i], f[1][i] - 1024);
       x = (MAX(0, L[0][i] - b) + MAX(0, L[1][i] - a)) / 2;
@@ -256,11 +255,11 @@ static void frame_sync(opa * m) {
 }
 
 static int bandN(const fstate * f, int b) {
-  return (EB[b + 1] - EB[b]) << f->LM;
+  return (OPA_EB[b + 1] - OPA_EB[b]) << f->LM;
 }
 
 static int mass(const fstate * f, int role, int b, int lo, int hi, int den) {
-  int N = bandN(f, b), i, base = EB[b] << f->LM, s = 0;
+  int N = bandN(f, b), i, base = OPA_EB[b] << f->LM, s = 0;
   if (!f->hy[role][b]) return -1;
   lo = (2 * lo * N + den) / (2 * den);  hi = (2 * hi * N + den) / (2 * den);
   if (hi <= lo) hi = lo + 1;
@@ -426,9 +425,9 @@ static u32 lap_gt(const u32 * c, int n, int g) {
 
 static int dyn_est(fstate * f, int b) {
   if (f->dynfs != orec_fstart) {
-    i32 L[2][PB];
+    i32 L[2][OPA_PB];
     int i, j;
-    Fj(2, Fi(PB, L[j][i] = (i32) blr_fdiv(f->E[j][i], 1 << (EQ - 8))));
+    Fj(2, Fi(OPA_PB, L[j][i] = (i32) blr_fdiv(f->E[j][i], 1 << (EQ - 8))));
     opa_dynest(L[0], L[1], f->C == 2 ? 2 : 1, orec_bstart, orec_bend, orec_LM,
                f->dest);
     f->dynfs = orec_fstart;
@@ -487,7 +486,7 @@ static void cx_generic(opa * m, acm_dec * d, int site, int b, int c) {
     CX(PH5(site, b, p->cb, lbkt(f->flen), 8));
   } else if (site == OREC_S_CELT_TRIM || site == OREC_S_CELT_SPREAD) {
     CX(PH5(site, p->trim, p->spread, f->trans, 7));
-    CX(PH5(site, fq(f->E[0][PB - 1] - f->E[0][5], 2 << EQ, 6), f->trans,
+    CX(PH5(site, fq(f->E[0][OPA_PB - 1] - f->E[0][5], 2 << EQ, 6), f->trans,
            PRV(m, 2)->trim, 8));
   } else if (site == OREC_S_CELT_INTENSITY || site == OREC_S_CELT_DUAL) {
     CX(PH5(site, p->inten, f->cb, p->dual, 7));
@@ -578,7 +577,7 @@ static int code_coarse(opa * m, oprec * op, int b, int c, int dec) {
   CX(PH4(r0, r1, pb1, 12));
   CX(PH5(b, fq((int64_t) f->Eo[c][b] - p->Eo[c][b], 1 << EQ, 5), r0, f->intra,
          13));
-  CX(PH6(b, c, b < PB - 1 ? fq((int64_t) f->Eo[c][b + 1] - f->Eo[c][b],
+  CX(PH6(b, c, b < OPA_PB - 1 ? fq((int64_t) f->Eo[c][b + 1] - f->Eo[c][b],
                                1 << EQ, 5) : 9, r0, pb1, 14));
   sel_set(d, PH3(b, c, f->intra), PH2(r0, r1), PH3(pb1, oc, f->intra),
           PH2(pq0, b), PH2(lr, r0));
@@ -677,7 +676,7 @@ static int code_theta(opa * m, oprec * op, int b, int dec) {
   int pq2 = pth2 < 0 ? -1 : (pth2 * qn + 8192) / 16384;
   int nq = nth < 0 ? -1 : (nth * qn + 8192) / 16384;
   int acm_ = part < 0 ? -1 : (part * qn + 8192) / 16384;
-  int tilt = b > 0 && b < PB - 1
+  int tilt = b > 0 && b < OPA_PB - 1
            ? fq((int64_t) f->E[0][b + 1] - f->E[0][b - 1], 1 << (EQ - 1), 6)
            : 9;
   int lrd = f->C == 2 ? fq((int64_t) f->E[0][b] - f->E[1][b], 1 << (EQ - 1), 8)
@@ -738,7 +737,7 @@ static int code_theta(opa * m, oprec * op, int b, int dec) {
 static int ysg(const fstate * f, int role, int b, int j) {
   int v;
   if (!f->hy[role][b] || j < 0 || j >= bandN(f, b)) return 3;
-  v = f->y[role][(EB[b] << f->LM) + j];
+  v = f->y[role][(OPA_EB[b] << f->LM) + j];
   return v > 0 ? 1 : v < 0 ? 2 : 0;
 }
 
@@ -822,7 +821,7 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
     CXP(15, PH6(n1, n2, k, os, ps, 15));
     CXP(16, PH5(nb, kbk, orec_spread, g->B, 16));
     if (g->p->LM == g->LM && g->p->hy[g->role][g->b]) {
-      int base = (EB[g->b] << g->LM) + lo;
+      int base = (OPA_EB[g->b] << g->LM) + lo;
       vh = 1;
       for (i = 0; i < n && base + i < PBIN; i++)
         vh = PH2(vh, g->p->y[g->role][base + i]);
@@ -881,7 +880,7 @@ static void code_pvq(opa * m, oprec * op, int b, int dec) {
   g.LM = orec_LM;  f->LM = orec_LM;
   g.W = bandN(f, b);  g.base = orec_pvqoff;  g.N = N;  g.K = K;  g.B = orec_pB;
   g.prole = g.role ^ 1;  g.pavail = f->hy[g.prole][b];
-  g.tilt = b > 0 && b < PB - 1
+  g.tilt = b > 0 && b < OPA_PB - 1
          ? fq((int64_t) f->E[0][b + 1] - f->E[0][b - 1], 1 << (EQ - 1), 6) : 9;
   g.bpb = lbkt(orec_pb / N);
   g.dE = fq((int64_t) f->E[g.role & 1][b] - f->Eo[g.role & 1][b],
@@ -891,10 +890,10 @@ static void code_pvq(opa * m, oprec * op, int b, int dec) {
   m->lastsg = 0;  m->lastsgd = g.base;
   pv_tree(m, &g, 0, N, K, 0, -1, -1, 0, y, dec);
   if (dec) op->v = (opus_int32) cw_enc(m->U, N, K, y);
-  for (i = 0; i < N && g.base + i < g.W && (EB[b] << g.LM) + g.base + i < PBIN;
-       i++) {
+  for (i = 0; i < N && g.base + i < g.W &&
+              (OPA_EB[b] << g.LM) + g.base + i < PBIN; i++) {
     int v = y[i];
-    f->y[g.role][(EB[b] << g.LM) + g.base + i] =
+    f->y[g.role][(OPA_EB[b] << g.LM) + g.base + i] =
       (signed char) CLAMP(v, -127, 127);
   }
   f->hy[g.role][b] = 1;  f->kband[g.role][b] += K;
@@ -915,7 +914,7 @@ static void site_note(opa * m, int site, int v) {
 void opa_op(opa * m, oprec * op, int dec, const opa_pri * ap) {
   acm_dec * d = acm_d(m->q);
   acm_h tab = 0;
-  int b = CLAMP(orec_band, 0, PB - 1);
+  int b = CLAMP(orec_band, 0, OPA_PB - 1);
   int c = orec_ch & 1, v = 0;
   fstate * f;
   m->ap = ap;
