@@ -149,48 +149,80 @@ static void pkt_split(const pkt_out * o, const u8 * ogg, sz n) {
   xfree(d);  xfree(len);
 }
 
+static int spool(job * j, const char * t) {
+  blr_file * f = bf_open(t, 1);
+  u8 * b = xmalloc(BLR_IO_CHUNK);
+  for (;;) {
+    size_t got = 0;
+    if (j->rd(j->rctx, b, BLR_IO_CHUNK, &got))
+      FATAL_CODE(BLR_EXIT_IO, "the read callback failed");
+    FATAL_UNLESS(got <= BLR_IO_CHUNK,
+                 "the read callback returned too many bytes");
+    if (!got) break;
+    bf_write(f, f->len, b, got);
+  }
+  xfree(b);  bf_close(f);
+  return 1;
+}
+
+static void slurp_cb(job * j, blr_vfile * in) {
+  sz cap = 1 << 16, n = 0;
+  u8 * b = xmalloc(cap);
+  for (;;) {
+    size_t got = 0;
+    if (n == cap) b = xgrow(b, &cap, n + 1, 1, 1 << 16);
+    if (j->rd(j->rctx, b + n, MIN(cap - n, (sz) 1 << 24), &got))
+      FATAL_CODE(BLR_EXIT_IO, "the read callback failed");
+    FATAL_UNLESS(got <= MIN(cap - n, (sz) 1 << 24),
+                 "the read callback returned too many bytes");
+    if (!got) break;
+    n += got;
+  }
+  in->data = b;  in->len = n;
+}
+
+static void put_cb(job * j, const u8 * p, sz n) {
+  if (j->wr(j->wctx, p, n)) {
+    j->wfail = 1;
+    FATAL_CODE(BLR_EXIT_IO, "the write callback failed");
+  }
+}
+
+static void send_cb(job * j, blr_file * f, const u8 * p, sz n) {
+  sz at = 0, k;
+  u8 * b = f ? xmalloc(MIN(n, (sz) 1 << 20) + 1) : NULL;
+  while (at < n) {
+    k = MIN(n - at, (sz) 1 << 20);
+    if (f) bf_read(f, at, b, k);
+    put_cb(j, f ? b : p + at, k);
+    at += k;
+  }
+  if (!n) put_cb(j, p, 0);
+  xfree(b);
+}
+
 static int body(void * p) {
   job * j = p;
   blr_op * o = blr_cur_op;
   blr_vfile * in = &o->vf[0], * out = &o->vf[1];
+  const char * src = IN_NAME, * dst = OUT_NAME;
+  char * ti = NULL, * to = NULL;
   int rc;
-  if (j->rd) {
-    sz cap = 1 << 16, n = 0;
-    u8 * b = xmalloc(cap);
-    for (;;) {
-      size_t got = 0;
-      if (n == cap) b = xgrow(b, &cap, n + 1, 1, 1 << 16);
-      if (j->rd(j->rctx, b + n, MIN(cap - n, (sz) 1 << 24), &got))
-        FATAL_CODE(BLR_EXIT_IO, "the read callback failed");
-      FATAL_UNLESS(got <= MIN(cap - n, (sz) 1 << 24),
-                   "the read callback returned too many bytes");
-      if (!got) break;
-      n += got;
-    }
-    in->data = b;  in->len = n;
-  }
+  if (j->rd && (ti = bf_temp()) && (to = bf_temp()) && spool(j, ti)) {
+    src = ti;  dst = to;
+  } else if (j->rd) slurp_cb(j, in);
   if (j->pi) pkt_join(j->pi, in);
-  rc = j->t ? blr_code_piece(IN_NAME, OUT_NAME, j->level, j->start, j->t,
-                             j->pk, j->np)
-            : blr_code(j->enc, IN_NAME, OUT_NAME, j->level, j->flags);
+  rc = j->t ? blr_code_piece(src, dst, j->level, j->start, j->t, j->pk, j->np)
+            : blr_code(j->enc, src, dst, j->level, j->flags);
   if (rc) return rc;
   if (j->po) { pkt_split(j->po, out->data, out->len);  return BLR_EXIT_OK; }
-  if (j->wr) {
-    sz at = 0;
-    while (at < out->len) {
-      sz k = MIN(out->len - at, (sz) 1 << 20);
-      if (j->wr(j->wctx, out->data + at, k)) {
-        j->wfail = 1;
-        FATAL_CODE(BLR_EXIT_IO, "the write callback failed");
-      }
-      at += k;
-    }
-    if (!out->len && j->wr(j->wctx, out->data, 0)) {
-      j->wfail = 1;
-      FATAL_CODE(BLR_EXIT_IO, "the write callback failed");
-    }
+  if (j->wr && to) {
+    blr_file * f = bf_open(to, 0);
+    send_cb(j, f, NULL, f->len);
+    bf_close(f);
     return BLR_EXIT_OK;
   }
+  if (j->wr) { send_cb(j, NULL, out->data, out->len);  return BLR_EXIT_OK; }
   *j->out = copy(out->data, out->len);  *j->out_len = out->len;
   return BLR_EXIT_OK;
 }

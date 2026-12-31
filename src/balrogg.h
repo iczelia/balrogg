@@ -90,6 +90,7 @@ BLR_API int blr_decode_packets(blr * h, const void * in, size_t in_len,
                                void ** packets, size_t ** packet_len,
                                size_t * npackets);
 
+/*  Keep the input and output in temporary files in TMPDIR when they can.  */
 BLR_API int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx,
                           blr_write_fn wr, void * wctx);
 BLR_API int blr_decode_cb(blr * h, blr_read_fn rd, void * rctx,

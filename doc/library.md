@@ -39,7 +39,9 @@ blr_decode_packets(h, arc, n, &kind, &headers, &header_lens, &nheaders,
 ## Streams
 
 `blr_encode_cb` and `blr_decode_cb` read the input through a callback that sets
-`*got` to the bytes it read, 0 at the end, and returns nonzero on error.
+`*got` to the bytes it read, 0 at the end, and returns nonzero on error. Both
+keep the input and output in temporary files in `TMPDIR` when they can, so a
+large file does not have to fit in memory.
 
 Set `size` with `blr_options_default` before changing fields of
 `blr_options`. Later versions only append fields, and `blr_new` uses the
