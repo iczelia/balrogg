@@ -247,6 +247,7 @@ BLR_TEST_BINARY = $(abs_top_builddir)/balrogg$(EXEEXT)
 
 EXTRA_DIST = \
   bootstrap build-aux/version.sh README.md NOTICE CITATION.cff src/balrogg.rc src/balrogg.ico \
+  balrogg.pc.in \
   src/libbalrogg.def \
   src/opus/parse/README src/opus/parse/COPYING src/speex/README src/speex/COPYING \
   $(BLR_FMT_PARTS) $(BLR_VORBIS_PARTS) $(BLR_OPUS_PARTS) $(BLR_MP3_PARTS) $(BLR_IT_PARTS) \
@@ -352,8 +353,11 @@ all-local: $(BLR_ALL_LOCAL)
 CLEANFILES += $(EXTRA_LIBRARIES) blr7z$(EXEEXT) blrlib$(EXEEXT) \
               $(BLR_PLUGIN_FILE) $(BLR_SHARED_FILE) $(BLR_SHARED_LINK) libbalrogg.dll.a
 
-##  Install the shared library and its link or import library.
+##  Install the shared library, its link or import library, and balrogg.pc.
 if BLR_SHARED_LIB
+pkgconfigdir = $(libdir)/pkgconfig
+pkgconfig_DATA = balrogg.pc
+
 install-exec-local: $(BLR_SHARED_FILE)
 	$(MKDIR_P) '$(DESTDIR)$(BLR_SHARED_DIR)' '$(DESTDIR)$(libdir)'
 	$(INSTALL_PROGRAM) $(BLR_SHARED_FILE) '$(DESTDIR)$(BLR_SHARED_DIR)/$(BLR_SHARED_FILE)'

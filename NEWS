@@ -3,7 +3,7 @@ source-level changes.
 
 v2.0 (unreleased)
 - The shared library is libbalrogg.so.0 (libbalrogg.0.dylib on macOS) and make
-  install installs it.
+  install installs it with a pkg-config file.
 
 v1.9 (30-12-2026)
 - Smaller archives of Opus files with SILK or hybrid frames, and faster coding of

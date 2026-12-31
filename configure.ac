@@ -381,7 +381,7 @@ AC_SUBST([BLR_SHARED_LIBS])
 dnl  The date of the source, for the manual page.
 AC_SUBST([BLR_DATE], [m4_esyscmd_s([build-aux/version.sh --date])])
 
-AC_CONFIG_FILES([Makefile balrogg.1])
+AC_CONFIG_FILES([Makefile balrogg.1 balrogg.pc])
 AC_OUTPUT
 
 AC_MSG_NOTICE([
