@@ -353,35 +353,28 @@ static int vd_fits(const io * z, int tail, u32 i) {
 
 static int vd_pick(io * z, int tail) {
   vb_ctx * v = z->v;
-  u32 i, n = 0, k = 0, hit = 0, nc = tail ? VD_NTAIL : VD_NSETUP,
+  u32 i = 0, hit = 0, nc = tail ? VD_NTAIL : VD_NSETUP,
       q = tail ? VQ_TAIL : VQ_WHOLE;
-  Fi(nc, n += (u32) vd_fits(z, tail, i));
-  if (!n) return 0;
   if (z->enc)
     Fi(nc,
-      if (!vd_fits(z, tail, i)) continue;
-      if (tail ? vd_same(z->b, z->len, z->pos, VD_DATA + vd_toff[i],
-                         VD_TAILBITS[i]) &&
-                 hdr_clear(z, z->pos + VD_TAILBITS[i])
-               : vd_is(i, z->b, z->len)) { hit = 1;  break; }
-      k++);
+      if (vd_fits(z, tail, i) &&
+          (tail ? vd_same(z->b, z->len, z->pos, VD_DATA + vd_toff[i],
+                          VD_TAILBITS[i]) &&
+                  hdr_clear(z, z->pos + VD_TAILBITS[i])
+                : vd_is(i, z->b, z->len))) { hit = 1;  break; });
   if (!cbit(z, S_BULK, v->vq + q, v->vqc + q, (int) hit)) return 0;
-  k = vd_bits(z, blr_ilog(n - 1), k);
-  FATAL_UNLESS(k < n, "vorbis: dictionary %s %lu of %lu",
-               tail ? "rest" : "setup", (unsigned long) k, (unsigned long) n);
-  if (!z->enc)
-    Fi(nc,
-      if (!vd_fits(z, tail, i) || k--) continue;
-      if (tail)
-        vd_put(z->b, z->len, z->pos, VD_DATA + vd_toff[i], VD_TAILBITS[i]);
-      else vd_build(i, z->b);
-      break);
+  i = vd_bits(z, tail ? VD_TAIL_IDX : VD_SETUP_IDX, i);
+  FATAL_UNLESS(i < nc && vd_fits(z, tail, i), "vorbis: dictionary %s %lu",
+               tail ? "rest" : "setup", (unsigned long) i);
+  if (z->enc) return 1;
+  if (tail) vd_put(z->b, z->len, z->pos, VD_DATA + vd_toff[i], VD_TAILBITS[i]);
+  else vd_build(i, z->b);
   return 1;
 }
 
 static u32 vd_book(io * z, u32 * next) {
   vb_ctx * v = z->v;
-  u32 i = 0, hit = 0, nb = VD_NBOOK, p = *next < nb ? *next : 0;
+  u32 i = 0, hit = 0, nb = VD_NBOOK, p = *next;
   if (z->enc) {
     uint64_t w = vd_win(z);
     Fi(nb,
@@ -389,10 +382,10 @@ static u32 vd_book(io * z, u32 * next) {
                                     VD_BOOKBITS[i])) { hit = 1;  break; });
   }
   if (!cbit(z, S_BULK, v->vq + VQ_BOOK, v->vqc + VQ_BOOK, (int) hit)) return 0;
-  if (!cbit(z, S_BULK, v->vq + VQ_NEXT, v->vqc + VQ_NEXT, i == p)) {
-    i = vd_bits(z, blr_ilog(nb - 1), i);
-    FATAL_UNLESS(i < nb, "vorbis: dictionary book %lu", (unsigned long) i);
-  } else i = p;
+  if (!cbit(z, S_BULK, v->vq + VQ_NEXT, v->vqc + VQ_NEXT, i == p))
+    i = vd_bits(z, VD_BOOK_IDX, i);
+  else i = p;
+  FATAL_UNLESS(i < nb, "vorbis: dictionary book %lu", (unsigned long) i);
   if (!z->enc)
     vd_put(z->b, z->len, z->pos, VD_DATA + vd_boff[i], VD_BOOKBITS[i]);
   *next = i + 1;

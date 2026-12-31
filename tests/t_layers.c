@@ -15,6 +15,7 @@
 #include "t_harness.h"
 #include "fmt/ogg.h"
 #include "vorbis/vorbis.h"
+#include "vorbis/dict.h"
 #include "opus/acm.h"
 
 #define MAXLINK  64
@@ -488,6 +489,11 @@ static void t_vdict(void) {
   sz idl = 0, sl = 0, midl = 0, msl = 0, whole, book, miss, k;
   u8 * alt;
   xt_section_begin("setup dictionary");
+  CHECK(VD_NBOOK <= 1u << VD_BOOK_IDX && VD_NTAIL <= 1u << VD_TAIL_IDX &&
+        VD_NSETUP <= 1u << VD_SETUP_IDX,
+        "the dictionary tables of %lu books, %lu rests and %lu setups fit "
+        "their index widths", (unsigned long) VD_NBOOK,
+        (unsigned long) VD_NTAIL, (unsigned long) VD_NSETUP);
   if (!parse(xt_fixture(xt_data, "tone_stereo.ogg"), &f)) {
     unparse(&f);  return;
   }

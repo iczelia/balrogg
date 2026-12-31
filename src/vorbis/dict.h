@@ -17,6 +17,10 @@
 
 #include "sys/common.h"
 
+#define VD_BOOK_IDX  12
+#define VD_TAIL_IDX  10
+#define VD_SETUP_IDX 11
+
 extern const u32 VD_NBOOK, VD_NTAIL, VD_NSETUP;
 extern const u32 VD_BOOKBITS[], VD_TAILBITS[];
 extern const u16 VD_RECIPE[];
