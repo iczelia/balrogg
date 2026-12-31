@@ -44,6 +44,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #endif
+#ifdef BLR_DOS
+#include <io.h>
+#endif
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
@@ -72,7 +75,7 @@ static void usage(FILE * to) {
   banner(to);
   fprintf(to,
     "\n"
-    "usage: balrogg [-1..-%d] e IN OUT      compress IN to OUT\n"
+    "usage: balrogg [-1..-%d] e IN OUT      compress IN to OUT; - is stdin or stdout\n"
     "       balrogg d IN OUT                expand IN to OUT\n"
     "       balrogg [-1..-%d] -b e|d FILE... process files in parallel\n"
     "       balrogg -h | -v\n"
@@ -407,18 +410,21 @@ static int run_one(int enc, const char * in, const char * to,
 }
 
 static int spool_copy(const char * in, const char * t) {
-  FILE * a = blr_fopen(in, "rb"), * b;
+  FILE * a = strcmp(in, "-") ? blr_fopen(in, "rb") : stdin, * b;
   u8 * buf;
   sz n;
   int bad = 0;
   if (!a) return 0;
-  if (!(b = blr_fopen(t, "wb"))) { blr_fclose(a);  return 0; }
+  if (!(b = blr_fopen(t, "wb"))) { if (a != stdin) blr_fclose(a);  return 0; }
+#if defined(BLR_DOS)
+  if (a == stdin) setmode(fileno(stdin), O_BINARY);
+#endif
   buf = xmalloc(BLR_IO_CHUNK);
   while ((n = fread(buf, 1, BLR_IO_CHUNK, a)) > 0)
     if (fwrite(buf, 1, n, b) != n) { bad = 1;  break; }
   if (ferror(a)) bad = 1;
   xfree(buf);
-  blr_fclose(a);
+  if (a != stdin) blr_fclose(a);
   return blr_fclose(b) || bad ? 0 : 1;
 }
 
@@ -455,8 +461,8 @@ static int do_out(int enc, const char * in, const char * out, int level);
 static int do_one(int enc, const char * in, const char * out,
                   int level) {
   int rc;
-  if (!bf_special(in)) {
-    if (same_file(in, out)) {
+  if (strcmp(in, "-") && !bf_special(in)) {
+    if (strcmp(out, "-") && same_file(in, out)) {
       fprintf(stderr, "balrogg: %s is both input and output\n", in);
       return BLR_EXIT_IO;
     }
@@ -808,8 +814,13 @@ static int do_batch(int enc, const char * self, const char * lev,
                     int jobs, const char * dir) {
   int n = r->pos_argc - 1, i;
   bytes_t big = 0;
-  job * q = xmalloc((sz) (n > 0 ? n : 1) * sizeof *q);
+  job * q;
   pool p;
+  Fi(n, if (!strcmp(r->pos_args[i + 1], "-")) {
+    fprintf(stderr, "balrogg: - cannot be used with -b\n");
+    return BLR_EXIT_USAGE;
+  });
+  q = xmalloc((sz) (n > 0 ? n : 1) * sizeof *q);
   Fi(n,
     q[i].name = r->pos_args[i + 1];  q[i].out = out_name(enc, q[i].name);
     if (dir) q[i].out = in_dir(dir, q[i].out);

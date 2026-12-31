@@ -2,7 +2,8 @@ Release notes for balrogg. See the git log, or ChangeLog in a release package, f
 source-level changes.
 
 v2.0 (unreleased)
-- Input from a pipe is copied to a temporary file instead of memory.
+- The path - reads stdin or writes stdout. Input from a pipe is copied to a
+  temporary file instead of memory.
 - The library: blr_options starts with a size field, the read callback returns
   the byte count through a pointer, and the callback calls keep data in
   temporary files.

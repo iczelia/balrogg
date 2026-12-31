@@ -32,8 +32,9 @@ remaining path is processed using the available cores and memory. Encoding
 appends `.blr`; decoding removes it. `-o DIR` writes the outputs to DIR instead
 of beside the inputs. Larger inputs run first. On Windows, balrogg expands `*`
 and `?` in unquoted paths. Each archive stores the length and CRC-32C of its
-original file, and decoding checks both. A pipe given as the input is copied to
-a temporary file first.
+original file, and decoding checks both. `-` as the input reads stdin and as
+the output writes stdout. A pipe given as the input is copied to a temporary
+file first.
 
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines

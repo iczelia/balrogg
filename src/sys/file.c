@@ -28,6 +28,8 @@
 #endif
 #endif
 
+static int is_std(const char * path) { return path[0] == '-' && !path[1]; }
+
 static void seek_file(blr_file * f, sz at) {
 #ifdef BLR_WIN32
   unsigned long long off = at;
@@ -102,7 +104,7 @@ int bf_peek(const char * path, u8 * b, sz max, uint64_t * size) {
     if (size) *size = v->len;
     return (int) n;
   }
-  if (!(f = fopen(path, "rb"))) return -1;
+  if (is_std(path) || !(f = fopen(path, "rb"))) return -1;
   n = fread(b, 1, max, f);
   bad = ferror(f);
   e = size && !blr_fseek(f, 0, SEEK_END) ? blr_ftell(f) : -1;
@@ -116,6 +118,7 @@ int bf_peek(const char * path, u8 * b, sz max, uint64_t * size) {
 static int std_alias(const char * path) {
   struct stat a, b;
   int fd, r;
+  if (is_std(path)) return 1;
   if (lstat(path, &a) || !S_ISLNK(a.st_mode) || stat(path, &a) ||
       !S_ISREG(a.st_mode) || fstat(1, &b) || !S_ISREG(b.st_mode))
     return 0;
@@ -126,12 +129,13 @@ static int std_alias(const char * path) {
   return r;
 }
 #elif !defined(BLR_WIN32)
-static int std_alias(const char * path) { (void) path;  return 0; }
+static int std_alias(const char * path) { return is_std(path); }
 #endif
 
 static int disk_regular(const char * path) {
 #ifdef BLR_WIN32
-  HANDLE h = blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+  HANDLE h = is_std(path) ? INVALID_HANDLE_VALUE
+           : blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
                           OPEN_EXISTING, 0);
   int r;
   if (h == INVALID_HANDLE_VALUE) return 0;
@@ -150,16 +154,19 @@ static int regular(const char * path) {
 
 static int disk_special(const char * path) {
 #ifdef BLR_WIN32
-  HANDLE h = blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                          OPEN_EXISTING, 0);
+  HANDLE h;
   int r;
+  if (is_std(path)) return 1;
+  h = blr_win_open(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                   OPEN_EXISTING, 0);
   if (h == INVALID_HANDLE_VALUE) return 0;
   r = GetFileType(h) != FILE_TYPE_DISK;
   CloseHandle(h);
   return r;
 #else
   struct stat st;
-  return !stat(path, &st) && (!S_ISREG(st.st_mode) || std_alias(path));
+  return is_std(path) || (!stat(path, &st) &&
+                          (!S_ISREG(st.st_mode) || std_alias(path)));
 #endif
 }
 
@@ -272,18 +279,23 @@ blr_file * bf_open(const char * path, int write) {
     f = bf_heap();  f->vf = v;
     return f;
   }
+  if (!write && is_std(path)) FATAL_CODE(BLR_EXIT_IO, "cannot open %s", path);
 #ifdef BLR_WIN32
-  HANDLE h = blr_win_open(path,
-                          write ? GENERIC_WRITE | GENERIC_READ : GENERIC_READ,
-                          write ? 0 : FILE_SHARE_READ,
-                          write ? CREATE_ALWAYS : OPEN_EXISTING,
-                          FILE_ATTRIBUTE_NORMAL);
+  HANDLE h = INVALID_HANDLE_VALUE;
   DWORD hi = 0, lo;
   unsigned long long len;
-  if (h == INVALID_HANDLE_VALUE)
+  if (!is_std(path))
+    h = blr_win_open(path, write ? GENERIC_WRITE | GENERIC_READ : GENERIC_READ,
+                     write ? 0 : FILE_SHARE_READ,
+                     write ? CREATE_ALWAYS : OPEN_EXISTING,
+                     FILE_ATTRIBUTE_NORMAL);
+  else if (write)
+    DuplicateHandle(GetCurrentProcess(), GetStdHandle(STD_OUTPUT_HANDLE),
+                    GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS);
+  if (h == INVALID_HANDLE_VALUE || !h)
     FATAL_CODE(BLR_EXIT_IO, "cannot %s %s", write ? "create" : "open", path);
   blr_res_add(BR_FILE, h, 0);
-  if (write && GetFileType(h) != FILE_TYPE_DISK) {
+  if (write && (is_std(path) || GetFileType(h) != FILE_TYPE_DISK)) {
     f = new_file(h, write, 0);  f->pipe = f->nomap = 1;
     doom_made(path, f->handle);
     return f;
@@ -790,3 +802,4 @@ int bf_crc_path(const char * path, u32 * crc) {
   bf_close(f);
   return 1;
 }
+

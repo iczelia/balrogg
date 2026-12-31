@@ -74,7 +74,9 @@ that does not match them is refused and removed.
 The output is written to a temporary file in the same directory and renamed
 when it is complete. The temporary file is removed on failure. Pipes and
 devices are written directly. The output cannot be the input file.
-A pipe or device given as the input is first copied to a temporary file.
+.B \-
+as the input reads stdin, and as the output writes stdout. A pipe or device
+given as the input is first copied to a temporary file.
 .SH OPTIONS
 .TP
 .BR \-1 " .. " \-20

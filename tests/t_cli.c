@@ -868,20 +868,32 @@ static void std_paths(const char * in) {
           log);
   if (shell_rc(cmd)) { CHECK(0, "encode for stdin");  return; }
   xt_mkdir(td);
-  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" -2 e /dev/stdin \"%s\" 2> \"%s\"",
-          in, td, xt_binary, arc2, log);
+  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" -2 e - \"%s\" 2> \"%s\"", in,
+          td, xt_binary, arc2, log);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
         "an encode reads a pipe on stdin");
   CHECK(!dir_files(td), "reading stdin leaves no temporary file");
+  xt_unlink(arc2);
+  sprintf(cmd, "\"%s\" -2 e \"%s\" - > \"%s\" 2> \"%s\"", xt_binary, in,
+          arc2, log);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
+        "an encode to - writes stdout");
   xt_unlink(out);
-  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" d /dev/stdin \"%s\" 2> \"%s\"",
-          arc, td, xt_binary, out, log);
+  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" d - - 2> \"%s\" | cat > \"%s\"",
+          arc, td, xt_binary, log, out);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
-        "a decode reads a pipe on stdin");
-  sprintf(cmd, "printf 'junk' | TMPDIR=\"%s\" \"%s\" d /dev/stdin \"%s.x\" 2> \"%s\"",
-          td, xt_binary, out, log);
+        "a decode reads stdin and writes stdout");
+  xt_unlink(out);
+  sprintf(cmd, "\"%s\" d - \"%s\" < \"%s\" 2> \"%s\"", xt_binary, out, arc,
+          log);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
+        "a decode reads a file on stdin");
+  sprintf(cmd, "printf 'junk' | TMPDIR=\"%s\" \"%s\" d - \"%s.x\" 2> \"%s\"", td,
+          xt_binary, out, log);
   CHECK(shell_rc(cmd) == BLR_EXIT_REFUSED && !dir_files(td),
         "junk on stdin is refused and leaves no temporary file");
+  sprintf(cmd, "\"%s\" -b e - < \"%s\" 2> \"%s\"", xt_binary, in, log);
+  CHECK(shell_rc(cmd) == BLR_EXIT_USAGE, "- is refused in batch mode");
   xt_rmdir(td);
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }
