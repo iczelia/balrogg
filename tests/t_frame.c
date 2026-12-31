@@ -20,6 +20,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef BLR_THREADS
+#include <pthread.h>
+#endif
 
 static int fails, checks;
 
@@ -419,6 +422,50 @@ static void t_golden(const char * data, const char * regress) {
   free(z);  free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
+#ifdef BLR_THREADS
+#define COLD 4
+
+typedef struct { const buf * in;  buf out;  int e; } cold;
+
+static void * cold_run(void * p) {
+  cold * c = p;
+  blrf_options o;
+  blrf * f;
+  blrf_options_default(&o);
+  o.level = 2;
+  if (!(f = blrf_new(1, &o, sink, &c->out))) return NULL;
+  c->e = blrf_put(f, c->in->b, c->in->n);
+  if (c->e == BLRF_OK) c->e = blrf_end(f);
+  blrf_free(f);
+  return NULL;
+}
+
+static void t_cold(const char * data) {
+  pthread_t t[COLD];
+  cold c[COLD];
+  char path[4096];
+  buf in;
+  int i, made[COLD];
+  snprintf(path, sizeof path, "%s/cbr128_tags.mp3", data);
+  in = load(path);
+  CHECK(in.b != NULL, "cbr128_tags.mp3 loads");
+  for (i = 0; i < COLD; i++) {
+    memset(&c[i], 0, sizeof c[i]);
+    c[i].in = &in;  c[i].e = BLRF_EMEM;
+    made[i] = in.b && !pthread_create(&t[i], NULL, cold_run, &c[i]);
+  }
+  for (i = 0; i < COLD; i++) if (made[i]) pthread_join(t[i], NULL);
+  for (i = 0; i < COLD; i++)
+    CHECK(made[i] && c[i].e == BLRF_OK && same(&c[i].out, &c[0].out),
+          "first encoders on %d threads: encoder %d gives encoder 0's frame",
+          COLD, i);
+  for (i = 0; i < COLD; i++) free(c[i].out.b);
+  free(in.b);
+}
+#else
+static void t_cold(const char * data) { (void) data; }
+#endif
+
 int main(int argc, char ** argv) {
   const char * data = getenv("BLR_TEST_DATA");
   if (argc >= 4) {
@@ -446,6 +493,7 @@ int main(int argc, char ** argv) {
     fprintf(stderr, "t_frame: BLR_TEST_DATA must be set\n");
     return 1;
   }
+  t_cold(data);
   t_mixed(data);
   t_edges();
   t_stored(data);

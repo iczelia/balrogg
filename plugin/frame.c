@@ -105,8 +105,12 @@ struct blrf {
   int okind;
 };
 
-static unsigned char ANC[256];
-static void anc_init(void);
+static const unsigned char ANC[256] = {
+  [0x1A] = 1, ['!'] = 4, ['.'] = 4, ['0'] = 6, ['1'] = 6, ['2'] = 6,
+  ['3'] = 6, ['4'] = 6, ['5'] = 6, ['6'] = 6, ['7'] = 6, ['8'] = 6, ['9'] = 6,
+  ['A'] = 4, ['C'] = 2, ['D'] = 4, ['E'] = 1, ['F'] = 2, ['H'] = 4, ['I'] = 1,
+  ['L'] = 2, ['M'] = 2, ['N'] = 6, ['O'] = 3, ['S'] = 4, ['T'] = 6, [0xFF] = 1
+};
 
 void blrf_options_default(blrf_options * o) {
   o->level = 8;  o->threads = 1;  o->memory_mib = 0;  o->reserve_kib = 0;
@@ -449,7 +453,6 @@ blrf * blrf_new(int enc, const blrf_options * o, blrf_write_fn wr, void * ctx) {
   if (!o) { blrf_options_default(&d);  o = &d; }
   if (!wr || o->level < 1 || o->level > 20) return NULL;
   blr_init();
-  if (!ANC['O']) anc_init();
   BIG_MAPPED();
   if (!(f = calloc(1, sizeof *f))) return NULL;
   f->enc = enc;  f->level = o->level;
@@ -971,15 +974,6 @@ static void cand_item(blrf * f, uint64_t from, size_t n, int lossy, int kind) {
   memcpy(it->in, f->b + (size_t) (from - f->base), n);
   it->n = n;  it->job = 1;  it->lossy = lossy;  it->kind = kind;
   submit(f, it);
-}
-
-static void anc_init(void) {
-  static const char FIRST[] = "MFNLCOT0123456789", LAST[] = ".!4TDS81ANH0123456789";
-  const char * c;
-  ANC['O'] |= 1;  ANC['I'] |= 1;  ANC[0xFF] |= 1;  ANC['E'] |= 1;
-  ANC[0x1A] |= 1;
-  for (c = FIRST; *c; c++) ANC[(unsigned char) *c] |= 2;
-  for (c = LAST; *c; c++) ANC[(unsigned char) *c] |= 4;
 }
 
 static void skip(blrf * f) {
