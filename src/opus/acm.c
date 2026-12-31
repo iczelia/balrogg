@@ -262,12 +262,6 @@ static int mass(const fstate * f, int role, int b, int lo, int hi, int den) {
   return s;
 }
 
-static int shareb(int l, int r) {
-  if (l < 0 || r < 0) return 15;
-  if (l + r <= 0) return 14;
-  return (16 * l + (l + r)) / (2 * (l + r));
-}
-
 static int kb(int k) { return k < 8 ? k : 8 + opa_lb(k); }
 
 static i32 cpred(opa * m, int b, int c) {
@@ -702,13 +696,13 @@ static int code_theta(opa * m, oprec * op, int b, int dec) {
   CX(PH6(qn, nq, pq_, lrd, st, 13));
   CX(PH5(qn, hp, role, b, 14));
   if (st) {
-    ps = shareb(mass(p, 1, b, 0, 1, 1), mass(p, 0, b, 0, 1, 1));
-    os = shareb(mass(p2, 1, b, 0, 1, 1), mass(p2, 0, b, 0, 1, 1));
+    ps = opa_share(mass(p, 1, b, 0, 1, 1), mass(p, 0, b, 0, 1, 1));
+    os = opa_share(mass(p2, 1, b, 0, 1, 1), mass(p2, 0, b, 0, 1, 1));
   } else {
     int r0 = orec_pvqoff, r1 = orec_pvqoff + N, r2 = orec_pvqoff + 2 * N;
-    ps = shareb(mass(p, role, b, r0, r1, W), mass(p, role, b, r1, r2, W)) +
+    ps = opa_share(mass(p, role, b, r0, r1, W), mass(p, role, b, r1, r2, W)) +
          (p->LM != f->LM) * 16;
-    os = f->hy[role ^ 1][b] ? shareb(mass(f, role ^ 1, b, r0, r1, W),
+    os = f->hy[role ^ 1][b] ? opa_share(mass(f, role ^ 1, b, r0, r1, W),
                                      mass(f, role ^ 1, b, r1, r2, W)) : 15;
   }
   CX(PH5(qn, ps, st, orec_pdep, 15));
@@ -718,7 +712,7 @@ static int code_theta(opa * m, oprec * op, int b, int dec) {
     int r0 = orec_pvqoff, r1 = orec_pvqoff + N, r2 = orec_pvqoff + 2 * N;
     int a = mass(p, role, b, r0, r1, W), c2 = mass(p2, role, b, r0, r1, W);
     int e = mass(p, role, b, r1, r2, W), e2 = mass(p2, role, b, r1, r2, W);
-    CX(PH5(qn, shareb(MAX(a, 0) + MAX(c2, 0), MAX(e, 0) + MAX(e2, 0)),
+    CX(PH5(qn, opa_share(MAX(a, 0) + MAX(c2, 0), MAX(e, 0) + MAX(e2, 0)),
            orec_pdep, orec_pB, 18));
   }
   sel_set(d, PH3(st, qn, orec_pdep), PH3(qn, pq_, 1), PH3(qn, nq, 2),
@@ -788,13 +782,13 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
   if (!dec) Fi(n1, k1 += ABS(y[off + i]));
   {
     int lo = g->base + off, md = lo + n1, hi = lo + n, W = g->W;
-    int ps = shareb(mass(g->p, g->role, g->b, lo, md, W),
+    int ps = opa_share(mass(g->p, g->role, g->b, lo, md, W),
                     mass(g->p, g->role, g->b, md, hi, W)) +
              (g->p->LM == g->LM ? 0 : 16);
     fstate * p2 = PRV(m, 2);
-    int ps2 = shareb(mass(p2, g->role, g->b, lo, md, W),
+    int ps2 = opa_share(mass(p2, g->role, g->b, lo, md, W),
                      mass(p2, g->role, g->b, md, hi, W));
-    int os = g->pavail ? shareb(mass(g->f, g->prole, g->b, lo, md, W),
+    int os = g->pavail ? opa_share(mass(g->f, g->prole, g->b, lo, md, W),
                                 mass(g->f, g->prole, g->b, md, hi, W)) : 15;
     int kbk = kb(k), nb = opa_lb(n), rp = lo * 8 / W, dp = MIN(6, dep);
     int pk = par < 0 ? 15 : par;
@@ -835,7 +829,8 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
       int a2 = mass(p2, g->role, g->b, lo, md, W);
       int e = mass(g->p, g->role, g->b, md, hi, W);
       int e2 = mass(p2, g->role, g->b, md, hi, W);
-      int p12 = shareb(a < 0 ? a : a + MAX(a2, 0), e < 0 ? e : e + MAX(e2, 0));
+      int p12 = opa_share(a < 0 ? a : a + MAX(a2, 0),
+                          e < 0 ? e : e + MAX(e2, 0));
       CXP(22, PH6(nb, kbk, pk, gp, dp, 22));
       CXP(23, PH6(nb, kbk, cc, pk, dp, 23));
       CXP(24, PH5(n1, n2, k, p12, 24));

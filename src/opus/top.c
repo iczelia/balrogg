@@ -522,12 +522,6 @@ static int tx_bandn(const tx_fr * f, int b) {
   return (OPA_EB[b + 1] - OPA_EB[b]) << f->LM;
 }
 
-static INLINE int tx_share(int l, int r) {
-  if (l < 0 || r < 0) return 15;
-  if (l + r <= 0) return 14;
-  return (16 * l + (l + r)) / (2 * (l + r));
-}
-
 static INLINE u32 tx_div(const tx_st * z, u32 x, u32 t) {
   return t < TX_RQ ? (u32) ((uint64_t) x * z->rq[t] >> 32) : x / t;
 }
@@ -899,12 +893,12 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
   lrd = f->C == 2
       ? opa_fq((int64_t) f->en[0][b] - f->en[1][b], 1 << (TX_EQ - 1), 8) : 99;
   if (st) {
-    ps = tx_share(tx_mass(p, 1, b, 0, W), tx_mass(p, 0, b, 0, W));
-    os = tx_share(tx_mass(p2, 1, b, 0, W), tx_mass(p2, 0, b, 0, W));
+    ps = opa_share(tx_mass(p, 1, b, 0, W), tx_mass(p, 0, b, 0, W));
+    os = opa_share(tx_mass(p2, 1, b, 0, W), tx_mass(p2, 0, b, 0, W));
   } else {
-    ps = same ? tx_share(tx_mass(p, role, b, r0, r1), tx_mass(p, role, b, r1, r2))
+    ps = same ? opa_share(tx_mass(p, role, b, r0, r1), tx_mass(p, role, b, r1, r2))
               : 15;
-    os = tx_share(tx_mass(f, role ^ 1, b, r0, r1),
+    os = opa_share(tx_mass(f, role ^ 1, b, r0, r1),
                   tx_mass(f, role ^ 1, b, r1, r2));
     if (same && p->hy[role][b])
       pe = tx_ang(z, tx_en(p, role, b, r0, r1), tx_en(p, role, b, r1, r2));

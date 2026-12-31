@@ -30,6 +30,11 @@ static INLINE int opa_lb(int v) {
 static INLINE int opa_fq(int64_t x, int64_t step, int lim) {
   return opa_qb((int) blr_fdiv(2 * x + step, 2 * step), lim);
 }
+static INLINE int opa_share(int l, int r) {
+  if (l < 0 || r < 0) return 15;
+  if (l + r <= 0) return 14;
+  return (16 * l + (l + r)) / (2 * (l + r));
+}
 
 #define OPA_XIN  2
 #define OPA_PRI  4
