@@ -40,7 +40,7 @@ enum {
 };
 
 typedef struct blr_res { int kind;  void * p;  sz n; } blr_res;
-enum { BR_MAP = 1, BR_AMAP, BR_FILE, BR_STDIO };
+enum { BR_MAP = 1, BR_AMAP, BR_FILE, BR_STDIO, BR_TEMP };
 
 typedef struct blr_xh blr_xh;
 typedef struct rg_st rg_st;

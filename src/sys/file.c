@@ -703,29 +703,18 @@ static const char * scratch_dir(sz * n) {
 #endif
 }
 
-blr_file * bf_scratch(const char * out) {
-  const char * dir, * base = out, * p;
-  char * t;
-  sz dn;
-  unsigned long k = (unsigned long) (size_t) &out * 2654435761UL;
+static char * temp_new(const char * dir, sz dn, const char * seed) {
+  char * t = xmalloc(dn + 32);
+  unsigned long k = (unsigned long) (size_t) &t * 2654435761UL;
   int i, r = -1;
-  blr_file * f;
-  if (!out || blr_vfind(out)) return bf_heap();
-  for (p = out; *p; p++) {
-    k = (k ^ (unsigned char) *p) * 16777619UL;
-    if (*p == '/' || *p == '\\' || *p == ':') base = p + 1;
-  }
+  for (; *seed; seed++) k = (k ^ (unsigned char) *seed) * 16777619UL;
 #if defined(BLR_WIN32) && !defined(BLR_WIN_LEGACY)
   k ^= (unsigned long) GetCurrentProcessId();
 #elif !defined(BLR_WIN32) && !defined(BLR_DOS)
   k ^= (unsigned long) getpid() << 8;
 #endif
-  if (disk_special(out)) dir = scratch_dir(&dn);
-  else { dir = out;  dn = (sz) (base - out); }
-  t = xmalloc(dn + strlen(base) + 32);
   memcpy(t, dir, dn);
-  if (disk_special(out) && dn && dir[dn - 1] != '/' && dir[dn - 1] != '\\')
-    t[dn++] = '/';
+  if (dn && !strchr("/\\:", dir[dn - 1])) t[dn++] = '/';
   for (i = 0; i < 64; i++) {
     k = k * 1103515245UL + 12345;
 #if defined(BLR_DOS)
@@ -735,10 +724,31 @@ blr_file * bf_scratch(const char * out) {
 #endif
     if ((r = bf_create_new(t)) != 0) break;
   }
-  if (r <= 0) {
-    xfree(t);
+  if (r > 0) return t;
+  xfree(t);
+  return NULL;
+}
+
+char * bf_temp(void) {
+  sz dn;
+  const char * dir = scratch_dir(&dn);
+  char * t = temp_new(dir, dn, "");
+  if (t) blr_res_add(BR_TEMP, t, 0);
+  return t;
+}
+
+blr_file * bf_scratch(const char * out) {
+  const char * dir, * base = out, * p;
+  char * t;
+  sz dn;
+  blr_file * f;
+  if (!out || blr_vfind(out)) return bf_heap();
+  for (p = out; *p; p++)
+    if (*p == '/' || *p == '\\' || *p == ':') base = p + 1;
+  if (disk_special(out)) dir = scratch_dir(&dn);
+  else { dir = out;  dn = (sz) (base - out); }
+  if (!(t = temp_new(dir, dn, out)))
     FATAL_CODE(BLR_EXIT_IO, "cannot create a temporary file for %s", out);
-  }
   bf_doom_temp(t, 1);
   { int j = doom_find(t);
     if (j > 0) doom[j].made = 1; }

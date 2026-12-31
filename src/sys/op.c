@@ -67,6 +67,9 @@ static void res_close(const blr_res * r) {
   case BR_STDIO:
     fclose((FILE *) r->p);
     break;
+  case BR_TEMP:
+    remove((const char *) r->p);
+    break;
   }
 }
 

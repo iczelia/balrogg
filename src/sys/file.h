@@ -58,6 +58,7 @@ void bf_dropcache(blr_file * f);
 void bf_move(blr_file * f, sz to, sz from, sz n);
 void bf_close(blr_file * f);
 blr_file * bf_scratch(const char * out);
+char * bf_temp(void);
 int bf_inorder(const blr_file * f);
 int bf_create_new(const char * path);
 void bf_flush(blr_file * f);
