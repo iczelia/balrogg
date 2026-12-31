@@ -62,8 +62,6 @@ enum { OA_NONE, OA_ACM, OA_TOP };
                   7, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 #define TOP(v) { FA, 6, 0, 0, 0, 0, 0, 0, 0, 0, OA_TOP + (v), 0, 0, 0 }
 #define AP(n) ((u32) (n) * OF_ACMP1)
-#define TREEA(f, m, bl, a) \
-  { (f) | OF_ACMS | (a), 7, m, bl, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 
 static const struct { short id;  ocfg c; } OCFGS[] = {
   { 200, FLAT(F1, 0) }, { 245, FLAT(FR, 0) }, { 248, FLAT(FR, 3) },
@@ -91,8 +89,8 @@ static const struct { short id;  ocfg c; } OCFGS[] = {
   { 380, FZT(FASM, 4, 1) }, { 381, TREEZ(FASM, 0, 0) },
   { 382, TREEZ(FAS, 0, 1) }, { 383, TREEZ(FASM, 1, 1) },
   { 384, TREEZ(FASM, 2, 1) }, { 385, TREEZ(FASM, 4, 1) }, { 386, FZTL(FS) },
-  { 390, TREEA(FASC, 4, 1, OF_ACML) }, { 392, TREES(FASC, 4, 1, 2) },
-  { 393, TREES(FASL, 4, 1, 2) }, { 394, TREES(FASL, 4, 1, 3) },
+  { 392, TREES(FASC, 4, 1, 2) }, { 393, TREES(FASL, 4, 1, 2) },
+  { 394, TREES(FASL, 4, 1, 3) },
   { 400, TOP(0) }, { 401, TOP(1) }, { 402, TOP(2) }, { 403, TOP(3) }, { 404, TOP(4) }
 };
 #define OM_NCFG ((int) ARRAY_LEN(OCFGS))
