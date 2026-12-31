@@ -32,6 +32,9 @@
 #include <signal.h>
 #include <time.h>
 #include <sys/wait.h>
+#ifdef HAVE_SYS_RESOURCE_H
+#include <sys/resource.h>
+#endif
 #define xt_mkdir(p) mkdir(p, 0700)
 #define xt_rmdir(p) rmdir(p)
 #define XT_POSIX 1
@@ -348,34 +351,82 @@ static int temporaries(void) {
   return n;
 }
 
-static void t_interrupt(const char * fx, const char * arc) {
+static pid_t encode_bg(const char * fx, const char * arc, int ignore) {
+  pid_t c;
+  fflush(stdout);  fflush(stderr);
+  if ((c = fork())) return c;
+  signal(SIGINT, SIG_DFL);  signal(SIGHUP, SIG_DFL);
+  if (ignore) signal(ignore, SIG_IGN);
+  execl(xt_binary, xt_binary, "-20", "e", fx, arc, (char *) NULL);
+  _exit(127);
+}
+
+static int temp_seen(pid_t c, int * st) {
   struct timespec ms = { 0, 1000000L };
-  int st, i, seen = 0;
+  int i;
+  for (i = 0; i < 20000; i++) {
+    if (waitpid(c, st, WNOHANG) == c) return -1;
+    if (temporaries() > 0) return 1;
+    nanosleep(&ms, NULL);
+  }
+  return 0;
+}
+
+static void t_interrupt(const char * fx, const char * arc) {
+  int st, seen;
   pid_t c;
   xt_unlink(arc);
-  fflush(stdout);  fflush(stderr);
-  if ((c = fork()) < 0) { CHECK(0, "fork for the interrupt check");  return; }
-  if (!c) {
-    execl(xt_binary, xt_binary, "-20", "e", fx, arc, (char *) NULL);
-    _exit(127);
+  if ((c = encode_bg(fx, arc, 0)) < 0) {
+    CHECK(0, "fork for the interrupt check");  return;
   }
-  for (i = 0; i < 20000 && !seen; i++) {
-    if (waitpid(c, &st, WNOHANG) == c) break;
-    seen = temporaries() > 0;
-    if (!seen) nanosleep(&ms, NULL);
-  }
-  if (seen) {
+  if ((seen = temp_seen(c, &st)) > 0) {
     kill(c, SIGINT);
     while (waitpid(c, &st, 0) < 0) {}
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGINT,
           "SIGINT still ends an encode");
     CHECK(temporaries() == 0 && xt_file_size(arc) < 0,
           "SIGINT leaves no temporary and no output");
-  } else
+  } else {
+    if (!seen) while (waitpid(c, &st, 0) < 0) {}
     CHECK(temporaries() == 0 && xt_file_size(arc) > 0,
           "an encode that ends before SIGINT leaves no temporary");
+  }
+  xt_unlink(arc);
+  if ((c = encode_bg(fx, arc, SIGHUP)) < 0) {
+    CHECK(0, "fork for the ignored signal check");  return;
+  }
+  if ((seen = temp_seen(c, &st)) >= 0) {
+    if (seen) kill(c, SIGHUP);
+    while (waitpid(c, &st, 0) < 0) {}
+  }
+  CHECK(WIFEXITED(st) && !WEXITSTATUS(st) && temporaries() == 0 &&
+        xt_file_size(arc) > 0, "an ignored SIGHUP does not end an encode");
   xt_unlink(arc);
 }
+
+#ifdef HAVE_SYS_RESOURCE_H
+static void t_size_limit(const char * fx, const char * arc) {
+  struct rlimit r;
+  int st = 0;
+  pid_t c;
+  xt_unlink(arc);
+  fflush(stdout);  fflush(stderr);
+  if (!(c = fork())) {
+    int nul = open("/dev/null", O_WRONLY);
+    r.rlim_cur = r.rlim_max = 4096;
+    signal(SIGXFSZ, SIG_DFL);
+    if (nul >= 0) { dup2(nul, 1);  dup2(nul, 2); }
+    if (!setrlimit(RLIMIT_FSIZE, &r))
+      execl(xt_binary, xt_binary, "-2", "e", fx, arc, (char *) NULL);
+    _exit(127);
+  }
+  if (c > 0) while (waitpid(c, &st, 0) < 0) {}
+  CHECK(c > 0 && WIFSIGNALED(st) && WTERMSIG(st) == SIGXFSZ &&
+        temporaries() == 0 && xt_file_size(arc) < 0,
+        "a file size limit leaves no temporary and no output");
+  xt_unlink(arc);
+}
+#endif
 #endif
 
 static void t_safe_output(void) {
@@ -445,6 +496,9 @@ static void t_safe_output(void) {
   snprintf(args, sizeof args, "d \"%s\" /dev/null", arc);
   CHECK(xt_run_safe(args, log) == 0, "/dev/null needs no -f");
   t_interrupt(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
+#ifdef HAVE_SYS_RESOURCE_H
+  t_size_limit(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
+#endif
 #endif
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }

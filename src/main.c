@@ -270,16 +270,28 @@ static void on_signal(int sig) {
 }
 #endif
 
+#if !defined(BLR_WIN32)
+static void hook(int sig) {
+  if (signal(sig, SIG_IGN) != SIG_IGN) signal(sig, on_signal);
+}
+#endif
+
 static void tmp_hooks(void) {
 #if defined(BLR_WIN32)
   SetConsoleCtrlHandler(on_ctrl, TRUE);
 #else
-  signal(SIGINT, on_signal);  signal(SIGTERM, on_signal);
+  hook(SIGINT);  hook(SIGTERM);
 #ifdef SIGHUP
-  signal(SIGHUP, on_signal);
+  hook(SIGHUP);
 #endif
 #ifdef SIGPIPE
-  if (signal(SIGPIPE, on_signal) == SIG_IGN) signal(SIGPIPE, SIG_IGN);
+  hook(SIGPIPE);
+#endif
+#ifdef SIGXCPU
+  hook(SIGXCPU);
+#endif
+#ifdef SIGXFSZ
+  hook(SIGXFSZ);
 #endif
 #endif
 }
