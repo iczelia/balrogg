@@ -13,6 +13,10 @@ v2.0 (unreleased)
   details, and the callback calls keep data in temporary files.
 - The shared library is libbalrogg.so.0 (libbalrogg.0.dylib on macOS) and make
   install installs it with a pkg-config file.
+- The 7-Zip codec writes the same archive on every system, with any number of
+  threads. Before, the memory hint in each record came from the measured peak,
+  and MP3 tags, gaps between MP3 frames and the end of a Matroska file could be
+  cut differently depending on how 7-Zip delivered the input.
 
 v1.9 (30-12-2026)
 - Smaller archives of Opus files with SILK or hybrid frames, and faster coding of

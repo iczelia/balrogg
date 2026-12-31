@@ -292,8 +292,7 @@ static int job_enc(blrf * f, item * it, size_t cap) {
   size_t peak = h ? blr_peak(h) : 0;
   blr_free(h);
   if (rc == BLR_E_MEMORY && cap < f->jobmax) { blr_release(a);  return 1; }
-  it->need = peak + it->n + an;
-  needk = (it->need + 1023) >> 10;
+  needk = (model_mib(it->kind, f->level) * MIB + 3 * it->n + an + 1023) >> 10;
   thr_lock(&f->mu);
   {
     size_t * s = it->mk ? f->pseen : f->seen, v = peak;
@@ -759,11 +758,14 @@ static int walk_mp3(blrf * f, uint64_t * end) {
     if (avail < 1024 + 4096 && !f->eof) return P_NEED;
     for (g = 1; g < 1024 && g + 4 <= avail; g++) {
       size_t e;
+      int r;
       if (f->b[at + g] == 'I' && !memcmp(f->b + at + g, "ID3", 3)) {
         g = 1024;  break;
       }
-      if (f->b[at + g] == 0xFF &&
-          mpa_run(f->b + at + g, avail - g, f->wkey, 3, &e) >= 3) break;
+      if (f->b[at + g] != 0xFF) continue;
+      r = mpa_run(f->b + at + g, avail - g, f->wkey, 3, &e);
+      if (r < 0 && !f->eof) return P_NEED;
+      if (r >= 3) break;
     }
     if (g < 1024 && g + 4 <= avail &&
         f->wat + g - f->wstart <= f->candmax) {
@@ -777,6 +779,7 @@ static int walk_mp3(blrf * f, uint64_t * end) {
     if (avail < 160 && !f->eof) return P_NEED;
     if (avail >= 32 && !memcmp(f->b + at, "APETAGEX", 8)) {
       uint64_t tl = (uint64_t) rd32l(f->b + at + 12) + 32;
+      if (tl <= room && tl + 128 > avail && !f->eof) return P_NEED;
       if (tl <= avail && tl <= room) {
         f->wat += tl;  at += (size_t) tl;  avail -= (size_t) tl;  room -= tl;
       }
@@ -790,11 +793,12 @@ static int walk_mp3(blrf * f, uint64_t * end) {
 
 #define MKV_FIND (2 * MKV_PIECE)
 
-static int mkv_go(blrf * f, uint64_t stop) {
-  uint64_t from = f->base > f->mks ? f->base : f->mks;
-  size_t at = (size_t) (from - f->base);
-  int r = mkv_walk_step(&f->mw, f->b + at, from - f->mks, f->len - at,
-                        f->eof, stop);
+static int mkv_go(blrf * f, uint64_t stop, uint64_t lim) {
+  uint64_t from = f->base > f->mks ? f->base : f->mks, rel = from - f->mks;
+  size_t at = (size_t) (from - f->base), n = f->len - at;
+  int eof = f->eof, r;
+  if (rel + n > lim) { n = lim > rel ? (size_t) (lim - rel) : 0;  eof = 0; }
+  r = mkv_walk_step(&f->mw, f->b + at, rel, n, eof, stop);
   if (f->mw.oom) fail(f, BLRF_EMEM, "out of memory");
   return r;
 }
@@ -805,7 +809,7 @@ static void mkv_stop(blrf * f) {
 }
 
 static int mkv_find(blrf * f) {
-  int r = mkv_go(f, 0);
+  int r = mkv_go(f, 0, MKV_FIND);
   if (r == MKV_W_NEED && f->mw.need_at + f->mw.need_n <= MKV_FIND)
     return P_NEED;
   if (f->err || r == MKV_W_NEED || r == MKV_W_BAD || !f->mw.ready) {
@@ -823,12 +827,16 @@ static int mkv_piece(blrf * f) {
   size_t np, i, hn = 0;
   item * it;
   mkvjob * m = NULL;
-  int r = f->mkend ? MKV_W_END : mkv_go(f, ps + MKV_PIECE);
+  int r = f->mkend ? MKV_W_END : mkv_go(f, ps + MKV_PIECE, (uint64_t) -1);
   if (f->err) return 0;
   if (r == MKV_W_NEED) return 0;
+  if (r == MKV_W_BAD) w->end = w->pos;
   if (r != MKV_W_MORE) f->mkend = 1;
-  end = r == MKV_W_MORE ? (uint64_t) -1 : r == MKV_W_END ? w->end : w->pos;
-  if (end > have && f->mkend) end = have;
+  end = r == MKV_W_MORE ? (uint64_t) -1 : w->end;
+  if (end > have && f->mkend) {
+    if (!f->eof) return 0;
+    end = have;
+  }
   c = mkv_cut(w, ps, end, &np);
   if (c > have) {
     if (!f->eof) return 0;
@@ -918,7 +926,7 @@ static int probe(blrf * f, uint64_t * end, int * kind) {
     if (r != P_NEED) f->wkind = 0;
     return r;
   case K_MKV:
-    if (f->candmax < MKV_FIND || !mkv_sniff(p, avail)) return P_NO;
+    if (f->candmax < MKV_FIND) return P_NO;
     mkv_walk_init(&f->mw, 0);
     f->mw.re = realloc;  f->mw.fr = free;
     f->mkv = 1;  f->mkend = 0;  f->mks = f->pos;

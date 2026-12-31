@@ -356,6 +356,69 @@ static void t_reserve(const char * data) {
   free(in.b);  free(a.b);  free(b.b);  free(c.b);
 }
 
+static void junk(buf * o, size_t n) {
+  while (n--) { unsigned char x = (unsigned char) rnd();  put(o, &x, 1); }
+}
+
+static void mp3_frames(buf * o, const unsigned char * z, int n) {
+  static const unsigned char H[4] = { 0xFF, 0xFB, 0xE8, 0x00 };
+  while (n--) { put(o, H, 4);  put(o, z, 1436); }
+}
+
+static int same(const buf * a, const buf * b) {
+  return a->b && b->b && a->n == b->n && !memcmp(a->b, b->b, a->n);
+}
+
+static void t_golden(const char * data, const char * regress) {
+  static const char * const F[] = {
+    "tiny.ogg", "cbr128_tags.mp3", "silence_st_64k.opus", "gold.mod",
+    "gold.xm", "mkv_vorbis.mka", "opus_speech.webm", "sp_nb.spx"
+  };
+  buf in = { NULL, 0, 0 }, a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
+  buf c = { NULL, 0, 0 }, g;
+  unsigned char * z = calloc(6000, 1);
+  const char * w = getenv("BLR_FRAME_WRITE");
+  char path[4096], msg[256];
+  size_t i;
+  FILE * f;
+  if (!z || !regress || !*regress) {
+    CHECK(0, "golden frame set up");  free(z);  return;
+  }
+  rng = 4242;
+  for (i = 0; i < sizeof F / sizeof *F; i++) {
+    buf s;
+    snprintf(path, sizeof path, "%s/%s", data, F[i]);
+    s = load(path);
+    CHECK(s.b != NULL, "%s loads", F[i]);
+    junk(&in, rnd() % 3000);
+    put(&in, s.b, s.n);
+    free(s.b);
+  }
+  junk(&in, 2000);  mp3_frames(&in, z, 8);  put(&in, z, 1000);
+  mp3_frames(&in, z, 8);  junk(&in, 2000);  mp3_frames(&in, z, 8);
+  put(&in, "APETAGEX", 8);  put_le(&in, 2000, 4);  put_le(&in, 5968, 4);
+  put(&in, z, 5984);  put(&in, "TAG", 3);  put(&in, z, 125);
+  junk(&in, 2000);
+  CHECK(code(1, &in, &a, 1, 2, 65536, msg) == BLRF_OK,
+        "the golden stream encodes: %s", msg);
+  if (w && *w) {
+    CHECK((f = fopen(w, "wb")) && fwrite(a.b, 1, a.n, f) == a.n && !fclose(f),
+          "the golden frame is written to %s", w);
+  } else {
+    snprintf(path, sizeof path, "%s/frame.blf", regress);
+    g = load(path);
+    CHECK(same(&a, &g), "the frame is the golden frame byte for byte");
+    CHECK(code(0, &g, &c, 2, 2, 1 << 16, msg) == BLRF_OK && same(&c, &in),
+          "the golden frame decodes: %s", msg);
+    free(g.b);
+  }
+  CHECK(code(1, &in, &b, 4, 2, 4093, msg) == BLRF_OK && same(&a, &b),
+        "four threads and 4093-byte writes give the same frame");
+  CHECK(code(1, &in, &b, 1, 2, 1, msg) == BLRF_OK && same(&a, &b),
+        "one-byte writes give the same frame");
+  free(z);  free(in.b);  free(a.b);  free(b.b);  free(c.b);
+}
+
 int main(int argc, char ** argv) {
   const char * data = getenv("BLR_TEST_DATA");
   if (argc >= 4) {
@@ -389,6 +452,7 @@ int main(int argc, char ** argv) {
   t_matroska(data);
   t_budget(data);
   t_reserve(data);
+  t_golden(data, getenv("BLR_TEST_REGRESS"));
   printf("t_frame: %d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

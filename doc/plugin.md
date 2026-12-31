@@ -48,8 +48,10 @@ record  = 0x00 total:varint crc32c:u32le          end of the stream
 
 `varint` is unsigned LEB128, at most 10 bytes. `total` and `crc32c` are the
 length and CRC-32C of the decoded stream. `n` is the decoded length of a record,
-and `k` is the memory used to encode it, in KiB. Record types 0x03 to 0x7F are
-reserved, and the decoder refuses them.
+and `k` is an estimate of the memory needed to decode it, in KiB. The decoder uses
+it to schedule records. The encoder derives it from the format, the level, `n`
+and `m`, so the same input gives the same stream on every system. Record types
+0x03 to 0x7F are reserved, and the decoder refuses them.
 
 Raw records hold at most 1 MiB. Coded records hold at most 256 MiB of input.
 
