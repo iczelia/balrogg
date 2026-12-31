@@ -1,4 +1,4 @@
-dnl  Copyright (C) 2026 Kamila Szewczyk
+dnl  Copyright (C) 2026-2027 Kamila Szewczyk
 dnl
 dnl  This program is free software; you can redistribute it and/or modify
 dnl  it under the terms of the GNU General Public License as published by

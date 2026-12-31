@@ -1,4 +1,4 @@
-dnl  Copyright (C) 2026 Kamila Szewczyk
+dnl  Copyright (C) 2026-2027 Kamila Szewczyk
 dnl
 dnl  This program is free software; you can redistribute it and/or modify
 dnl  it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@ dnl  along with this program. If not, see <http://www.gnu.org/licenses/>.
 AC_PREREQ([2.70])
 AC_INIT([balrogg], m4_esyscmd_s([build-aux/version.sh]), [https://github.com/iczelia/balrogg])
 AC_CONFIG_HEADERS([config.h])
-AC_COPYRIGHT([Copyright (C) 2026 Kamila Szewczyk])
+AC_COPYRIGHT([Copyright (C) 2026-2027 Kamila Szewczyk])
 AC_LANG([C])
 AC_CONFIG_MACRO_DIR([m4])
 AC_CONFIG_AUX_DIR([build-aux])
