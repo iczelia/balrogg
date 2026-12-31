@@ -1082,8 +1082,8 @@ static void t_speex(void) {
   xt_files_free(files);
 }
 
-#define SPX_SUM8  0x60D45218UL
-#define SPX_SUM20 0xBA4FB55AUL
+#define SPX_SUM8  0x82838C69UL
+#define SPX_SUM20 0x943C90D1UL
 
 static void t_speex_same(void) {
   char ** files = xt_files(".spx"), ** p;

@@ -232,12 +232,21 @@ static void t_sdict(void) {
     "ENCODER=opusenc from opus-tools 0.2.1", "encoder=Lavc61.19.100 libopus ",
     "TITLE", "Title=x", "=", ""
   };
+  static const struct { int n;  u32 sum; } SUMS[] = {
+    { 21, 0x905ca671u }, { 13, 0x32a1dcd4u }, { 13, 0x89e66bdau },
+    { 17, 0xb08e2ff7u }, { 4, 0x32f3ffb3u }, { 10, 0xc25a6131u },
+    { 60, 0xb2ceda8bu }
+  };
   bytes b = { 0 }, f = { 0 }, value = { 0 }, pic = { 0 };
-  int i, j, k;
+  int i, j, k, n, w;
   xt_section_begin("encoder string table");
-  CHECK(cmt_table_sum(0, 119) == 0x2a71fed4u &&
-        cmt_table_sum(1, 109) == 0x6968001au,
-        "the first entries of the string tables never change");
+  Fi((int) ARRAY_LEN(SUMS),
+    u32 v = cmt_table_sum(i, SUMS[i].n);
+    CHECK(v == SUMS[i].sum, "the first %d entries of string table %d never "
+          "change (%08lx)", SUMS[i].n, i, (unsigned long) v));
+  for (i = 0; (n = cmt_table_len(i, &w)) >= 0; i++)
+    CHECK(n <= 1 << w, "string table %d of %d entries fits its %d-bit index",
+          i, n, w);
   Fk(2,
     int base = k ? CMT_OPUS | CMT_ODICT : 0;
     Fi((int) ARRAY_LEN(vendors),

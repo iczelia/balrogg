@@ -20,7 +20,7 @@
 #define C_WINDOW 65536
 #define C_HASH 65536
 #define C_MATCH 259
-#define C_CONTEXTS (C_IDX + 4)
+#define C_CONTEXTS (C_SD + 2 * SD_NCAT)
 
 enum { C_VENDOR, C_KEY, C_VALUE, C_TAIL, C_OPAQUE, C_PICTURE, C_ROLES };
 #define C_FLAG  (C_ROLES * 16)
@@ -32,6 +32,7 @@ enum { C_VENDOR, C_KEY, C_VALUE, C_TAIL, C_OPAQUE, C_PICTURE, C_ROLES };
 #define C_FORM  (C_SPLIT + 1)
 #define C_PAD   (C_FORM + 1)
 #define C_IDX   (C_PAD + 1)
+#define C_SD    (C_IDX + 4)
 
 static const char dict[] =
   "TITLE=\0ARTIST=\0ALBUM=\0ALBUMARTIST=\0DATE=\0GENRE=\0TRACKNUMBER=\0"
@@ -71,13 +72,14 @@ static const char sd_opusenc[] = "0.1\0" "0.1.1\0" "0.2\0" "0.2.1\0";
 static const char sd_tools[] =
   "0.1.2\0" "0.1.3\0" "0.1.4\0" "0.1.5\0" "0.1.6\0" "0.1.7\0" "0.1.8\0"
   "0.1.9\0" "0.1.10\0" "0.2\0";
-static const char sd_ffmpeg[] =
-  "57.83.100\0" "57.107.100\0" "58.12.100\0" "58.18.100\0" "58.20.100\0"
-  "58.35.100\0" "58.29.100\0" "58.54.100\0" "58.45.100\0" "58.91.100\0"
-  "58.76.100\0" "58.134.100\0" "59.16.100\0" "59.18.100\0" "59.27.100\0"
-  "59.37.100\0" "60.3.100\0" "60.3.100\0" "60.16.100\0" "60.31.102\0"
-  "61.1.100\0" "61.3.100\0" "61.7.100\0" "61.19.100\0" "62.3.100\0"
-  "62.11.100\0";
+static const char sd_lavf[] =
+  "57.83.100\0" "58.12.100\0" "58.20.100\0" "58.29.100\0" "58.45.100\0"
+  "58.76.100\0" "59.16.100\0" "59.27.100\0" "60.3.100\0" "60.16.100\0"
+  "61.1.100\0" "61.7.100\0" "62.3.100\0";
+static const char sd_lavc[] =
+  "57.107.100\0" "58.18.100\0" "58.35.100\0" "58.54.100\0" "58.91.100\0"
+  "58.134.100\0" "59.18.100\0" "59.37.100\0" "60.3.100\0" "60.31.102\0"
+  "61.3.100\0" "61.19.100\0" "62.11.100\0";
 static const char sd_keys[] =
   "TITLE=\0ARTIST=\0ALBUM=\0ALBUMARTIST=\0DATE=\0GENRE=\0TRACKNUMBER=\0"
   "TRACKTOTAL=\0DISCNUMBER=\0DISCTOTAL=\0COMMENT=\0DESCRIPTION=\0COMPOSER=\0"
@@ -98,48 +100,81 @@ static const char sd_options[] =
   "--set-ctl-int --no-phase-inv --framesize --downmix-stereo --downmix-mono "
   "--cvbr --vbr --hard-cbr --speech --music --bitrate --serial ";
 
-#define SD_MAXV 256
-#define SD_MAXF 256
-#define SD_BITS 8
+enum { L_VORBIS, L_LAVF, L_LAVC, L_LIBOPUS, L_OPUSENC, L_TOOLS, L_KEYS, L_N };
+static const char * const SD_LIST[L_N] = {
+  sd_vorbis, sd_lavf, sd_lavc, sd_libopus, sd_opusenc, sd_tools, sd_keys
+};
+static const u8 SD_W[L_N] = { 6, 5, 5, 6, 3, 5, 7 };
+
+typedef struct { const char * pre, * mid;  signed char a, b; } sd_cat;
+#define SD_NV 4
+static const sd_cat SD_CAT[] = {
+  { "", "", L_VORBIS, -1 }, { "Lavf", "", L_LAVF, -1 },
+  { "libopus ", "", L_LIBOPUS, -1 },
+  { "libopus ", ", libopusenc ", L_LIBOPUS, L_OPUSENC },
+  { "ENCODER=opusenc from opus-tools ", "", L_TOOLS, -1 },
+  { "encoder=Lavc", " libopus", L_LAVC, -1 },
+  { "encoder=Lavc", " libvorbis", L_LAVC, -1 },
+  { "encoder=Lavf", "", L_LAVF, -1 }, { "", "", L_KEYS, -1 }
+};
+#define SD_NCAT ((int) ARRAY_LEN(SD_CAT))
+#define SD_CATW 4
+#define SD_MAX  512
 
 typedef struct {
   char buf[8192];
-  const char * v[SD_MAXV], * f[SD_MAXF];
-  int nv, nf;
+  const char * s[SD_MAX];
+  int n, base[SD_NCAT + 1], len[L_N];
   sz used;
 } sdict;
 
-static const char * sd_put(sdict * t, const char * a, const char * b,
-                           const char * c, const char * d) {
-  char * s = t->buf + t->used;
-  sz n = strlen(a) + strlen(b) + strlen(c) + strlen(d) + 1;
-  FATAL_UNLESS(t->used + n <= sizeof t->buf, "comment: string table overflow");
-  strcpy(s, a);  strcat(s, b);  strcat(s, c);  strcat(s, d);  t->used += n;
-  return s;
+#define SD_EACH(p, s) for (p = s; *p; p += strlen(p) + 1)
+
+static int sd_count(const char * s) {
+  const char * p;
+  int n = 0;
+  SD_EACH(p, s) n++;
+  return n;
 }
 
-#define SD_EACH(p, s) for (p = s; *p; p += strlen(p) + 1)
+static void sd_add(sdict * t, const char * a, const char * b, const char * c,
+                   const char * d) {
+  char * s = t->buf + t->used;
+  sz n = strlen(a) + strlen(b) + strlen(c) + strlen(d) + 1;
+  FATAL_UNLESS(t->n < SD_MAX && n <= sizeof t->buf - t->used,
+               "comment: string table overflow");
+  if (!*a && !*c && !*d) { t->s[t->n++] = b;  return; }
+  strcpy(s, a);  strcat(s, b);  strcat(s, c);  strcat(s, d);
+  t->s[t->n++] = s;  t->used += n;
+}
 
 static void sd_build(sdict * t) {
   const char * p, * q;
   int k;
-  t->nv = t->nf = 0;  t->used = 0;
-  SD_EACH(p, sd_vorbis) t->v[t->nv++] = p;
-  for (p = sd_ffmpeg, k = 0; *p; p += strlen(p) + 1, k++)
-    if (!(k & 1)) t->v[t->nv++] = sd_put(t, "Lavf", p, "", "");
-  SD_EACH(p, sd_libopus) t->v[t->nv++] = sd_put(t, "libopus ", p, "", "");
-  SD_EACH(p, sd_libopus) SD_EACH(q, sd_opusenc)
-    t->v[t->nv++] = sd_put(t, "libopus ", p, ", libopusenc ", q);
-  SD_EACH(p, sd_tools)
-    t->f[t->nf++] = sd_put(t, "ENCODER=opusenc from opus-tools ", p, "", "");
-  for (p = sd_ffmpeg, k = 0; *p; p += strlen(p) + 1, k++)
-    if (k & 1) {
-      t->f[t->nf++] = sd_put(t, "encoder=Lavc", p, " libopus", "");
-      t->f[t->nf++] = sd_put(t, "encoder=Lavc", p, " libvorbis", "");
-    } else t->f[t->nf++] = sd_put(t, "encoder=Lavf", p, "", "");
-  SD_EACH(p, sd_keys) t->f[t->nf++] = p;
-  FATAL_UNLESS(t->nv < SD_MAXV && t->nf < SD_MAXF,
-               "comment: string table overflow");
+  t->n = 0;  t->used = 0;
+  Fk(L_N, t->len[k] = sd_count(SD_LIST[k]));
+  Fk(SD_NCAT,
+    const sd_cat * g = SD_CAT + k;
+    t->base[k] = t->n;
+    SD_EACH(p, SD_LIST[(int) g->a])
+      if (g->b < 0) sd_add(t, g->pre, p, g->mid, "");
+      else SD_EACH(q, SD_LIST[(int) g->b]) sd_add(t, g->pre, p, g->mid, q));
+  t->base[SD_NCAT] = t->n;
+}
+
+int cmt_table_len(int k, int * bits) {
+  if (k < 0 || k > L_N + 1) return -1;
+  *bits = k < L_N ? SD_W[k] : SD_CATW;
+  return k < L_N ? sd_count(SD_LIST[k])
+                 : 1 + (k == L_N ? SD_NV : SD_NCAT - SD_NV);
+}
+
+u32 cmt_table_sum(int k, int n) {
+  const char * p = SD_LIST[k];
+  u32 crc = 0;
+  for (; n > 0 && *p; n--, p += strlen(p) + 1)
+    crc = crc32c(crc, p, strlen(p) + 1);
+  return n ? 0 : crc;
 }
 
 static const char b64[] =
@@ -219,6 +254,28 @@ static u32 number(cmt * c, int ctx, u32 v) {
   v -= 255;  x = 0;
   Fi(4, x |= symbol(c, ctx + i, 8, v >> (8 * i) & 255) << (8 * i));
   return x + 255;
+}
+
+static u32 sd_code(cmt * c, int field, u32 x) {
+  const sdict * t = &c->t;
+  int k0 = field ? SD_NV : 0, nk = field ? SD_NCAT - SD_NV : SD_NV, k = 0;
+  u32 n2 = 1, i = 0, j = 0;
+  const sd_cat * g;
+  if (x) {
+    while ((u32) t->base[k0 + k + 1] < x) k++;
+    k++;
+  }
+  k = (int) symbol(c, C_IDX + field, SD_CATW, (u32) k);
+  if (!k) return 0;
+  FATAL_UNLESS(k <= nk, "comment: invalid string category %d", k);
+  k += k0 - 1;  g = SD_CAT + k;
+  if (g->b >= 0) n2 = (u32) t->len[(int) g->b];
+  if (x) { x -= (u32) t->base[k] + 1;  i = x / n2;  j = x % n2; }
+  i = symbol(c, C_SD + 2 * k, SD_W[(int) g->a], i);
+  if (g->b >= 0) j = symbol(c, C_SD + 2 * k + 1, SD_W[(int) g->b], j);
+  FATAL_UNLESS(i < (u32) t->len[(int) g->a] && j < n2,
+               "comment: invalid %s string", field ? "field" : "vendor");
+  return (u32) t->base[k] + i * n2 + j + 1;
 }
 
 static u32 field(cmt * c, sz * at, sz n, int ctx) {
@@ -323,18 +380,6 @@ static void put_str(cmt * c, const char * s) {
 static int sd_key(const char * s) {
   sz l = strlen(s);
   return l && s[l - 1] == '=';
-}
-
-u32 cmt_table_sum(int field, int n) {
-  sdict t;
-  u32 crc = 0;
-  int i;
-  sd_build(&t);
-  if (n > (field ? t.nf : t.nv)) return 0;
-  Fi(n,
-    const char * s = field ? t.f[i] : t.v[i];
-    crc = crc32c(crc, s, strlen(s) + 1));
-  return crc;
 }
 
 static u32 sd_find(cmt * c, const char * const * tab, int n, sz at, sz len,
@@ -465,10 +510,10 @@ static void image(cmt * c, sz at, sz n, u32 bytes, u32 head) {
 void cmt_code(cmt_io * io, sz n, int opus) {
   cmt * c = xcalloc(1, sizeof *c);
   sz at = opus & CMT_OPUS ? 8 : 7, j;
-  u32 len, count, i;
-  int form;
+  u32 len, count, i, x = 0;
+  int form, nf;
   const sdict * t = &c->t;
-  u32 x = 0;
+  const char * const * f0;
   FATAL_UNLESS(n <= CMT_MAXLEN, "comment: packet exceeds 120 MiB");
   c->io = io;
   rc_adapt_init();
@@ -493,19 +538,19 @@ void cmt_code(cmt_io * io, sz n, int opus) {
     c->ndict = k;
   }
   sd_build(&c->t);
+  f0 = t->s + t->base[SD_NV];  nf = t->base[SD_NCAT] - t->base[SD_NV];
   form = (int) symbol(c, C_FORM, 1,
                       io->enc ? (u32) structured(io, n, opus & CMT_OPUS) : 0);
   if (!form) text(c, 0, n, C_OPAQUE);
   else {
     FATAL_UNLESS(n >= at + 8, "comment: truncated header");
     emit(c, (const u8 *) (opus & CMT_OPUS ? "OpusTags" : "\003vorbis"), at);
-    if (io->enc) x = sd_find(c, t->v, t->nv, at + 4, le32(io, at), -1);
-    x = symbol(c, C_IDX, SD_BITS, x);
-    FATAL_UNLESS((int) x <= t->nv, "comment: invalid vendor string");
+    if (io->enc) x = sd_find(c, t->s, t->base[SD_NV], at + 4, le32(io, at), -1);
+    x = sd_code(c, 0, x);
     if (x) {
-      FATAL_UNLESS(strlen(t->v[x - 1]) <= n - at - 8,
+      FATAL_UNLESS(strlen(t->s[x - 1]) <= n - at - 8,
                    "comment: invalid vendor length");
-      put_str(c, t->v[x - 1]);  at += 4 + strlen(t->v[x - 1]);
+      put_str(c, t->s[x - 1]);  at += 4 + strlen(t->s[x - 1]);
     } else {
       len = field(c, &at, n, C_SIZE);
       FATAL_UNLESS(len <= n - at - 4, "comment: invalid vendor length");
@@ -522,27 +567,27 @@ void cmt_code(cmt_io * io, sz n, int opus) {
         FATAL_UNLESS(n - at >= 4, "comment: truncated length");
         len = le32(io, at);
         FATAL_UNLESS(len <= n - at - 4, "comment: invalid field length");
-        x = sd_find(c, t->f, t->nf, at + 4, len, 0);
-        if (!x) x = sd_find(c, t->f, t->nf, at + 4, len, 1);
+        x = sd_find(c, f0, nf, at + 4, len, 0);
+        if (!x) x = sd_find(c, f0, nf, at + 4, len, 1);
+        if (x) x += (u32) t->base[SD_NV];
       }
-      x = symbol(c, C_IDX + 1, SD_BITS, x);
-      FATAL_UNLESS((int) x <= t->nf, "comment: invalid field string");
-      if (x && !sd_key(t->f[x - 1])) {
-        FATAL_UNLESS(n - at >= 4 && strlen(t->f[x - 1]) <= n - at - 4,
+      x = sd_code(c, 1, x);
+      if (x && !sd_key(t->s[x - 1])) {
+        FATAL_UNLESS(n - at >= 4 && strlen(t->s[x - 1]) <= n - at - 4,
                      "comment: invalid field length");
-        put_str(c, t->f[x - 1]);  at += 4 + strlen(t->f[x - 1]);
+        put_str(c, t->s[x - 1]);  at += 4 + strlen(t->s[x - 1]);
         continue;
       }
       if (x) {
         FATAL_UNLESS(n - at >= 4, "comment: truncated length");
-        split = (u32) strlen(t->f[x - 1]);
+        split = (u32) strlen(t->s[x - 1]);
         len = split + number(c, C_SIZE, io->enc ? le32(io, at) - split : 0);
         FATAL_UNLESS(len >= split && len <= n - at - 4,
                      "comment: invalid field length");
         emit32(c, len);  at += 4;
-        emit(c, (const u8 *) t->f[x - 1], split);
-        feed(c, (const u8 *) t->f[x - 1], split);
-        if (io->enc && picture_key((const u8 *) t->f[x - 1], split))
+        emit(c, (const u8 *) t->s[x - 1], split);
+        feed(c, (const u8 *) t->s[x - 1], split);
+        if (io->enc && picture_key((const u8 *) t->s[x - 1], split))
           pic = picture(io, at + split, len - split, &bytes, &head);
       } else {
         len = field(c, &at, n, C_SIZE);
