@@ -192,7 +192,7 @@ static void init_all(void) {
   crc32c_ready();  (void) crc32c_dispatched();
   ogg_crc_init();  rg_setup();
   rc_adapt_init();  cm_prepare();  acm_prepare();
-  vbz_prepare();  vb_gate_init();
+  vbz_prepare();
   if (!vd_prepare()) init_error = "out of memory for the setup dictionary";
   ml_init();  mp3_tables_init();  opus_tables_init();
   sx_prepare();

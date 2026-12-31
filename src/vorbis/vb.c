@@ -291,7 +291,7 @@ void vb_level(vb_ctx * v, int lev) {
   if (v->t.x & VB_TX_ACM && !v->acm) v->acm = vba_new();
   if (v->t.x3 & VB_T3_ZC && !v->zc) v->zc = vbz_new(vb_zcopt(&v->t), v->olen);
   if (v->t.x4 & VB_T4_XC && !v->xc) v->xc = vbx_new(v->t.x4 >> 1, v->olen);
-  vb_gate_init();
+  acm_prepare();
 }
 
 void vb_use(vb_ctx * v, u32 n) {

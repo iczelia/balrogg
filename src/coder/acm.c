@@ -93,7 +93,7 @@ static void (*row_train)(i32 * w, const int * x, int n, int e) =
 
 short acm_str[4096];
 static u16 SQ[4095];
-static u32 REC[1025];
+u32 acm_rec[ACM_RECN];
 static int LR[4096];
 
 static int acm_done;
@@ -115,7 +115,7 @@ void acm_prepare(void) {
   }
   for (i = pi; i < 4096; i++) acm_str[i] = 2047;
   Fi(4095, SQ[i] = (u16) acm_squash(i - 2047));
-  for (i = 0; i <= 1024; i++) REC[i] = 131072u / (u32) (2 * i + 3);
+  Fi(ACM_RECN, acm_rec[i] = 131072u / (u32) (2 * i + 3));
   Fi(4096, LR[i] = 983 * 200 / (200 + 16 * i));
   acm_done = 1;
 }
@@ -355,10 +355,10 @@ static INLINE int bit_k(acm * q, int bit, u32 p1, acm_h node, const int nsel,
   Fi(ncx,
     slot * s = sl[i];
     u16 * nn = smp[i] + 1;
-    *smp[i] = adapt(*smp[i], bit, REC[*nn]);
+    *smp[i] = adapt(*smp[i], bit, acm_rec[*nn]);
     if (*nn < SMLIM) (*nn)++;
-    s->p = adapt(s->p, bit, REC[MIN(s->n, DLIM)]);
-    s->q = adapt(s->q, bit, REC[MIN(s->n, q->flim)]);
+    s->p = adapt(s->p, bit, acm_rec[MIN(s->n, DLIM)]);
+    s->q = adapt(s->q, bit, acm_rec[MIN(s->n, q->flim)]);
     s->st = cm_nex[s->st][bit];
     if (s->n < 65535) s->n++);
   return bit;

@@ -235,7 +235,7 @@ static INLINE u32 bump(u32 v, u32 k, u32 p0, u32 lim) {
   int p;
   if (!n) v = p0;
   p = (int) (v >> 8);
-  p += (((int) (k >> 8) - p + 256) >> 9) * (int) vbx_rec[n] >> 7;
+  p += (((int) (k >> 8) - p + 256) >> 9) * (int) acm_rec[n] >> 7;
   return (u32) p << 8 | (n + (n < lim));
 }
 

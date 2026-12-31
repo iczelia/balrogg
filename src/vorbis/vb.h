@@ -392,6 +392,5 @@ sz vb_aud_dec(vb_ctx * v, rc_dec * db, rc_dec * dm, rc_dec * dp,
               u8 * pkt, sz len, int cont, sz * open);
 
 int vd_prepare(void);
-void vb_gate_init(void);
 
 #endif

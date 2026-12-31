@@ -307,7 +307,6 @@ struct vbx {
 };
 
 extern i16 vbx_lg[XC_LGN];
-extern u32 vbx_rec[256];
 extern u32 vbx_iv[XC_GLN];
 extern i16 vbx_st[4096];
 extern u16 vbx_cf[256];

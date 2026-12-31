@@ -354,15 +354,7 @@ static INLINE void rs_init(rs_ctx * s, io * z, u32 slot, u32 q, u32 pass) {
 #include "coder/cmmix.h"
 #endif
 
-static u32 gate_rate[VB_GATE_MAX + 1];
-
-static int gate_done;
-void vb_gate_init(void) {
-  u32 i;
-  if (gate_done) return;
-  for (i = 0; i <= VB_GATE_MAX; i++) gate_rate[i] = 131072u / (2 * i + 3);
-  gate_done = 1;
-}
+typedef char vb_gate_rec[VB_GATE_MAX < ACM_RECN ? 1 : -1];
 
 static INLINE int gate_bit(const rs_ctx * s, int st, u32 * p, u32 p0, int bit,
                            int enc) {
@@ -376,7 +368,7 @@ static INLINE int gate_bit(const rs_ctx * s, int st, u32 * p, u32 p0, int bit,
   else rc_enc_bit_raw(s->e, 65536 - p1, bit);
   PROF(prof_hook(NULL, 65536 - p1, bit));
   { i32 dlt = (bit ? (i32) (1 << 28) : 0) - (i32) g->p;
-    g->p = (u32) ((i32) g->p + (i32) ((int64_t) dlt * gate_rate[g->n] >> 16)); }
+    g->p = (u32) ((i32) g->p + (i32) ((int64_t) dlt * acm_rec[g->n] >> 16)); }
   if (g->n < VB_GATE_MAX) g->n++;
   *p = rc_adapt_packed(*p, RC_ALIM, bit);
   return bit;

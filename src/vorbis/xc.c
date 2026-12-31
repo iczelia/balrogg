@@ -61,7 +61,6 @@
 #define XK_BLK   32
 
 i16 vbx_lg[XC_LGN];
-u32 vbx_rec[256];
 u32 vbx_iv[XC_GLN];
 i16 vbx_st[4096];
 u16 vbx_cf[256];
@@ -79,9 +78,8 @@ static int lg64(u32 v) {
 void vbx_prepare(void) {
   int i;
   if (vbx_done) return;
-  cm_prepare();
+  acm_prepare();
   Fi(XC_LGN, vbx_lg[i] = (i16) lg64((u32) i + 1));
-  Fi(256, vbx_rec[i] = 131072u / (2 * (u32) i + 3));
   Fi(2 * XL_OLH,
     const int d = 2 * (i - XL_OLH) + 1, a = ABS(d),
               l = MIN(XO_N0 + 2 * vbx_lg[a], 2047);

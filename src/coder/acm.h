@@ -23,10 +23,13 @@
 #define ACM_NTY   16
 #define ACM_WLIM  (1 << 30)
 #define ACM_XMAX  2047
+#define ACM_RECN  1024
 
 typedef uint64_t acm_h;
 
 typedef int (*acm_coder)(void * ctx, int bit, u32 p0);
+
+extern u32 acm_rec[ACM_RECN];
 
 typedef struct acm acm;
 
