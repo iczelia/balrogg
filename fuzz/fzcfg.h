@@ -29,7 +29,7 @@ static int fz_mp3_cfg(u8 sel) {
   Fi(100, n += mp3_config(MP_CFG0 + i));
   k = sel % n;
   Fi(100, if (mp3_config(MP_CFG0 + i) && !k--) return MP_CFG0 + i);
-  return MP_CFG0;
+  return mp3_level_cfg(1);
 }
 
 static int fz_flac_cfg(u8 sel) {

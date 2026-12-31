@@ -683,7 +683,7 @@ static void t_damaged(void) {
 }
 
 static void t_mp3_damaged(void) {
-  static const int CFG[] = { 400, 405, 440, 441, 442, 443, 444, 445, 447 };
+  static const int CFG[] = { 405, 440, 441, 442, 443, 444, 445, 447 };
   static const char * const FX[] = { "cbr128_tags.mp3", "lsf22_mono.mp3" };
   char args[8192];
   const char * log = xt_tmp("mdmg.log"), * arc = xt_tmp("mdmg.blr");

@@ -18,7 +18,7 @@
 #include "mp3/z.h"
 #include "mp3/l12m.h"
 
-enum { MPE_STORE, MPE_Z = 3, MPE_WALK, MPE_SYM };
+enum { MPE_STORE, MPE_Z = 3, MPE_SYM = 5 };
 
 #define MP_WIN  ((sz) 1 << 21)
 #define MP_LOOK ((sz) 1 << 17)
@@ -26,8 +26,6 @@ sz mp3_window = MP_WIN;
 
 #define MP_MINRUN  6
 #define MP_MAXFREE 8192
-#define MP_PAD     8
-#define MP_LIMIT   255
 
 typedef uint64_t u64;
 typedef int64_t i64;
@@ -309,43 +307,20 @@ void mp3_tables_init(void) {
   mp_prepare(0);  mp3z_tables_init();  l12_tables_init();
 }
 
-enum { S_RAW, S_HEAD, S_SIDE, S_CRC, S_GAP, S_MAIN, S_TAIL, S_N };
 enum { F_MDB, F_PRIV, F_SCFSI, F_P23, F_BV, F_GG, F_SC, F_WS, F_BT, F_MIX,
        F_TS, F_SBG, F_R0, F_R1, F_PRE, F_SCS, F_C1T, F_N };
-enum { M_SCF, M_HCODE, M_LINX, M_SIGNX, M_LINY, M_SIGNY, M_C1CODE, M_C1SIGN,
-       M_EXTRA, M_PAD };
 
 typedef struct { u8 id, gr, ch, sub, bits; } sfield;
-typedef struct { u8 entry, bits; } scfield;
 
 typedef struct {
-  int state;
-  i64 left;
-  u32 acc;  int nb;
-  u32 last4;
-  u32 nfr, fidx, freeb;
-  u8 head[4], ph[4];
-  int hn;
-  i64 mainbytes;
   mh hdr;
-  mlay lay;
-  u8 side[32];  int sn;
-  u32 crc;  int cbit;
   sfield fl[80];  int nf, fi, fbit;  u32 fval;
   short val[2][2][F_N][4], pval[2][2][F_N][4];
-  int ms, ngc, gc, gr, ch;
-  i64 gleft;
-  scfield sf[48];  int nsf, sfi, sfbit, sfval;
-  int k, tbl, lin, node, depth, x, yv, linleft, linval, c1tbl, c1q, c1idx;
-  const short * tree;
+  int gr, ch;
+  u8 sfb[48];  int nsf;
   int bigend, r1, r2;
-  i16 curb[576 + 2 * MP_PAD], lastb[2][576 + 2 * MP_PAD];
-  u8 scf[2][40], lscf[2][40];
   int nent;  u8 ewidth[48];
 } mw;
-
-#define CUR(w)   ((w)->curb + MP_PAD)
-#define LAST(w, c) ((w)->lastb[c] + MP_PAD)
 
 static const u8 LONGW[6][22] = {
   { 4, 4, 4, 4, 4, 4, 6, 6, 8, 8, 10, 12, 16, 20, 24, 28, 34, 42, 50, 54, 76, 158 },
@@ -356,8 +331,6 @@ static const u8 LONGW[6][22] = {
   { 12, 12, 12, 12, 12, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 76, 90, 2, 2, 2, 2, 2 }
 };
 static const u8 LONGR[9] = { 0, 1, 2, 3, 4, 3, 3, 3, 5 };
-
-static void w_enter(mw * w, int s, i64 bits);
 
 static void push(mw * w, int id, int g, int c, int sub, int bits) {
   sfield * f = &w->fl[w->nf++];
@@ -379,7 +352,7 @@ static void start_side(mw * w) {
       if (!lsf) push(w, F_PRE, i, j, 0, 1);
       push(w, F_SCS, i, j, 0, 1);  push(w, F_C1T, i, j, 0, 1)));
   memset(w->val, 0, sizeof w->val);
-  w->fi = 0;  w->fbit = 0;  w->fval = 0;  w->sn = 0;
+  w->fi = 0;  w->fbit = 0;  w->fval = 0;
 }
 
 static void side_bit(mw * w, int bit) {
@@ -442,25 +415,21 @@ static void build_entries(mw * w) {
 
 static void build_scf(mw * w) {
   int sc = V(w, F_SC), sh = V(w, F_WS) && V(w, F_BT) == 2;
-  int mixed = sh && V(w, F_MIX), ch = w->ch, i, j, e = 0;
+  int mixed = sh && V(w, F_MIX), ch = w->ch, i, j;
   w->nsf = 0;
-  memset(w->scf[ch], 0, sizeof w->scf[ch]);
-#define SF(en_, b_) (w->sf[w->nsf].entry = (u8) (en_),                  \
-                     w->sf[w->nsf].bits = (u8) (b_), w->nsf++)
+#define SF(b_) (w->sfb[w->nsf++] = (u8) (b_))
   if (!w->hdr.lsf) {
     int s1 = mp3_slen1[sc], s2 = mp3_slen2[sc];
     if (sh) {
-      if (mixed) { Fi(8, SF(e++, s1));
-                   for (i = 3; i < 12; i++) Fj(3, SF(e++, i < 6 ? s1 : s2)); }
-      else Fi(12, Fj(3, SF(e++, i < 6 ? s1 : s2)));
+      if (mixed) { Fi(8, SF(s1));
+                   for (i = 3; i < 12; i++) Fj(3, SF(i < 6 ? s1 : s2)); }
+      else Fi(12, Fj(3, SF(i < 6 ? s1 : s2)));
     } else {
       int b;
       Fj(4,
-        int copy = w->gr == 1 && w->val[0][ch][F_SCFSI][j];
-        for (b = mp3_scfsi_band[j]; b < mp3_scfsi_band[j + 1]; b++) {
-          if (copy) w->scf[ch][b] = w->lscf[ch][b];
-          else SF(b, j < 2 ? s1 : s2);
-        });
+        if (w->gr == 1 && w->val[0][ch][F_SCFSI][j]) continue;
+        for (b = mp3_scfsi_band[j]; b < mp3_scfsi_band[j + 1]; b++)
+          SF(j < 2 ? s1 : s2));
     }
   } else {
     int sl[4] = { 0, 0, 0, 0 }, t, bi = sh ? (mixed ? 2 : 1) : 0;
@@ -483,349 +452,13 @@ static void build_scf(mw * w) {
       } else { s -= 244;  sl[0] = s / 3;  sl[1] = s % 3;  t = 5; }
     }
     Fi(4,
-      for (j = 0; j < mp3_lsf_nr[bi * 24 + t * 4 + i] && e < 40; j++)
-        SF(e++, sl[i]));
+      for (j = 0; j < mp3_lsf_nr[bi * 24 + t * 4 + i] && w->nsf < 40; j++)
+        SF(sl[i]));
   }
 #undef SF
-  w->sfi = 0;
-}
-
-static void finish_vals(mw * w) {
-  memcpy(w->lastb[w->ch], w->curb, sizeof w->curb);
-  memcpy(w->lscf[w->ch], w->scf[w->ch], sizeof w->scf[0]);
-}
-
-static void enter_c1(mw * w) {
-  if (w->k >= 576) { w->ms = M_EXTRA;  return; }
-  w->c1tbl = V(w, F_C1T);  w->node = 0;  w->depth = 0;  w->c1q = 0;
-  w->ms = M_C1CODE;
-}
-
-static void enter_big(mw * w) {
-  i16 * cur = CUR(w);
-  while (w->k < w->bigend) {
-    int t = w->val[w->gr][w->ch][F_TS][w->k < w->r1 ? 0 : w->k < w->r2 ? 1 : 2];
-    if (TREE_OF[t] < 0) {
-      cur[w->k] = cur[w->k + 1] = 0;  w->k += 2;  continue;
-    }
-    w->tbl = t;  w->tree = TREE[TREE_OF[t]];
-    w->lin = mp3_huff_dims[t][2];  w->node = 0;  w->depth = 0;  w->ms = M_HCODE;
-    return;
-  }
-  enter_c1(w);
-}
-
-static void next_scf(mw * w) {
-  while (w->sfi < w->nsf && !w->sf[w->sfi].bits)
-    w->scf[w->ch][w->sf[w->sfi++].entry] = 0;
-  if (w->sfi < w->nsf) { w->ms = M_SCF;  w->sfbit = 0;  w->sfval = 0;  return; }
-  w->k = 0;
-  enter_big(w);
-}
-
-static void start_gc(mw * w) {
-  while (w->gc < w->ngc) {
-    w->gr = w->gc / w->hdr.nch;  w->ch = w->gc % w->hdr.nch;
-    w->gleft = V(w, F_P23);
-    memset(w->curb, 0, sizeof w->curb);
-    build_entries(w);  build_scf(w);
-    if (w->gleft > 0) { next_scf(w);  return; }
-    finish_vals(w);
-    w->gc++;
-  }
-  w->ms = M_PAD;
-}
-
-static void after_y(mw * w);
-static void start_y(mw * w) {
-  if (w->lin && w->yv == 15) {
-    w->ms = M_LINY;  w->linleft = w->lin;  w->linval = 0;
-  } else after_y(w);
-}
-static void after_x(mw * w) { if (w->x) w->ms = M_SIGNX;  else start_y(w); }
-static void pair_done(mw * w) {
-  CUR(w)[w->k] = (i16) w->x;  CUR(w)[w->k + 1] = (i16) w->yv;
-  w->k += 2;
-  enter_big(w);
-}
-static void after_y(mw * w) { if (w->yv) w->ms = M_SIGNY;  else pair_done(w); }
-
-static void next_c1sign(mw * w) {
-  while (w->c1idx < 4 && !(w->c1q >> (3 - w->c1idx) & 1)) w->c1idx++;
-  if (w->c1idx < 4 && w->k + w->c1idx < 576) { w->ms = M_C1SIGN;  return; }
-  w->k += 4;
-  enter_c1(w);
-}
-
-static void main_bit(mw * w, int bit) {
-  i16 * cur = CUR(w);
-  int i;
-  if (w->ms == M_PAD) return;
-  w->gleft--;
-  switch (w->ms) {
-  case M_SCF:
-    w->sfval = w->sfval << 1 | bit;
-    if (++w->sfbit == w->sf[w->sfi].bits) {
-      w->scf[w->ch][w->sf[w->sfi].entry] = (u8) w->sfval;
-      w->sfi++;
-      next_scf(w);
-    }
-    break;
-  case M_HCODE: {
-    int nx = w->tree[2 * w->node + bit];
-    w->depth++;
-    if (nx > 0) w->node = nx;
-    else if (nx < 0) {
-      int sym = -nx - 1;
-      w->x = sym >> 4;  w->yv = sym & 15;
-      if (w->lin && w->x == 15) {
-        w->ms = M_LINX;  w->linleft = w->lin;  w->linval = 0;
-      } else after_x(w);
-    } else w->ms = M_EXTRA;
-    break;
-  }
-  case M_LINX:
-    w->linval = w->linval << 1 | bit;
-    if (!--w->linleft) { w->x += w->linval;  after_x(w); }
-    break;
-  case M_SIGNX:
-    if (bit) w->x = -w->x;
-    start_y(w);
-    break;
-  case M_LINY:
-    w->linval = w->linval << 1 | bit;
-    if (!--w->linleft) { w->yv += w->linval;  after_y(w); }
-    break;
-  case M_SIGNY:
-    if (bit) w->yv = -w->yv;
-    pair_done(w);
-    break;
-  case M_C1CODE:
-    w->depth++;
-    if (!w->c1tbl) {
-      int nx = TREE[QTREE][2 * w->node + bit];
-      if (nx > 0) { w->node = nx;  break; }
-      w->c1q = nx < 0 ? -nx - 1 : 0;
-    } else {
-      w->c1q = w->c1q << 1 | bit;
-      if (w->depth < 4) break;
-      w->c1q = ~w->c1q & 15;
-    }
-    Fi(4, if (w->k + i < 576) cur[w->k + i] = (i16) (w->c1q >> (3 - i) & 1));
-    w->c1idx = 0;
-    next_c1sign(w);
-    break;
-  case M_C1SIGN:
-    if (bit) cur[w->k + w->c1idx] = (i16) -cur[w->k + w->c1idx];
-    w->c1idx++;
-    next_c1sign(w);
-    break;
-  default: break;
-  }
-  if (w->gleft <= 0 && w->ms != M_PAD) {
-    finish_vals(w);  w->gc++;  start_gc(w);
-  }
-}
-
-static void end_frame(mw * w) {
-  memcpy(w->pval, w->val, sizeof w->val);
-  memcpy(w->ph, w->head, 4);
-  w->fidx++;
-  if (w->fidx < w->nfr) w_enter(w, S_HEAD, 32);
-  else w_enter(w, S_TAIL, (i64) 1 << 62);
-}
-
-static void start_main(mw * w) {
-  if (!w->mainbytes) { end_frame(w);  return; }
-  w_enter(w, S_MAIN, 8 * w->mainbytes);
-  w->gc = 0;
-  start_gc(w);
-}
-
-static void next_state(mw * w) {
-  switch (w->state) {
-  case S_HEAD: w_enter(w, S_SIDE, 8 * w->hdr.sbytes);  break;
-  case S_SIDE:
-    if (w->hdr.crc) {
-      w->crc = mp3_crc16(rd16be(w->head + 2), w->side, w->hdr.sbytes, 1);
-      w->cbit = 0;  w_enter(w, S_CRC, 16);
-      break;
-    }
-    /*  Fall through.  */
-  case S_CRC: {
-    int bits = 0, i, j;
-    i64 s, l, prev = w->lay.end;
-    Fi(w->hdr.lsf ? 1 : 2, Fj(w->hdr.nch, bits += w->val[i][j][F_P23][0]));
-    lay_place(&w->lay, &w->hdr, w->val[0][0][F_MDB][0], bits, &s, &l);
-    w->ngc = (w->hdr.lsf ? 1 : 2) * w->hdr.nch;
-    w->mainbytes = l;
-    if (s > prev) w_enter(w, S_GAP, 8 * (s - prev));
-    else start_main(w);
-    break;
-  }
-  case S_GAP: start_main(w);  break;
-  case S_MAIN: end_frame(w);  break;
-  default: w->left = (i64) 1 << 62;  break;
-  }
-}
-
-static void w_enter(mw * w, int s, i64 bits) {
-  w->state = s;  w->left = bits;
-  if (s == S_HEAD) w->hn = 0;
-  if (s == S_SIDE) start_side(w);
-}
-
-static void w_segment(mw * w, const mseg * sg) {
-  w->acc = 0;  w->nb = 0;
-  w->lay.pay = w->lay.end = 0;
-  w->nfr = sg->nfr;  w->fidx = 0;  w->freeb = sg->freeb;
-  if (sg->run && sg->nfr) w_enter(w, S_HEAD, 32);
-  else w_enter(w, S_RAW, (i64) 1 << 62);
-}
-
-static NOINLINE void w_byte(mw * w, u8 c) {
-  w->last4 = w->last4 << 8 | c;
-  if (w->state == S_HEAD) {
-    w->head[w->hn++] = c;
-    if (w->hn == 4 && !mh_parse(w->last4, w->freeb, &w->hdr))
-      w_enter(w, S_TAIL, (i64) 1 << 62);
-  } else if (w->state == S_SIDE) {
-    if (w->sn < 32) w->side[w->sn++] = c;
-  }
-}
-
-static NOINLINE void w_slow(mw * w, int bit) {
-  if (w->state == S_SIDE) side_bit(w, bit);
-  else if (w->state == S_MAIN) main_bit(w, bit);
-  else if (w->state == S_CRC) w->cbit++;
-}
-
-static INLINE void w_consume(mw * w, int bit) {
-  int nx;
-  if (w->state == S_MAIN && w->ms == M_HCODE && w->gleft > 1 &&
-      (nx = w->tree[2 * w->node + bit]) > 0) {
-    w->node = nx;  w->depth++;  w->gleft--;
-  } else w_slow(w, bit);
-  w->acc = w->acc << 1 | (u32) bit;
-  w->left--;
-  if (++w->nb == 8) { w_byte(w, (u8) w->acc);  w->acc = 0;  w->nb = 0; }
-  while (UNLIKELY(!w->left)) next_state(w);
-}
-
-#define K1 0x9E3779B97F4A7C15ULL
-#define K2 0xD6E8FEB86659FD93ULL
-#define HM(h, v) (((h) + (u64) (v) + 1) * K1)
-
-static INLINE u64 hx(u64 h) { h ^= h >> 31;  h *= K2;  return h ^ h >> 29; }
-
-static u64 cx_bytes(const mw * w) {
-  u64 s = HM(w->state, w->acc | 1u << w->nb);
-  return HM(w->state == S_HEAD ? HM(HM(s, w->hn), w->ph[w->hn & 3])
-                               : HM(s, w->last4 & 0xFF), 0);
-}
-
-static u64 cx_side(const mw * w) {
-  const sfield * f = &w->fl[MIN(w->fi, w->nf - 1)];
-  u64 cp = HM(HM(HM(HM(20, f->id), f->sub), w->fbit), w->fval);
-  if (w->fi >= w->nf) cp = HM(30, 0);
-  return HM(f->id == F_MDB ? HM(cp, (int) (w->lay.pay - w->lay.end))
-                           : HM(cp, w->pval[f->gr][f->ch][f->id][f->sub]), 40);
-}
-
-static u64 cx_crc(const mw * w) {
-  return HM(HM(HM(90, w->cbit), w->crc >> (15 - (w->cbit & 15)) & 1), 0);
 }
 
 #include "mp3/cfg.c"
-
-#define MP_TBITS 18
-
-typedef struct {
-  int dec;
-  rc_enc e;  rc_dec d;
-  u32 * t;
-  int recip[MP_LIMIT + 1];
-  mw * wk;
-} mcod;
-
-static void mc_init(mcod * m, int dec) {
-  sz i;
-  memset(m, 0, sizeof *m);
-  m->dec = dec;
-  for (i = 0; i <= MP_LIMIT; i++) m->recip[i] = 2 * 65536 / (2 * (int) i + 3);
-  m->t = xmalloc(((sz) 1 << MP_TBITS) * sizeof *m->t);
-  Fi((sz) 1 << MP_TBITS, m->t[i] = 1u << 31);
-  m->wk = xcalloc(1, sizeof *m->wk);
-}
-
-static void mc_free(mcod * m) { xfree(m->t);  xfree(m->wk); }
-
-static INLINE u64 cx_fast(const mw * w) {
-  const i16 * L, * cur;
-  int kk, a, l1;
-  u64 cp;
-  switch (w->state) {
-  case S_SIDE: return cx_side(w);
-  case S_CRC: return cx_crc(w);
-  case S_MAIN: break;
-  default: return cx_bytes(w);
-  }
-  if (w->ms == M_SCF) {
-    int en = w->sf[w->sfi].entry;
-    return HM(HM(HM(HM(HM(40, w->sf[w->sfi].bits), w->sfbit), w->sfval),
-                 w->lscf[w->ch][en]), en);
-  }
-  kk = w->k;
-  switch (w->ms) {
-  case M_HCODE: cp = HM(60, w->tbl << 9 | w->node);  break;
-  case M_LINX:
-    cp = HM(61, w->lin << 8 | w->linleft << 4 | (w->linval & 15));
-    break;
-  case M_LINY:
-    cp = HM(62, w->lin << 8 | w->linleft << 4 | (w->linval & 15));
-    kk++;
-    break;
-  case M_SIGNX: return HM(63, 0);
-  case M_SIGNY: return HM(64, 0);
-  case M_C1CODE:
-    cp = HM(65, w->c1tbl << 9 |
-                (w->c1tbl ? w->c1q | 16 << w->depth : w->node));
-    break;
-  case M_C1SIGN: return HM(66, 0);
-  default: return HM(67, w->ms);
-  }
-  kk = MIN(kk, 575);
-  L = LAST(w, w->ch);  cur = CUR(w);
-  a = ABS(L[kk]);  l1 = ABS(cur[kk - 1]);
-  a = MIN(a, 3);  l1 = MIN(l1, 3);
-  return HM(cp, a << 2 | l1);
-}
-
-static void mc_segment(mcod * m, const mseg * sg, const u8 * in, u8 * out) {
-  mw * w = m->wk;
-  const int dec = m->dec;
-  sz i;
-  int b;
-  w_segment(w, sg);
-  Fi(sg->len,
-    u32 c = 0;
-    for (b = 7; b >= 0; b--) {
-      u32 * s = m->t + (hx(cx_fast(w)) >> 20 & (((u64) 1 << MP_TBITS) - 1));
-      u32 v, p0;
-      int bit, n, p;
-      v = *s;
-      p0 = 65536 - (v >> 16);
-      p0 = CLAMP(p0, 32, 65504);
-      if (dec) bit = rc_dec_bit_raw(&m->d, p0);
-      else { bit = in[i] >> b & 1;  rc_enc_bit_raw(&m->e, p0, bit); }
-      n = (int) (v & 1023);  p = (int) (v >> 10);
-      p += (int) (((i64) ((bit ? (1 << 22) - 1 : 0) - p) * m->recip[n]) >> 16);
-      *s = (u32) p << 10 | (u32) (n < MP_LIMIT ? n + 1 : MP_LIMIT);
-      c = c << 1 | (u32) bit;
-      w_consume(w, bit);
-    }
-    if (dec) { out[i] = (u8) c;  if (rc_dec_spent(&m->d)) return; });
-}
 
 #define RSB 15
 #define RST (1 << RSB)
@@ -1348,7 +981,7 @@ static void fz_gran_dec(fz * z) {
   u8 * pm = z->pmb[w->ch] + 4;
   int i, prev = 0, np, nq, kq, c1t = V(w, F_C1T) != 0;
   for (i = 0; i < w->nsf && !z->bad; i++) {
-    int b = w->sf[i].bits;
+    int b = w->sfb[i];
     if (!b) continue;
     if (z->pos + b > z->gend) { z->bad = 1;  break; }
     if (b > 8) {
@@ -1461,7 +1094,7 @@ static int fz_parse(fz * z, int * nqp, int * kqp) {
   mw * w = z->w;
   int i, np, kq, nq = 0, c1t = V(w, F_C1T) != 0, ns = 0;
   Fi(w->nsf,
-    int b = w->sf[i].bits;
+    int b = w->sfb[i];
     if (!b) continue;
     if (z->pos + b > z->gend) return -1;
     if (b > 8) {
@@ -1567,7 +1200,7 @@ static void fz_gran_enc(fz * z, int np, int nq, int kq, i64 p1) {
   int i, prev = 0, ns = 0, c1t = V(w, F_C1T) != 0;
   i64 pe = z->pos;
   Fi(w->nsf,
-    int b = w->sf[i].bits;
+    int b = w->sfb[i];
     if (!b || b > 8) continue;
     { int v = z->sv[ns++];
       fz_sym(z, ZSCF + (b - 1) * 4 + MIN(prev, 3), v);  prev = v; });
@@ -1649,7 +1282,7 @@ static void fz_main(fz * z, const mh * f, const u8 * side, u8 * m, i64 len) {
         fz_sym(z, ZFLAG, raw);
         if (!raw) {
           i64 pp = start;
-          Fk(w->nsf, pp += w->sf[k].bits);
+          Fk(w->nsf, pp += w->sfb[k]);
           Fk(np, pp += (PKT[z->itt[k]][z->its[k]] >> 5) & 63);
           fz_gran_enc(z, np, nq, kq, pp);
         }
@@ -1886,103 +1519,23 @@ static void store(blr_file * fi, blr_file * fo) {
   bf_copy(fo, fi, 0, fi->len);
 }
 
-static int pack_f(blr_file * fi, blr_file * fo, const char * in,
-                  const char * out, int cfg);
-
-#define MP_ALT_HEAP ((sz) 1 << 26)
-
-static void pack_alt(blr_file * fi, blr_file * fo, const char * in,
-                     const char * out, int cfg) {
-  blr_file * t = bf_virtual(out) || fi->len <= MP_ALT_HEAP ? bf_heap()
-                                                           : bf_scratch(out);
-  pack_f(fi, t, in, t->tmp ? t->tmp : out, cfg);
-  if (t->len < fo->len) { bf_resize(fo, 0);  bf_copy(fo, t, 0, t->len); }
-  bf_close(t);
-}
-
-#define MP_JUNK 32
-#define MP_MORE 64
-
-static u64 run_bytes(blr_file * fi) {
+static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   sz win = mp3_window && mp3_window < MP_WIN ? mp3_window : MP_WIN;
-  sz cap = win + MIN(win, MP_LOOK), fill = 0;
-  u8 * b = xmalloc(cap);
-  u64 cover = 0;
-  int eof = 0, first = 1;
-  mcur ci;
-  ci.f = fi;  ci.at = 0;
-  for (;;) {
-    sz at = 0, lim;
-    mseg r;
-    if (!eof) { fill += mread(&ci, b + fill, cap - fill);  eof = fill < cap; }
-    if (!fill) break;
-    lim = eof ? fill : win;
-    while (at < lim) {
-      r.nfr = 0;
-      if (b[at] == 0xFF && scan_run(b, fill, at, &r, eof && first && !cover)) {
-        cover += r.len;  at += r.len;
-      } else at += r.nfr >= MP_MINRUN ? r.len : 1;
-    }
-    first = 0;
-    at = MIN(at, fill);
-    fill -= at;  memmove(b, b + at, fill);
-  }
-  xfree(b);
-  return cover;
-}
-
-static int pack_z(blr_file * fi, blr_file * fo, const char * in,
-                  const char * out, int cfg) {
-  const mp_cfg * c = &CFGS[cfg - MP_CFG0];
-  u8 h[ARC_HDRMAX];
-  sz len = fi->len, hl;
-  i64 junk = 0;
-  int rc;
-  if (len > INT32_MAX) return pack_f(fi, fo, in, out, MP_FALLBACK);
-  hl = put_head(h, MPE_Z, cfg - MP_CFG0, (u64) len);
-  bf_write(fo, 0, h, hl);
-  rc = mp3z_pack_stream(fi, fo, (long) hl, c->cls, &junk);
-  if (!rc && fo->len >= hl + len) rc = 1;
-  if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
-  if (rc) store(fi, fo);
-  if (rc || (junk > (i64) (len / MP_JUNK) &&
-             run_bytes(fi) > (u64) (len - (sz) junk + len / MP_MORE)))
-    pack_alt(fi, fo, in, out, MP_FALLBACK);
-  return BLR_EXIT_OK;
-}
-
-static int unpack_z(blr_file * fi, blr_file * fo, const char * in,
-                    const char * out, u64 n, const mp_cfg * c, sz hl) {
-  int rc;
-  FATAL_UNLESS(fi->len >= hl + 8, "%s: truncated archive", in);
-  FATAL_UNLESS(n && n <= INT32_MAX, "%s: corrupt MP3 run", in);
-  rc = mp3z_unpack_stream(fi, (long) hl, fo, c->cls, (u32) n);
-  if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "I/O error on %s", out);
-  FATAL_UNLESS(!rc && (u64) fo->len == n, "%s: corrupt MP3 run", in);
-  return BLR_EXIT_OK;
-}
-
-static int pack_walk(blr_file * fi, blr_file * fo, const char * in, int cfg) {
-  const mp_cfg * c = &CFGS[cfg - MP_CFG0];
-  const int sym = c->eng == MP_SYM;
-  sz win = mp3_window && mp3_window < MP_WIN ? mp3_window : MP_WIN;
-  sz cap = win + MIN(win, MP_LOOK), fill = 0, hl, size;
+  sz cap = win + MIN(win, MP_LOOK), fill = 0, hl;
   u8 * b = xmalloc(cap), * t = xcalloc(cap + 8, 1), h[ARC_HDRMAX];
-  u64 n = 0, n0 = 0;
+  u64 n = 0, n0 = (u64) fi->len;
   int eof = 0, first = 1;
   mcur ci, co;
-  mcod m;
   fz z;
   ci.f = fi;  ci.at = 0;  co.f = fo;  co.at = 0;
   mp_prepare(0);
-  if (sym) fz_init(&z, 0, n0 = (u64) fi->len, (int) (c->cls & 1));
-  else mc_init(&m, 0);
-  hl = put_head(h, sym ? MPE_SYM : MPE_WALK, cfg - MP_CFG0, 0);
+  fz_init(&z, 0, n0, (int) (CFGS[cfg - MP_CFG0].cls & 1));
+  hl = put_head(h, MPE_SYM, cfg - MP_CFG0, 0);
   cput(&co, h, hl);
   for (;;) {
-    sz ns, used, i, tl, cl;
+    sz ns, used, i, tl, cl, rl;
     mseg * s;
-    u8 * tab;
+    u8 * tab, * rs;
     if (!eof) { fill += mread(&ci, b + fill, cap - fill);  eof = fill < cap; }
     if (!fill) break;
     s = segments(b, fill, eof ? fill : win, t, &ns, &used, eof && first);
@@ -1997,54 +1550,46 @@ static int pack_walk(blr_file * fi, blr_file * fo, const char * in, int cfg) {
       });
     cput(&co, tab, tl);
     Fi(ns, if (s[i].run == SEG_STORED) cput(&co, b + s[i].at, s[i].len));
-    if (sym) {
-      u8 * rs;
-      sz rl;
-      z.nev = 0;  z.rr = 0;  z.rbb = 0;  z.rbn = 0;  z.rbits = 0;
-      rroom(&z);
-      z.rp = z.rb;
-      Fi(ns,
-        if (s[i].run != SEG_STORED)
-          fz_segment(&z, (s[i].run ? t : b) + s[i].at, &s[i]));
-      cl = fz_finish(&z, &rs);
-      rroom(&z);
-      st64be(z.rp, z.rbb);
-      rl = (sz) ((z.rbits + 7) >> 3);
-      tl = put_var(tab, cl);  cput(&co, tab, tl);
-      cput(&co, rs, cl);
-      tl = put_var(tab, rl);  cput(&co, tab, tl);
-      cput(&co, z.rb, rl);
-      xfree(rs);
-    } else {
-      rc_enc_init(&m.e);
-      Fi(ns,
-        if (s[i].run != SEG_STORED)
-          mc_segment(&m, &s[i], (s[i].run ? t : b) + s[i].at, NULL));
-      cl = rc_enc_finish(&m.e);
-      tl = put_var(tab, cl);  cput(&co, tab, tl);
-      cput(&co, rc_enc_data(&m.e), cl);
-      rc_enc_free(&m.e);
-    }
-    xfree(tab);  xfree(s);
+    z.nev = 0;  z.rr = 0;  z.rbb = 0;  z.rbn = 0;  z.rbits = 0;
+    rroom(&z);
+    z.rp = z.rb;
+    Fi(ns,
+      if (s[i].run != SEG_STORED)
+        fz_segment(&z, (s[i].run ? t : b) + s[i].at, &s[i]));
+    cl = fz_finish(&z, &rs);
+    rroom(&z);
+    st64be(z.rp, z.rbb);
+    rl = (sz) ((z.rbits + 7) >> 3);
+    tl = put_var(tab, cl);  cput(&co, tab, tl);
+    cput(&co, rs, cl);
+    tl = put_var(tab, rl);  cput(&co, tab, tl);
+    cput(&co, z.rb, rl);
+    xfree(rs);  xfree(tab);  xfree(s);
     n += used;  fill -= used;
     memmove(b, b + used, fill);
   }
-  if (sym) fz_free(&z);
-  else mc_free(&m);
+  fz_free(&z);
   xfree(b);  xfree(t);
-  FATAL_UNLESS(!sym || n == n0, "%s changed while read", in);
-  hl = put_head(h, sym ? MPE_SYM : MPE_WALK, cfg - MP_CFG0, n);
-  size = fo->len;
+  FATAL_UNLESS(n == n0, "%s changed while read", in);
+  hl = put_head(h, MPE_SYM, cfg - MP_CFG0, n);
   bf_write(fo, 0, h, hl);
-  if (size >= hl + n) store(fi, fo);
+  if (fo->len >= hl + n) store(fi, fo);
   return BLR_EXIT_OK;
 }
 
-static int pack_f(blr_file * fi, blr_file * fo, const char * in,
+static int pack_z(blr_file * fi, blr_file * fo, const char * in,
                   const char * out, int cfg) {
-  FATAL_UNLESS(mp3_config(cfg), "no MP3 configuration %d", cfg);
-  if (CFGS[cfg - MP_CFG0].eng == MP_Z) return pack_z(fi, fo, in, out, cfg);
-  return pack_walk(fi, fo, in, cfg);
+  u8 h[ARC_HDRMAX];
+  sz len = fi->len, hl;
+  i64 junk = 0;
+  int rc;
+  if (len > INT32_MAX) return pack_sym(fi, fo, in, MP_BIG);
+  hl = put_head(h, MPE_Z, cfg - MP_CFG0, (u64) len);
+  bf_write(fo, 0, h, hl);
+  rc = mp3z_pack_stream(fi, fo, (long) hl, CFGS[cfg - MP_CFG0].cls, &junk);
+  if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
+  if (rc || fo->len >= hl + len) store(fi, fo);
+  return BLR_EXIT_OK;
 }
 
 int mp3_pack(const char * in, const char * out, int cfg) {
@@ -2052,29 +1597,37 @@ int mp3_pack(const char * in, const char * out, int cfg) {
   int r;
   FATAL_UNLESS(mp3_config(cfg), "no MP3 configuration %d", cfg);
   fi = bf_open(in, 0);  fo = bf_open(out, 1);
-  r = pack_f(fi, fo, in, out, cfg);
+  r = CFGS[cfg - MP_CFG0].eng == MP_Z ? pack_z(fi, fo, in, out, cfg)
+                                      : pack_sym(fi, fo, in, cfg);
   bf_close(fo);  bf_close(fi);
   return r;
 }
 
-static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
-                       int eng, const mp_cfg * c, sz hl) {
-  const int sym = eng == MPE_SYM;
+static void unpack_z(blr_file * fi, blr_file * fo, const char * in,
+                     const char * out, const arc_head * a) {
+  int rc;
+  FATAL_UNLESS(fi->len >= a->len + 8, "%s: truncated archive", in);
+  FATAL_UNLESS(a->size && a->size <= INT32_MAX, "%s: corrupt MP3 run", in);
+  rc = mp3z_unpack_stream(fi, (long) a->len, fo, CFGS[a->b].cls, (u32) a->size);
+  if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "I/O error on %s", out);
+  FATAL_UNLESS(!rc && (u64) fo->len == a->size, "%s: corrupt MP3 run", in);
+}
+
+static void unpack_sym(blr_file * fi, blr_file * fo, const char * in,
+                       const arc_head * a) {
   sz cap = MP_WIN + MP_LOOK, scap = 0, ccap = 0;
   u8 * o = xmalloc(cap), * t = xmalloc(cap + 8), * cd = NULL, x;
   mseg * s = NULL;
-  u64 pos = 0;
+  u64 pos = 0, n = a->size;
   sz alen = fi->len;
   mcur ci, co;
-  mcod m;
   fz z;
-  ci.f = fi;  ci.at = hl;  co.f = fo;  co.at = 0;
-  mp_prepare(sym);
-  if (sym) fz_init(&z, 1, n, (int) (c->cls & 1));
-  else mc_init(&m, 1);
+  ci.f = fi;  ci.at = a->len;  co.f = fo;  co.at = 0;
+  mp_prepare(1);
+  fz_init(&z, 1, n, (int) (CFGS[a->b].cls & 1));
   while (pos < n) {
     sz ns = (sz) fget_var(&ci, in), wl = 0, i;
-    u64 cl;
+    u64 cl, rl;
     FATAL_UNLESS(ns >= 1 && ns <= cap, "%s: invalid segment table", in);
     if (ns > scap) { scap = ns;  s = xrealloc(s, scap * sizeof *s); }
     Fi(ns,
@@ -2095,72 +1648,54 @@ static int unpack_walk(blr_file * fi, blr_file * fo, const char * in, u64 n,
     FATAL_UNLESS(cl <= (u64) (alen - ci.at), "%s: truncated archive", in);
     if (cl + 2 > ccap) { ccap = (sz) cl + 2;  cd = xrealloc(cd, ccap); }
     fget(&ci, cd, (sz) cl, in);
-    if (sym) {
-      u64 rl;
-      FATAL_UNLESS(cl >= 4 * NLANE, "%s: truncated archive", in);
-      cd[cl] = cd[cl + 1] = 0;
-      z.p = cd + 4 * NLANE;  z.pe = cd + cl;  z.rr = 0;
-      Fi(NLANE, z.x[i] = rd32le(cd + 4 * i));
-      rl = fget_var(&ci, in);
-      FATAL_UNLESS(rl <= (u64) (alen - ci.at), "%s: truncated archive", in);
-      z.rb = xrealloc(z.rb, (sz) rl + 16);
-      fget(&ci, z.rb, (sz) rl, in);
-      memset(z.rb + rl, 0, 16);
-      z.rlen = (sz) rl;  z.rp = z.rb;  z.rbb = 0;  z.rbn = 0;  z.rbits = 0;
-      Fi(ns,
-        if (s[i].run == SEG_STORED) continue;
-        fz_segment(&z, (s[i].run ? t : o) + s[i].at, &s[i]);
-        FATAL_UNLESS(!s[i].run || run_inv(t + s[i].at, &s[i], o + s[i].at),
-                     "%s: corrupt MP3 run", in));
-      FATAL_UNLESS(z.rbits <= 8 * (u64) z.rlen, "%s: truncated archive", in);
-    } else {
-      rc_dec_init(&m.d, cd, (sz) cl);
-      Fi(ns,
-        if (s[i].run == SEG_STORED) continue;
-        mc_segment(&m, &s[i], NULL, (s[i].run ? t : o) + s[i].at);
-        FATAL_UNLESS(!s[i].run || run_inv(t + s[i].at, &s[i], o + s[i].at),
-                     "%s: corrupt MP3 run", in));
-      FATAL_UNLESS(!rc_dec_spent(&m.d), "%s: truncated archive", in);
-    }
+    FATAL_UNLESS(cl >= 4 * NLANE, "%s: truncated archive", in);
+    cd[cl] = cd[cl + 1] = 0;
+    z.p = cd + 4 * NLANE;  z.pe = cd + cl;  z.rr = 0;
+    Fi(NLANE, z.x[i] = rd32le(cd + 4 * i));
+    rl = fget_var(&ci, in);
+    FATAL_UNLESS(rl <= (u64) (alen - ci.at), "%s: truncated archive", in);
+    z.rb = xrealloc(z.rb, (sz) rl + 16);
+    fget(&ci, z.rb, (sz) rl, in);
+    memset(z.rb + rl, 0, 16);
+    z.rlen = (sz) rl;  z.rp = z.rb;  z.rbb = 0;  z.rbn = 0;  z.rbits = 0;
+    Fi(ns,
+      if (s[i].run == SEG_STORED) continue;
+      fz_segment(&z, (s[i].run ? t : o) + s[i].at, &s[i]);
+      FATAL_UNLESS(!s[i].run || run_inv(t + s[i].at, &s[i], o + s[i].at),
+                   "%s: corrupt MP3 run", in));
+    FATAL_UNLESS(z.rbits <= 8 * (u64) z.rlen, "%s: truncated archive", in);
     cput(&co, o, wl);
     pos += wl;
   }
   FATAL_UNLESS(mread(&ci, &x, 1) == 0, "%s: trailing bytes", in);
-  if (sym) fz_free(&z);
-  else mc_free(&m);
+  fz_free(&z);
   xfree(s);  xfree(o);  xfree(t);  xfree(cd);
-  return BLR_EXIT_OK;
 }
 
 int mp3_unpack(const char * in, const char * out) {
   blr_file * fi = bf_open(in, 0), * fo;
   u8 h[ARC_HDRMAX];
   arc_head a;
-  u64 n;
-  sz hl;
-  int eng, cfg, r;
   bf_read(fi, 0, h, MIN(fi->len, sizeof h));
   if (arc_head_get(h, MIN(fi->len, sizeof h), &a) || a.kind != ARC_KMP3)
     FATAL("%s: not an MP3 archive", in);
-  eng = a.a;  cfg = a.b;  n = a.size;  hl = a.len;
-  if (eng == MPE_STORE) {
-    FATAL_UNLESS(!cfg, "%s: unknown MP3 configuration %d", in, cfg);
-    FATAL_UNLESS((u64) (fi->len - hl) == n, "%s: stored length mismatch", in);
+  if (a.a == MPE_STORE) {
+    FATAL_UNLESS(!a.b, "%s: unknown MP3 configuration %d", in, a.b);
+    FATAL_UNLESS((u64) (fi->len - a.len) == a.size,
+                 "%s: stored length mismatch", in);
     fo = bf_open(out, 1);
-    bf_copy(fo, fi, hl, (sz) n);
-  } else if (eng == MPE_Z) {
-    FATAL_UNLESS(cfg < NCFG && CFGS[cfg].eng == MP_Z,
-                 "%s: unknown MP3 configuration %d", in, cfg);
+    bf_copy(fo, fi, a.len, (sz) a.size);
+  } else if (a.a == MPE_Z) {
+    FATAL_UNLESS(a.b < NCFG && CFGS[a.b].eng == MP_Z,
+                 "%s: unknown MP3 configuration %d", in, a.b);
     fo = bf_open(out, 1);
-    unpack_z(fi, fo, in, out, n, &CFGS[cfg], hl);
+    unpack_z(fi, fo, in, out, &a);
   } else {
-    FATAL_UNLESS((eng == MPE_WALK || eng == MPE_SYM) && cfg < NCFG &&
-                 CFGS[cfg].eng == (eng == MPE_SYM ? MP_SYM : MP_DIRECT),
-                 "%s: unknown MP3 engine %d/%d", in, eng, cfg);
+    FATAL_UNLESS(a.a == MPE_SYM && a.b < NCFG && CFGS[a.b].eng == MP_SYM,
+                 "%s: unknown MP3 engine %d/%d", in, a.a, a.b);
     fo = bf_open(out, 1);
-    unpack_walk(fi, fo, in, n, eng, &CFGS[cfg], hl);
+    unpack_sym(fi, fo, in, &a);
   }
-  r = BLR_EXIT_OK;
   bf_close(fo);  bf_close(fi);
-  return r;
+  return BLR_EXIT_OK;
 }
