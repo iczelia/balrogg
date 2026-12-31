@@ -17,6 +17,7 @@
 
 #include "fmt/oggsec.h"
 
+#define SPX_CFG0 300
 void sx_prepare(void);
 int spx_level_cfg(int level);
 void spx_pack(const char * in, const char * out, const ogg_cfgs * c);

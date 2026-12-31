@@ -157,10 +157,8 @@ static void sp_link(sp_ctx * c) {
 static void sp_open(sp_ctx * c, rc_enc * e, rc_dec * d, int cfg,
                     const char * in) {
   c->e = e;  c->d = d;  c->kind = 0;  c->in = in;
-  FATAL_UNLESS(cfg >= 0 && cfg < BLR_NLEV, "%s: no Speex configuration %d", in,
-               cfg);
   mdl_adapt();
-  sx_init(&c->sx, cfg);
+  FATAL_UNLESS(sx_init(&c->sx, cfg), "%s: no Speex configuration %d", in, cfg);
   ogg_hdr_init(&c->h);
   rc_probs_init(c->p, SC_N);
   sp_link(c);  sp_params(c, NULL, 0);
@@ -324,11 +322,16 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
   xfree(c);  xfree(page);  xfree(jb);
 }
 
-int spx_level_cfg(int level) { return level - 1; }
+static const short SLEV[BLR_NLEV] = {
+  300, 301, 302, 303, 304, 305, 306, 307, 308, 309,
+  310, 311, 312, 313, 314, 315, 316, 317, 318, 319
+};
+
+int spx_level_cfg(int level) { return SLEV[level - 1]; }
 
 void spx_sec_enc(ogg_demux * d, int i, archive * a, int cfg, const char * in) {
   ogg_sec * q = d->sec + i;
-  q->cfg = cfg;
+  q->cfg = cfg - SPX_CFG0;
   enc_pages(q->view, a, cfg, in);
   q->narc = SP_STREAMS;
 }
@@ -336,7 +339,7 @@ void spx_sec_enc(ogg_demux * d, int i, archive * a, int cfg, const char * in) {
 void spx_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * out,
                  const char * in) {
   FATAL_UNLESS(q->narc == SP_STREAMS, "%s: invalid Speex section", in);
-  dec_pages(a, first, q->cfg, out, in);
+  dec_pages(a, first, SPX_CFG0 + q->cfg, out, in);
 }
 
 void spx_pack(const char * in, const char * out, const ogg_cfgs * c) {
@@ -348,7 +351,7 @@ void spx_pack(const char * in, const char * out, const ogg_cfgs * c) {
                "%s: no complete Speex stream", in);
   output = bf_open(out, 1);
   blr_progress_begin(in, "encoding", dx.sec[0].view->len);
-  arc_init(&a, 0, c->speex);
+  arc_init(&a, 0, c->speex - SPX_CFG0);
   a.speex = 1;  a.gaps = dx.gaps.n != 0;  a.ext = (u8) ogg_demux_ext(&dx);
   a.size = raw->len;
   arc_begin(&a, output);
@@ -386,7 +389,7 @@ int spx_unpack(const char * in, const char * out) {
                       gap ? a.s[a.n - 1 - ext].off : 0,
                       gap ? a.s[a.n - 1 - ext].len : 0);
   ogg_sec_run(&x, &a, own, 0, x.lead, dst, in);
-  dec_pages(&a, 0, a.cfg, dst, in);
+  dec_pages(&a, 0, SPX_CFG0 + a.cfg, dst, in);
   ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, dst, in);
   ogg_ext_finish(&x, o);
   FATAL_UNLESS(o->len == a.size, "%s: %lu bytes decoded, expected %lu", in,

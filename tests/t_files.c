@@ -1073,8 +1073,8 @@ static void t_speex(void) {
   Fi(n,
     sz a = 0, z = 0, t = 0;
     Fj(BLR_NLEV,
-      CHECK(spx_same(files[i], j, &t), "%s: not lossless at depth %d",
-            xt_basename(files[i]), j);
+      CHECK(spx_same(files[i], spx_level_cfg(j + 1), &t),
+            "%s: not lossless at depth %d", xt_basename(files[i]), j);
       if (!j) a = t;
       z = t);
     CHECK(z < a, "%s: depth 19 (%ld bytes) is not smaller than depth 0 "
@@ -1097,7 +1097,7 @@ static void t_speex_same(void) {
     u8 * b;
     sz n;
     memset(&c, 0, sizeof c);
-    c.speex = i ? BLR_NLEV - 1 : 7;
+    c.speex = spx_level_cfg(i ? BLR_NLEV : 8);
     spx_pack(*p, arc, &c);
     b = slurp(arc, &n);
     if (!arc_head_get(b, n, &h)) sum[i] = crc32c(sum[i], b + h.len, n - h.len);
@@ -1116,7 +1116,8 @@ static void t_speex_packets(void) {
   xt_section_begin("speex packets");
   xt_seed(&r, 20261227UL);
   Fj(8,
-    const int cfg = (int) xt_next(&r, BLR_NLEV), lay = 1 + j % 3, fpp = j % 4;
+    const int cfg = spx_level_cfg(1 + (int) xt_next(&r, BLR_NLEV));
+    const int lay = 1 + j % 3, fpp = j % 4;
     rc_enc e;
     rc_dec d;
     Fi(640,
@@ -1139,6 +1140,8 @@ static void t_speex_packets(void) {
       if (m != (sz) len[i] || memcmp(o, b[i], m)) { bad++;  break; });
     sx_free(c);  rc_enc_free(&e));
   CHECK(!bad, "%d of 8 streams of random packets differ", bad);
+  CHECK(!sx_init(c, SPX_CFG0 - 1) && !sx_init(c, SPX_CFG0 + 255),
+        "unknown Speex configurations are refused");
   xfree(c);
 }
 

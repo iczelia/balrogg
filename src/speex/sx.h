@@ -157,7 +157,7 @@ typedef struct {
   u8 * cn;
 } sx_ctx;
 
-void sx_init(sx_ctx * c, int cfg);
+int sx_init(sx_ctx * c, int cfg);
 void sx_free(sx_ctx * c);
 void sx_begin(sx_ctx * c, int layers, int fpp);
 void sx_enc(sx_ctx * c, rc_enc * e, const u8 * b, sz n);
