@@ -61,7 +61,7 @@ static int put_header_side_info(model * m, i32 frame_start) {
   int side_len = mp3_side_info_bytes(h);
   if (!hdr_no_crc(h)) {
     u8 * p = out->buf + out->bitpos / 8;
-    u32 crc = mp3_crc(h, p, side_len);
+    u32 crc = mp3_crc16(h, p + side_len - 1, side_len, -1);
     wr16le(p + side_len, crc);
   }
   return hdr_len + side_len;

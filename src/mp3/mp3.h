@@ -47,4 +47,11 @@ static INLINE u32 mp3_crc8(u32 c, u32 v) {
   return c;
 }
 
+static INLINE u32 mp3_crc16(u32 h, const u8 * s, int n, int d) {
+  u32 c = mp3_crc8(mp3_crc8(0xFFFF, h >> 8 & 0xFF), h & 0xFF);
+  int i;
+  Fi(n, c = mp3_crc8(c, s[i * d]));
+  return c;
+}
+
 #endif

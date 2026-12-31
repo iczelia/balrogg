@@ -642,19 +642,12 @@ static void start_main(mw * w) {
   start_gc(w);
 }
 
-static u32 crc16(const u8 * h, const u8 * s, int n) {
-  u32 c = mp3_crc8(mp3_crc8(0xFFFF, h[2]), h[3]);
-  int i;
-  Fi(n, c = mp3_crc8(c, s[i]));
-  return c;
-}
-
 static void next_state(mw * w) {
   switch (w->state) {
   case S_HEAD: w_enter(w, S_SIDE, 8 * w->hdr.sbytes);  break;
   case S_SIDE:
     if (w->hdr.crc) {
-      w->crc = crc16(w->head, w->side, w->hdr.sbytes);
+      w->crc = mp3_crc16(rd16be(w->head + 2), w->side, w->hdr.sbytes, 1);
       w->cbit = 0;  w_enter(w, S_CRC, 16);
       break;
     }
@@ -1749,7 +1742,7 @@ static void fz_segment(fz * z, u8 * t, const mseg * sg) {
                  o + (sz) f.hbytes <= len, "MP3 archive: corrupt run");
     fz_side(z, &f, t + o + 4, &lay);
     if (f.crc) {
-      u32 c = crc16(t + o, t + o + 4, f.sbytes);
+      u32 c = mp3_crc16(rd16be(t + o + 2), t + o + 4, f.sbytes, 1);
       u8 cb[2];
       cb[0] = (u8) (c >> 8);  cb[1] = (u8) c;
       Fi(2, fz_byte(z, t + o + 4 + f.sbytes + i, ZHDR + 4 + i, cb + i));

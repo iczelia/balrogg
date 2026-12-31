@@ -115,7 +115,7 @@ static int read_header_side_info(model * m) {
   if (crc_len != 0) {
     u32 crc = br_read(in, crc_len * 8);
     f->crc_computed =
-        mp3_crc(h, br_base(in) + in->bitpos / 8 - side_len, side_len);
+        mp3_crc16(h, br_base(in) + in->bitpos / 8 - 1, side_len, -1);
     if (crc != f->crc_computed) return 0;
   }
   f->raw = 0;

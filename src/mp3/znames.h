@@ -28,7 +28,6 @@
 #define mp3_check_spectrum mp3z_mp3_check_spectrum
 #define mp3_code_main_data mp3z_mp3_code_main_data
 #define mp3_code_side_info mp3z_mp3_code_side_info
-#define mp3_crc mp3z_mp3_crc
 #define mp3_flush_all mp3z_mp3_flush_all
 #define mp3_read_frame mp3z_mp3_read_frame
 #define mp3_reader_init mp3z_mp3_reader_init

@@ -2,12 +2,6 @@
 
 #define MAX_BIG_VALUES  (MP3_LINES / 2)
 
-u32 mp3_crc(u32 h, const u8 * side, int side_len) {
-  u32 c = mp3_crc8(mp3_crc8(0xffff, h >> 8 & 0xff), h & 0xff);
-  while (side_len-- > 0) c = mp3_crc8(c, side[side_len]);
-  return c;
-}
-
 static void code_frame_fields(model * m, int mpeg1, int nch) {
   mp3_frame * f = &m->frame;
   int i, j;

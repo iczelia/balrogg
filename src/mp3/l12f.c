@@ -270,10 +270,8 @@ int l12_write(l12_frame * f, u8 * b, int len) {
 }
 
 u32 l12_crc(const u8 * b, int nbits) {
-  u32 c = 0xFFFF;
+  u32 c = mp3_crc16(rd16be(b + 2), b + 6, nbits >> 3, 1);
   int i;
-  c = mp3_crc8(mp3_crc8(c, b[2]), b[3]);
-  Fi(nbits >> 3, c = mp3_crc8(c, b[6 + i]));
   for (i = nbits & ~7; i < nbits; i++) {
     u32 x = (c >> 15 ^ b[6 + (i >> 3)] >> (7 - (i & 7))) & 1;
     c = (c << 1 & 0xFFFF) ^ (x ? 0x8005u : 0);

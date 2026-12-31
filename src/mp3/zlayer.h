@@ -37,7 +37,6 @@ static inline void code_scalefac(model * m, int n, u16 * f) {
   else bw_put(&m->out, n, *f);
 }
 
-u32 mp3_crc(u32 h, const u8 * side, int side_len);
 int mp3_code_side_info(model * m);
 
 u32 mp3_code_main_data(model * m);
