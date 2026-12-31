@@ -21,6 +21,7 @@
 #define ACM_NSEL  8
 #define ACM_NLSEL 2
 #define ACM_NTY   16
+#define ACM_WLIM  (1 << 30)
 
 typedef uint64_t acm_h;
 
@@ -71,6 +72,10 @@ void vba_lsacc_avx2(int64_t * a, int64_t * b, int64_t * te, int64_t * tx,
 void vba_lspred_avx2(const int64_t * a, const int64_t * b, i32 * w,
                      const i32 * r, i32 * out, int sweeps);
 #endif
+
+static INLINE i32 acm_wadd(i32 w, i32 d) {
+  return CLAMP(w + d, -ACM_WLIM, ACM_WLIM);
+}
 
 static INLINE acm_h acm_hash(acm_h a, acm_h b) {
   acm_h x = (a ^ 0x9E3779B97F4A7C15ULL) + b * 0xD6E8FEB86659FD93ULL;

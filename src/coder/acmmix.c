@@ -42,18 +42,21 @@ int64_t acm_dot_avx2(const i32 * w, const int * x, int n) {
 }
 
 void acm_train_avx2(i32 * w, const int * x, int n, int e) {
-  __m256i ev = _mm256_set1_epi32(e);
+  __m256i ev = _mm256_set1_epi32(e), hi = _mm256_set1_epi32(ACM_WLIM),
+          lo = _mm256_set1_epi32(-ACM_WLIM);
   int i;
   for (i = 0; i + 8 <= n; i += 8) {
     __m256i xv = _mm256_loadu_si256((const __m256i *) (const void *) (x + i));
-    __m256i lo = _mm256_srli_epi64(_mm256_mul_epi32(xv, ev), 20);
-    __m256i hi = _mm256_srli_epi64(
+    __m256i a = _mm256_srli_epi64(_mm256_mul_epi32(xv, ev), 20);
+    __m256i b = _mm256_srli_epi64(
       _mm256_mul_epi32(_mm256_srli_epi64(xv, 32), ev), 20);
-    __m256i d = _mm256_blend_epi32(lo, _mm256_slli_epi64(hi, 32), 0xAA);
+    __m256i d = _mm256_blend_epi32(a, _mm256_slli_epi64(b, 32), 0xAA);
     __m256i * p = (__m256i *) (void *) (w + i);
-    _mm256_storeu_si256(p, _mm256_add_epi32(_mm256_loadu_si256(p), d));
+    d = _mm256_add_epi32(_mm256_loadu_si256(p), d);
+    _mm256_storeu_si256(p, _mm256_min_epi32(_mm256_max_epi32(d, lo), hi));
   }
-  for (; i < n; i++) w[i] += (i32) (((int64_t) x[i] * e) >> 20);
+  for (; i < n; i++)
+    w[i] = acm_wadd(w[i], (i32) (((int64_t) x[i] * e) >> 20));
 }
 
 int64_t acm_dot16_avx2(const i16 * w, const i16 * x, int n) {

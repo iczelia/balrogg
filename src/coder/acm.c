@@ -70,7 +70,7 @@ static int64_t dot_c(const i32 * w, const int * x, int n) {
 
 static void train_c(i32 * w, const int * x, int n, int e) {
   int i;
-  Fi(n, w[i] += (i32) (((int64_t) x[i] * e) >> 20));
+  Fi(n, w[i] = acm_wadd(w[i], (i32) (((int64_t) x[i] * e) >> 20)));
 }
 
 static int64_t dot16_c(const i16 * w, const i16 * x, int n) {
@@ -341,9 +341,10 @@ static INLINE int bit_k(acm * q, int bit, u32 p1, acm_h node, const int nsel,
   Fj(3, apm_upd(at[j], lo[j], wa[j], bit));
   err = (bit << 12) - pm;
   { i32 * w = w2 + r2 * (ACM_NSEL + 2);
-    Fj(nsel, w[j] += (i32) (((int64_t) dot[j] * err * q->lr2) >> 20));
-    w[ACM_NSEL] += (i32) (((int64_t) spr * err * q->lr2) >> 20);
-    w[ACM_NSEL + 1] += (i32) (((int64_t) 64 * err * q->lr2) >> 20); }
+    const int64_t g = (int64_t) err * q->lr2;
+    Fj(nsel, w[j] = acm_wadd(w[j], (i32) (dot[j] * g >> 20)));
+    w[ACM_NSEL] = acm_wadd(w[ACM_NSEL], (i32) (spr * g >> 20));
+    w[ACM_NSEL + 1] = acm_wadd(w[ACM_NSEL + 1], (i32) (64 * g >> 20)); }
   Fj(nsel,
     u32 c = q->w1n[r1[j]];
     int e = ((bit << 12) - ps[j]) * (q->lrmin + LR[c >> 4]);
@@ -391,7 +392,7 @@ static int apm_bit(acm * q, int bit, u32 p1, acm_h node) {
   c = q->wan[r];
   e = ((bit << 12) - pm) * (q->lrmin + LR[c >> 4]);
   if (c < 65535) q->wan[r] = c + 1;
-  Fj(3, w[j] += (i32) (((int64_t) x[j] * e) >> 20));
+  Fj(3, w[j] = acm_wadd(w[j], (i32) (((int64_t) x[j] * e) >> 20)));
   return bit;
 }
 
