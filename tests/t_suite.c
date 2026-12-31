@@ -19,6 +19,7 @@ int main(int argc, char ** argv) {
   xt_init();
   if (argc > 1 && !strcmp(argv[1], "--golden-ids"))
     return xt_golden_ids(argc - 2, argv + 2);
+  if (argc == 2 && !strcmp(argv[1], "--write-golden")) return xt_write_golden();
   if (argc > 1) {
     int picked = 0;
     for (i = 1; i < argc; i++) {

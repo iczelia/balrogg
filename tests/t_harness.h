@@ -78,5 +78,6 @@ void xt_run_cli(void);
 void xt_run_regress(void);
 void xt_run_golden(void);
 int xt_golden_ids(int argc, char ** argv);
+int xt_write_golden(void);
 
 #endif
