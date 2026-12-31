@@ -147,7 +147,8 @@ static void unicode(void) {
     cmd = malloc(strlen(image) + 32);
     check(cmd != NULL, "allocate a child command line");
     if (!cmd) { free(image);  return; }
-    sprintf(cmd, "\"%s\" \"child \xF0\x9D\x84\x9E\"", image);
+    snprintf(cmd, strlen(image) + 32, "\"%s\" \"child \xF0\x9D\x84\x9E\"",
+             image);
     if (blr_win_spawn(image, cmd, &pi)) {
       WaitForSingleObject(pi.hProcess, INFINITE);
       GetExitCodeProcess(pi.hProcess, &code);
@@ -224,14 +225,14 @@ static void globbing(void) {
   CreateDirectoryA(GLOB_DIR "\\d.gxy", NULL);
   Fi(3,
     FILE * f;
-    sprintf(path, GLOB_DIR "\\%s", files[i]);
+    snprintf(path, sizeof path, GLOB_DIR "\\%s", files[i]);
     if ((f = fopen(path, "wb"))) fclose(f));
   cmd = malloc(strlen(image) + 192);
   check(cmd != NULL, "allocate a glob command line");
   if (cmd) {
-    sprintf(cmd, "\"%s\" globchild " GLOB_DIR "\\*.gxy \"" GLOB_DIR
-            "\\*.gxy\" " GLOB_DIR "/b*.gxy " GLOB_DIR "\\*.none \""
-            GLOB_DIR "\"\\a*.gxy", image);
+    snprintf(cmd, strlen(image) + 192, "\"%s\" globchild " GLOB_DIR "\\*.gxy \""
+             GLOB_DIR "\\*.gxy\" " GLOB_DIR "/b*.gxy " GLOB_DIR "\\*.none \""
+             GLOB_DIR "\"\\a*.gxy", image);
     if (blr_win_spawn(image, cmd, &pi)) {
       WaitForSingleObject(pi.hProcess, INFINITE);
       GetExitCodeProcess(pi.hProcess, &code);
@@ -239,7 +240,9 @@ static void globbing(void) {
     }
     check(code == 9, "expand unquoted wildcards in arguments");
   }
-  Fi(3, sprintf(path, GLOB_DIR "\\%s", files[i]);  DeleteFileA(path));
+  Fi(3,
+    snprintf(path, sizeof path, GLOB_DIR "\\%s", files[i]);
+    DeleteFileA(path));
   RemoveDirectoryA(GLOB_DIR "\\d.gxy");  RemoveDirectoryA(GLOB_DIR);
   free(cmd);  free(image);
 }

@@ -108,7 +108,7 @@ static void decide(void) {
       bad_simd = "BLR_SIMD=avx2 but this CPU or OS has no AVX2 support";
     else forced_avx2 = 1;
   } else {
-    sprintf(bad_value, "invalid BLR_SIMD value '%.32s'", e);
+    snprintf(bad_value, sizeof bad_value, "invalid BLR_SIMD value '%.32s'", e);
     bad_simd = bad_value;
   }
 }

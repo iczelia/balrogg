@@ -136,62 +136,62 @@ static void t_verbs(void) {
   { sz n;
     u8 * original = slurp(fx, &n);
     spew(out, original, n);
-    sprintf(args, "e \"%s\" \"%s\"", out, out);
+    snprintf(args, sizeof args, "e \"%s\" \"%s\"", out, out);
     CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
           "input cannot be overwritten through the output path");
-    sprintf(args, "e \"%s\" \"./%s\"", out, out);
+    snprintf(args, sizeof args, "e \"%s\" \"./%s\"", out, out);
     CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out) &&
           xt_file_contains(log, "both input and output"),
           "input cannot be overwritten through a ./ spelling");
-    sprintf(args, "--no-mmap d \"./%s\" \"%s\"", out, out);
+    snprintf(args, sizeof args, "--no-mmap d \"./%s\" \"%s\"", out, out);
     CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
           "d cannot overwrite its input either");
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
     { const char * ln = xt_tmp("same.lnk");
       xt_unlink(ln);
       CHECK(!symlink(out, ln), "a symbolic link can be made");
-      sprintf(args, "e \"%s\" \"%s\"", out, ln);
+      snprintf(args, sizeof args, "e \"%s\" \"%s\"", out, ln);
       CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
             "input cannot be overwritten through a symbolic link");
-      sprintf(args, "e \"%s\" \"%s\"", ln, out);
+      snprintf(args, sizeof args, "e \"%s\" \"%s\"", ln, out);
       CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
             "a symbolic link input cannot overwrite its target");
       xt_unlink(ln);
       CHECK(!link(out, ln), "a hard link can be made");
-      sprintf(args, "e \"%s\" \"%s\"", out, ln);
+      snprintf(args, sizeof args, "e \"%s\" \"%s\"", out, ln);
       CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_same_file(fx, out),
             "input cannot be overwritten through a hard link");
       xt_unlink(ln); }
 #endif
     xfree(original); }
-  sprintf(args, "-3 e \"%s\" \"%s\"", fx, arc);
+  snprintf(args, sizeof args, "-3 e \"%s\" \"%s\"", fx, arc);
   CHECK(xt_run(args, log) == 0, "e on a Vorbis file");
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
         "d restores the file");
-  sprintf(args, "--no-mmap -3 e \"%s\" \"%s\"", fx, arc2);
+  snprintf(args, sizeof args, "--no-mmap -3 e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
         "--no-mmap preserves archive bytes");
-  sprintf(args, "--no-mmap d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "--no-mmap d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
         "--no-mmap decodes mapped output");
-  sprintf(args, "d \"%s\" \"%s\"", fx, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", fx, out);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "not a balrogg"), "d on an .ogg is refused");
-  sprintf(args, "e \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "not Ogg"), "e on an archive is refused");
-  sprintf(args, "d \"%s\" t_suite-no-such-dir/x", arc);
+  snprintf(args, sizeof args, "d \"%s\" t_suite-no-such-dir/x", arc);
   CHECK(xt_run(args, log) == BLR_EXIT_IO &&
         xt_file_contains(log, "cannot create"),
         "an unwritable output exits %d", BLR_EXIT_IO);
   fx = xt_fixture(xt_data, "silk_speech_12k.opus");
-  sprintf(args, "e \"%s\" \"%s\"", fx, arc);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", fx, arc);
   CHECK(xt_run(args, log) == 0, "e on an Opus file");
-  sprintf(args, "e \"%s\" \"%s\"", fx, arc2);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
         "Opus archives are reproducible across processes");
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
         "d restores the Opus file");
   { ogg_page p;
@@ -202,7 +202,7 @@ static void t_verbs(void) {
       b[4] = 1;
       ogg_crc_set(b, pg);
       spew(bad, b, n);
-      sprintf(args, "e \"%s\" \"%s\"", bad, arc);
+      snprintf(args, sizeof args, "e \"%s\" \"%s\"", bad, arc);
       xt_unlink(arc);
       CHECK(xt_run(args, log) == BLR_EXIT_REFUSED && xt_file_size(arc) < 0,
             "Opus input with a nonzero Ogg version is refused");
@@ -226,21 +226,22 @@ static void t_batch(void) {
     sz n;
     u8 * b;
     char tag[32];
-    sprintf(tag, "batch%d.ogg", i);
+    snprintf(tag, sizeof tag, "batch%d.ogg", i);
     src = xt_fixture(xt_data, NAMES[i]);
     strcpy(copy[i], xt_tmp(tag));
     strcpy(blr[i], xt_batch_name(1, copy[i]));
     CHECK(!strcmp(xt_batch_name(0, blr[i]), copy[i]),
           "batch names round-trip: %s", copy[i]);
     b = slurp(src, &n);  spew(copy[i], b, n);  xfree(b));
-  sprintf(args, "--no-mmap --progress -b -2 --jobs=2 e %s %s %s", copy[0],
-          copy[1], copy[2]);
+  snprintf(args, sizeof args, "--no-mmap --progress -b -2 --jobs=2 e %s %s %s",
+           copy[0],
+           copy[1], copy[2]);
   CHECK(xt_run(args, log) == 0 && xt_file_contains(log, "100%"),
         "batch encode propagates progress to workers");
   Fi(3, if (xt_file_size(blr[i]) <= 0) ok = 0);
   CHECK(ok, "batch encode wrote every .blr");
   Fi(3, xt_unlink(copy[i]));
-  sprintf(args, "-b d %s %s %s", blr[0], blr[1], blr[2]);
+  snprintf(args, sizeof args, "-b d %s %s %s", blr[0], blr[1], blr[2]);
   CHECK(xt_run(args, log) == 0, "batch decode");
   Fi(3,
     src = xt_fixture(xt_data, NAMES[i]);
@@ -249,43 +250,43 @@ static void t_batch(void) {
   spew(notogg, (const u8 *) "not an ogg file at all", 22);
   src = xt_fixture(xt_data, NAMES[0]);
   { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
-  sprintf(args, "-b e %s %s", notogg, copy[0]);
+  snprintf(args, sizeof args, "-b e %s %s", notogg, copy[0]);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "1 of 2 failed") && xt_file_size(blr[0]) > 0,
         "batch reports the refused file and encodes the rest");
   xt_unlink(notogg);  xt_unlink(copy[0]);  xt_unlink(blr[0]);
 
   { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
-  sprintf(args, "-b e t_suite-no-such-file.ogg %s", copy[0]);
+  snprintf(args, sizeof args, "-b e t_suite-no-such-file.ogg %s", copy[0]);
   CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_file_size(blr[0]) > 0,
         "batch preserves file access errors and continues");
   xt_unlink(copy[0]);  xt_unlink(blr[0]);
 
   { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
   spew(blr[0], (const u8 *) "keep me", 7);
-  sprintf(args, "-b e %s %s", copy[0], blr[0]);
+  snprintf(args, sizeof args, "-b e %s %s", copy[0], blr[0]);
   { const char * b2 = xt_batch_name(1, blr[0]);
     CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
           xt_file_contains(log, "would overwrite input") &&
           xt_file_size(blr[0]) == 7 && xt_file_contains(blr[0], "keep me") &&
           (!strcmp(b2, blr[0]) || xt_file_size(b2) < 0),
           "batch e refuses to write over another job's input"); }
-  sprintf(args, "-3 e %s %s", copy[0], blr[0]);
+  snprintf(args, sizeof args, "-3 e %s %s", copy[0], blr[0]);
   CHECK(xt_run(args, log) == 0, "e makes an archive for the next check");
   spew(copy[0], (const u8 *) "keep me", 7);
-  sprintf(args, "-b d %s %s", blr[0], copy[0]);
+  snprintf(args, sizeof args, "-b d %s %s", blr[0], copy[0]);
   CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
         xt_file_contains(log, "would overwrite input") &&
         xt_file_size(copy[0]) == 7 && xt_file_contains(copy[0], "keep me"),
         "batch d refuses to write over another job's input");
   xt_unlink(blr[0]);
   { sz n;  u8 * b = slurp(src, &n);  spew(copy[0], b, n);  xfree(b); }
-  sprintf(args, "-b e %s ./%s", copy[0], copy[0]);
+  snprintf(args, sizeof args, "-b e %s ./%s", copy[0], copy[0]);
   CHECK(xt_run(args, log) == BLR_EXIT_USAGE &&
         xt_file_contains(log, "would both write") &&
         xt_file_size(blr[0]) < 0 && xt_same_file(src, copy[0]),
         "batch refuses two jobs that write one output");
-  sprintf(args, "-b e %s %s", copy[0], copy[0]);
+  snprintf(args, sizeof args, "-b e %s %s", copy[0], copy[0]);
   CHECK(xt_run(args, log) == BLR_EXIT_USAGE && xt_file_size(blr[0]) < 0,
         "batch refuses a file named twice");
   xt_unlink(copy[0]);  xt_unlink(blr[0]);
@@ -297,22 +298,22 @@ static void t_batch(void) {
     u8 * b = slurp(src, &n);
     spew(copy[0], b, n);  xfree(b);
     xt_mkdir(od);
-    sprintf(put, "%s/%s", od, xt_batch_name(1, copy[0]));
-    sprintf(back, "%s/%s", od, copy[0]);
-    sprintf(args, "-b -o %s e %s", od, copy[0]);
+    snprintf(put, sizeof put, "%s/%s", od, xt_batch_name(1, copy[0]));
+    snprintf(back, sizeof back, "%s/%s", od, copy[0]);
+    snprintf(args, sizeof args, "-b -o %s e %s", od, copy[0]);
     CHECK(xt_run(args, log) == 0 && xt_file_size(put) > 0 &&
           xt_file_size(blr[0]) < 0,
           "batch -o writes archives to the directory");
-    sprintf(args, "-b --output-dir=%s/ d %s", od, put);
+    snprintf(args, sizeof args, "-b --output-dir=%s/ d %s", od, put);
     CHECK(xt_run(args, log) == 0 && xt_same_file(src, back),
           "batch --output-dir decodes into the directory");
-    sprintf(args, "-b -o %s e %s", od, copy[0]);
+    snprintf(args, sizeof args, "-b -o %s e %s", od, copy[0]);
     CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(put) > 0,
           "batch -o keeps an existing output");
-    sprintf(args, "-o %s e %s %s", od, copy[0], blr[0]);
+    snprintf(args, sizeof args, "-o %s e %s %s", od, copy[0], blr[0]);
     CHECK(xt_run(args, log) == BLR_EXIT_USAGE && xt_file_size(blr[0]) < 0,
           "-o without -b is a usage error");
-    sprintf(args, "-b -o %s e %s", copy[0], copy[0]);
+    snprintf(args, sizeof args, "-b -o %s e %s", copy[0], copy[0]);
     CHECK(xt_run(args, log) == BLR_EXIT_IO && xt_file_size(blr[0]) < 0,
           "-o refuses a path that is not a directory");
     xt_unlink(put);  xt_unlink(back);  xt_unlink(copy[0]);  xt_rmdir(od); }
@@ -320,7 +321,7 @@ static void t_batch(void) {
 
   spew(small, (const u8 *) "x", 1);
   { u8 b[64];  memset(b, 'x', sizeof b);  spew(large, b, sizeof b); }
-  sprintf(args, "--jobs=1 -b e %s %s", small, large);
+  snprintf(args, sizeof args, "--jobs=1 -b e %s %s", small, large);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_before(log, large, small), "batch starts larger files first");
   xt_unlink(small);  xt_unlink(large);  xt_unlink(log);
@@ -374,33 +375,33 @@ static void t_safe_output(void) {
   const char * arc2 = xt_tmp("cli2.blr"), * out = xt_tmp("cli.out");
   xt_section_begin("cli safe output");
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
-  sprintf(args, "-3 e \"%s\" \"%s\"", fx, arc);
+  snprintf(args, sizeof args, "-3 e \"%s\" \"%s\"", fx, arc);
   CHECK(xt_run_safe(args, log) == 0 && xt_file_size(arc) > 0,
         "a new output needs no -f");
   spew(arc2, (const u8 *) "keep me", 7);
-  sprintf(args, "-3 e \"%s\" \"%s\"", fx, arc2);
+  snprintf(args, sizeof args, "-3 e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run_safe(args, log) == BLR_EXIT_IO &&
         xt_file_contains(log, "use -f") && xt_file_size(arc2) == 7 &&
         xt_file_contains(arc2, "keep me"),
         "an existing output is kept without -f");
-  sprintf(args, "-f -3 e \"%s\" \"%s\"", fx, arc2);
+  snprintf(args, sizeof args, "-f -3 e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run_safe(args, log) == 0 && xt_same_file(arc, arc2),
         "-f replaces an existing output");
-  sprintf(args, "--no-mmap -f -3 e \"%s\" \"%s\"", fx, arc2);
+  snprintf(args, sizeof args, "--no-mmap -f -3 e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run_safe(args, log) == 0 && xt_same_file(arc, arc2),
         "--no-mmap -f replaces an existing output");
   spew(out, (const u8 *) "keep me", 7);
-  sprintf(args, "-f e \"%s\" \"%s\"", out, out);
+  snprintf(args, sizeof args, "-f e \"%s\" \"%s\"", out, out);
   CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(out) == 7,
         "-f never writes over the input");
-  sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "-f d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run_safe(args, log) == 0 && xt_same_file(fx, out),
         "-f d replaces an existing output");
   { sz n;
     u8 * b = slurp(arc, &n);
     spew(arc2, b, n / 2);  xfree(b); }
   spew(out, (const u8 *) "keep me", 7);
-  sprintf(args, "-f d \"%s\" \"%s\"", arc2, out);
+  snprintf(args, sizeof args, "-f d \"%s\" \"%s\"", arc2, out);
   CHECK(xt_run_safe(args, log) != 0 && xt_file_size(out) == 7 &&
         xt_file_contains(out, "keep me"),
         "a failed decode keeps the old output");
@@ -412,10 +413,10 @@ static void t_safe_output(void) {
     strcpy(ab, xt_batch_name(1, a));  strcpy(bb, xt_batch_name(1, b));
     xt_unlink(bb);
     spew(ab, (const u8 *) "keep me", 7);
-    sprintf(args, "-3 -b e %s %s", a, b);
+    snprintf(args, sizeof args, "-3 -b e %s %s", a, b);
     CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(ab) == 7 &&
           xt_file_size(bb) > 0, "batch keeps an existing output");
-    sprintf(args, "-n -f -3 -b e %s %s", a, b);
+    snprintf(args, sizeof args, "-n -f -3 -b e %s %s", a, b);
     CHECK(xt_run_safe(args, log) == 0 && xt_same_file(ab, bb),
           "batch -f replaces it");
     xt_unlink(a);  xt_unlink(b);  xt_unlink(ab);  xt_unlink(bb); }
@@ -425,13 +426,13 @@ static void t_safe_output(void) {
     sz n;
     u8 * d = slurp(fx, &n);
     memset(ln, 'L', 244);  strcpy(ln + 244, ".ogg");
-    sprintf(la, "%s.blr", ln);
+    snprintf(la, sizeof la, "%s.blr", ln);
     spew(ln, d, n);  xfree(d);  xt_unlink(la);
-    sprintf(args, "-3 e %s %s", ln, la);
+    snprintf(args, sizeof args, "-3 e %s %s", ln, la);
     CHECK(xt_run_safe(args, log) == 0 && xt_file_size(la) > 0,
           "encode a file with a name of 252 bytes");
     xt_unlink(ln);  xt_unlink(la); }
-  sprintf(args, "d \"%s\" /dev/null", arc);
+  snprintf(args, sizeof args, "d \"%s\" /dev/null", arc);
   CHECK(xt_run_safe(args, log) == 0, "/dev/null needs no -f");
   t_interrupt(xt_fixture(xt_data, "celt_st_128k.opus"), arc2);
 #endif
@@ -487,11 +488,11 @@ static void t_packet_edges(void) {
     xfree(image);  xfree(body);  xfree(b);
     for (lev = 1; lev <= 9; lev += 4) {
       int ok;
-      sprintf(args, "-%d e \"%s\" \"%s\"", lev, input, arc);
+      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, input, arc);
       ok = xt_run(args, log) == 0;
       CHECK(ok, "packet variant %d encodes at -%d", i, lev);
       if (!ok) continue;
-      sprintf(args, "d \"%s\" \"%s\"", arc, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(input, out),
             "packet variant %d is lossless at -%d", i, lev);
 
@@ -506,15 +507,15 @@ static void t_progress(void) {
   const char * fx = xt_fixture(xt_data, "noise_pink.ogg");
   char args[8192];
   xt_section_begin("progress");
-  sprintf(args, "-1 e \"%s\" \"%s\"", fx, arc);
+  snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", fx, arc);
   CHECK(xt_run(args, log) == 0, "encoding without progress");
-  sprintf(args, "-p -1 e \"%s\" \"%s\"", fx, arc2);
+  snprintf(args, sizeof args, "-p -1 e \"%s\" \"%s\"", fx, arc2);
   CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
         "progress does not change archive bytes");
   fx = xt_fixture(xt_data, "silk_speech_12k.opus");
-  sprintf(args, "--progress -1 e \"%s\" \"%s\"", fx, arc);
+  snprintf(args, sizeof args, "--progress -1 e \"%s\" \"%s\"", fx, arc);
   CHECK(xt_run(args, log) == 0, "Opus encoding with progress");
-  sprintf(args, "--progress d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "--progress d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
         "Opus decoding with progress");
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
@@ -531,7 +532,7 @@ static void t_archive_version(void) {
     const char * input = xt_fixture(xt_data, i ? "silk_speech_12k.opus"
                                                : "tiny.ogg");
     sz n;  u8 * data;
-    sprintf(args, "-1 e \"%s\" \"%s\"", input, arc);
+    snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", input, arc);
     CHECK(xt_run(args, log) == 0, "codec %d writes current format", i);
     data = slurp(arc, &n);
     cur = ARC_VERSION;
@@ -542,7 +543,7 @@ static void t_archive_version(void) {
     Fj((int) ARRAY_LEN(versions),
       v = versions[j];
       data[ARC_MAGLEN] = (u8) v;  spew(bad, data, n);
-      sprintf(args, "d \"%s\" \"%s\"", bad, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
       CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
             xt_file_contains(log, "unsupported archive version"),
             "codec %d rejects version %d", i, v));
@@ -550,14 +551,14 @@ static void t_archive_version(void) {
     { static const int kinds[] = { 0, ARC_KN, 0x80, 0xFF };
       Fj((int) ARRAY_LEN(kinds),
         data[ARC_AT_KIND] = (u8) kinds[j];  spew(bad, data, n);
-        sprintf(args, "d \"%s\" \"%s\"", bad, out);
+        snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
         CHECK(xt_run(args, log) == BLR_EXIT_REFUSED,
               "codec %d rejects archive kind %d", i, kinds[j]));
       data[ARC_AT_KIND] = ARC_KOGG; }
     { u8 cfg = data[ARC_AT_A];
       Fj(2,
         data[ARC_AT_A] = (u8) (j ? 255 : 1);  spew(bad, data, n);
-        sprintf(args, "d \"%s\" \"%s\"", bad, out);
+        snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
         CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
               xt_file_contains(log, "configuration"),
               "codec %d rejects configuration byte %d", i, data[ARC_AT_A]));
@@ -585,14 +586,14 @@ void xt_run_regress(void) {
   for (p = REGRESS; p->name; p++) {
     int rc;
     path = xt_fixture(xt_regress, p->name);
-    sprintf(args, "%s e \"%s\" \"%s\"", p->opts, path, arc);
+    snprintf(args, sizeof args, "%s e \"%s\" \"%s\"", p->opts, path, arc);
     rc = xt_run(args, log);
     CHECK(rc == p->status, "%s %s: exit %d, expected %d", p->name, p->opts, rc,
           p->status);
     if (p->msg)
       CHECK(xt_file_contains(log, p->msg), "%s: no message '%s'", p->name, p->msg);
     if (rc == BLR_EXIT_OK) {
-      sprintf(args, "d \"%s\" \"%s\"", arc, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(path, out),
             "%s %s: accepted but does not round-trip", p->name, p->opts);
     }
@@ -603,7 +604,7 @@ void xt_run_regress(void) {
                      ? ARCREG[i].msg32 : ARCREG[i].msg;
     path = xt_fixture(xt_regress, ARCREG[i].name);
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", path, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", path, out);
     CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
           xt_file_contains(log, msg) && xt_file_size(out) < 0,
           "%s is not refused with '%s'", ARCREG[i].name, msg));
@@ -619,7 +620,7 @@ static void t_damaged(void) {
   u8 * b;
   sz n, i, k;
   xt_section_begin("cli damaged archives");
-  sprintf(args, "-2 e \"%s\" \"%s\"", fx, arc);
+  snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", fx, arc);
   if (xt_run(args, log) != 0) {
     CHECK(0, "encode for the damage test");  return;
   }
@@ -630,7 +631,7 @@ static void t_damaged(void) {
     if (cut >= n) continue;
     spew(bad, b, cut);
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", bad, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
     rc = xt_run(args, log);
     CHECK(rc == BLR_EXIT_REFUSED ||
           (rc == BLR_EXIT_OK && xt_same_file(fx, out)),
@@ -643,7 +644,7 @@ static void t_damaged(void) {
     spew(bad, b, n);
     b[at] ^= 0x55;
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", bad, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
     rc = xt_run(args, log);
     CHECK((rc == BLR_EXIT_REFUSED && xt_file_size(out) < 0) ||
           (rc == BLR_EXIT_OK && xt_same_file(fx, out)),
@@ -692,7 +693,7 @@ static void t_mp3_damaged(void) {
       }
       spew(bad, d, len);
       xt_unlink(out);
-      sprintf(args, "d \"%s\" \"%s\"", bad, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
       rc = xt_run(args, log);
       CHECK((rc == BLR_EXIT_REFUSED && xt_file_size(out) < 0) ||
             (rc == BLR_EXIT_OK && xt_same_file(fx, out)),
@@ -715,8 +716,9 @@ static int piped_env(const char * env, const char * arc, const char * out,
   long rc = -1;
   FILE * f;
   xt_unlink(st);
-  sprintf(cmd, "{ %s \"%s\" d \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; } "
-               "| cat > \"%s\"", env, xt_binary, arc, log, st, out);
+  snprintf(cmd, sizeof cmd,
+           "{ %s \"%s\" d \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; } "
+           "| cat > \"%s\"", env, xt_binary, arc, log, st, out);
   if (system(cmd) == -1) return -1;
   if ((f = fopen(st, "r"))) {
     if (fscanf(f, "%ld", &rc) != 1) rc = -1;
@@ -745,9 +747,9 @@ static void special_ok(const char * in, const char * what, int scratch) {
   char args[8192], env[4200], dir[4096];
   const char * arc = xt_tmp("sp.blr"), * out = xt_tmp("sp.out");
   const char * log = xt_tmp("sp.log"), * td = xt_tmp("sp.dir"), * sl;
-  sprintf(args, "-2 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", in, arc);
   if (xt_run(args, log)) { CHECK(0, "%s: encodes", what);  return; }
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
         "%s: decodes to a file", what);
   strcpy(dir, out);
@@ -755,17 +757,17 @@ static void special_ok(const char * in, const char * what, int scratch) {
   if (sl) dir[sl - dir] = 0;
   else strcpy(dir, ".");
   CHECK(!scratch_left(dir), "%s: no scratch file beside the output", what);
-  sprintf(args, "d \"%s\" /dev/null", arc);
+  snprintf(args, sizeof args, "d \"%s\" /dev/null", arc);
   CHECK(xt_run(args, log) == 0, "%s: decodes to /dev/null", what);
   xt_mkdir(td);
-  sprintf(env, "TMPDIR=\"%s\"", td);
+  snprintf(env, sizeof env, "TMPDIR=\"%s\"", td);
   xt_unlink(out);
   CHECK(piped_env(env, arc, out, log) == 0 && xt_same_file(in, out),
         "%s: decodes through a pipe", what);
   CHECK(!scratch_left(td), "%s: no scratch file left in TMPDIR", what);
   xt_rmdir(td);
   if (!scratch) {
-    sprintf(env, "TMPDIR=\"%s\"", td);
+    snprintf(env, sizeof env, "TMPDIR=\"%s\"", td);
     xt_unlink(out);
     CHECK(piped_env(env, arc, out, log) == 0 && xt_same_file(in, out),
           "%s: decodes through a pipe with no temporary directory", what);
@@ -785,25 +787,30 @@ static void stdout_alias(const char * in) {
   u8 * a, * b;
   sz n, m;
   int k;
-  sprintf(cmd, "\"%s\" -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary, in, arc, log);
+  snprintf(cmd, sizeof cmd, "\"%s\" -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary,
+           in, arc, log);
   if (shell_rc(cmd)) { CHECK(0, "encode for /dev/stdout");  return; }
-  sprintf(cmd, "{ \"%s\" -2 e \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; "
-               "} | cat > \"%s\"", xt_binary, in, log, out, arc2);
+  snprintf(cmd, sizeof cmd,
+           "{ \"%s\" -2 e \"%s\" /dev/stdout 2> \"%s\"; echo $? > \"%s\"; "
+           "} | cat > \"%s\"", xt_binary, in, log, out, arc2);
   k = shell_rc(cmd);
   a = slurp(out, &n);
   CHECK(!k && a && n >= 2 && a[0] == '0' && a[1] == '\n' &&
         xt_same_file(arc, arc2), "an encode writes its archive through a pipe");
   xfree(a);
   xt_unlink(arc2);
-  sprintf(cmd, "\"%s\" -2 e \"%s\" /dev/stdout > \"%s\"", xt_binary, in,
-          arc2);
+  snprintf(cmd, sizeof cmd, "\"%s\" -2 e \"%s\" /dev/stdout > \"%s\"",
+           xt_binary, in,
+           arc2);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
         "an encode to /dev/stdout redirected to a file");
-  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout > \"%s\"", xt_binary, arc, out);
+  snprintf(cmd, sizeof cmd, "\"%s\" d \"%s\" /dev/stdout > \"%s\"", xt_binary,
+           arc, out);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
         "a decode to /dev/stdout redirected to a file");
   spew(out, (const u8 *) "head", 4);
-  sprintf(cmd, "\"%s\" d \"%s\" /dev/stdout >> \"%s\"", xt_binary, arc, out);
+  snprintf(cmd, sizeof cmd, "\"%s\" d \"%s\" /dev/stdout >> \"%s\"", xt_binary,
+           arc, out);
   k = shell_rc(cmd);
   a = slurp(out, &n);  b = slurp(in, &m);
   CHECK(!k && a && b && n == m + 4 && !memcmp(a, "head", 4) &&
@@ -828,35 +835,42 @@ static void std_paths(const char * in) {
   const char * arc = xt_tmp("sd.blr"), * arc2 = xt_tmp("sd2.blr");
   const char * out = xt_tmp("sd.out"), * log = xt_tmp("sd.log");
   const char * td = xt_tmp("sd.dir");
-  sprintf(cmd, "\"%s\" -n -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary, in, arc,
-          log);
+  snprintf(cmd, sizeof cmd, "\"%s\" -n -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary,
+           in, arc,
+           log);
   if (shell_rc(cmd)) { CHECK(0, "encode for stdin");  return; }
   xt_mkdir(td);
-  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" -2 e - \"%s\" 2> \"%s\"", in,
-          td, xt_binary, arc2, log);
+  snprintf(cmd, sizeof cmd,
+           "cat \"%s\" | TMPDIR=\"%s\" \"%s\" -2 e - \"%s\" 2> \"%s\"", in,
+           td, xt_binary, arc2, log);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
         "an encode reads a pipe on stdin");
   CHECK(!dir_files(td), "reading stdin leaves no temporary file");
   xt_unlink(arc2);
-  sprintf(cmd, "\"%s\" -n -2 e \"%s\" - > \"%s\" 2> \"%s\"", xt_binary, in,
-          arc2, log);
+  snprintf(cmd, sizeof cmd, "\"%s\" -n -2 e \"%s\" - > \"%s\" 2> \"%s\"",
+           xt_binary, in,
+           arc2, log);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
         "an encode to - writes stdout");
   xt_unlink(out);
-  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" d - - 2> \"%s\" | cat > \"%s\"",
-          arc, td, xt_binary, log, out);
+  snprintf(cmd, sizeof cmd,
+           "cat \"%s\" | TMPDIR=\"%s\" \"%s\" d - - 2> \"%s\" | cat > \"%s\"",
+           arc, td, xt_binary, log, out);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
         "a decode reads stdin and writes stdout");
   xt_unlink(out);
-  sprintf(cmd, "\"%s\" d - \"%s\" < \"%s\" 2> \"%s\"", xt_binary, out, arc,
-          log);
+  snprintf(cmd, sizeof cmd, "\"%s\" d - \"%s\" < \"%s\" 2> \"%s\"", xt_binary,
+           out, arc,
+           log);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
         "a decode reads a file on stdin");
-  sprintf(cmd, "printf 'junk' | TMPDIR=\"%s\" \"%s\" d - \"%s.x\" 2> \"%s\"", td,
-          xt_binary, out, log);
+  snprintf(cmd, sizeof cmd,
+           "printf 'junk' | TMPDIR=\"%s\" \"%s\" d - \"%s.x\" 2> \"%s\"", td,
+           xt_binary, out, log);
   CHECK(shell_rc(cmd) == BLR_EXIT_REFUSED && !dir_files(td),
         "junk on stdin is refused and leaves no temporary file");
-  sprintf(cmd, "\"%s\" -b e - < \"%s\" 2> \"%s\"", xt_binary, in, log);
+  snprintf(cmd, sizeof cmd, "\"%s\" -b e - < \"%s\" 2> \"%s\"", xt_binary, in,
+           log);
   CHECK(shell_rc(cmd) == BLR_EXIT_USAGE, "- is refused in batch mode");
   xt_rmdir(td);
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
@@ -868,7 +882,7 @@ static void reader_quits(const char * in) {
   const char * arc = xt_tmp("rq.blr"), * log = xt_tmp("rq.log"), * td = xt_tmp("rq.dir");
   int fd[2], st = 0, i, done = 0;
   pid_t p;
-  sprintf(args, "-2 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", in, arc);
   if (xt_run(args, log) || pipe(fd)) { CHECK(0, "a pipe and an archive");  return; }
   xt_mkdir(td);
   fflush(stdout);  fflush(stderr);
@@ -916,20 +930,20 @@ static void t_checksum(void) {
   xt_section_begin("cli checksums");
   Fk((int) ARRAY_LEN(FX),
     const char * fx = xt_fixture(xt_data, FX[k]);
-    sprintf(args, "%s e \"%s\" \"%s\"", LEV[k], fx, arc);
+    snprintf(args, sizeof args, "%s e \"%s\" \"%s\"", LEV[k], fx, arc);
     if (xt_run(args, log)) { CHECK(0, "%s: encode", FX[k]);  continue; }
     a = slurp(arc, &n);  b = slurp(fx, &m);
     at = sum_at(a, n);
     CHECK(at && n >= at + 4 && rd32le(a + at) == crc32c(0, b, m),
           "%s: the archive records the CRC-32C of the file", FX[k]);
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
     CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out), "%s: decodes",
           FX[k]);
     if (at) {
       a[at + 1] ^= 0x20;  spew(bad, a, n);  a[at + 1] ^= 0x20;
       xt_unlink(out);
-      sprintf(args, "d \"%s\" \"%s\"", bad, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
       CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
             xt_file_contains(log, "checksum mismatch") &&
             xt_file_size(out) < 0,
@@ -941,12 +955,12 @@ static void t_checksum(void) {
   memcpy(b, "ID3\003\000\000\000\000\000\000", 10);
   for (i = 10; i < 8192; i++) b[i] = (u8) xt_next(&r, 256);
   spew(raw, b, 8192);
-  sprintf(args, "-1 e \"%s\" \"%s\"", raw, arc);
+  snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", raw, arc);
   if (!xt_run(args, log)) {
     a = slurp(arc, &n);
     a[n / 2] ^= 0x01;  spew(bad, a, n);
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", bad, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
     CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
           xt_file_contains(log, "checksum mismatch") && xt_file_size(out) < 0,
           "a flipped stored byte is refused and leaves no output");
@@ -964,21 +978,23 @@ static void t_checksum(void) {
   } else CHECK(0, "encode of stored MP3 bytes");
   xfree(b);
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
-  sprintf(args, "-1 e \"%s\" \"%s\"", xt_fixture(xt_data, "lsf22_mono.mp3"), arc);
+  snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"",
+           xt_fixture(xt_data, "lsf22_mono.mp3"), arc);
   CHECK(xt_run(args, log) == 0 && piped(arc, out, log) == 0 &&
         xt_same_file(xt_fixture(xt_data, "lsf22_mono.mp3"), out),
         "an MP3 archive decodes through a pipe");
   Fi(2,
-    sprintf(args, "-1 e \"%s\" \"%s\"",
-            xt_fixture(xt_data, i ? "silence_st_64k.opus" : "chain3.ogg"), arc);
+    snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"",
+             xt_fixture(xt_data, i ? "silence_st_64k.opus" : "chain3.ogg"),
+             arc);
     if (xt_run(args, log)) { CHECK(0, "encode for /dev/null");  continue; }
-    sprintf(args, "d \"%s\" /dev/null", arc);
+    snprintf(args, sizeof args, "d \"%s\" /dev/null", arc);
     CHECK(xt_run(args, log) == 0, "%s archive decodes to /dev/null",
           i ? "an Opus" : "a Vorbis");
     a = slurp(arc, &n);
     at = sum_at(a, n);
     a[at] ^= 0x01;  spew(bad, a, n);  xfree(a);
-    sprintf(args, "d \"%s\" /dev/null", bad);
+    snprintf(args, sizeof args, "d \"%s\" /dev/null", bad);
     CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
           xt_file_contains(log, "checksum mismatch") &&
           xt_file_size("/dev/null") >= 0,
@@ -991,14 +1007,16 @@ static void t_checksum(void) {
     strcpy(copy[i], xt_tmp(BT[i]));
     strcpy(blr[i], xt_batch_name(1, copy[i]));
     b = slurp(fx, &n);  spew(copy[i], b, n);  xfree(b));
-  sprintf(args, "-1 -b e \"%s\" \"%s\" \"%s\"", copy[0], copy[1], copy[2]);
+  snprintf(args, sizeof args, "-1 -b e \"%s\" \"%s\" \"%s\"", copy[0], copy[1],
+           copy[2]);
   CHECK(xt_run(args, log) == 0, "batch encode");
   a = slurp(blr[1], &n);
   at = sum_at(a, n);
   if (at) a[at + 3] ^= 0x80;
   spew(blr[1], a, n);  xfree(a);
   Fi(3, xt_unlink(copy[i]));
-  sprintf(args, "-b d \"%s\" \"%s\" \"%s\"", blr[0], blr[1], blr[2]);
+  snprintf(args, sizeof args, "-b d \"%s\" \"%s\" \"%s\"", blr[0], blr[1],
+           blr[2]);
   ok = xt_run(args, log) == BLR_EXIT_REFUSED &&
        xt_file_contains(log, "1 of 3 failed") &&
        xt_file_contains(log, "checksum mismatch") && xt_file_size(copy[1]) < 0;
@@ -1016,9 +1034,9 @@ static int mp3_block(const char * arc, int c, int make) {
   char p[4096];
   int k, bad = 0;
   for (k = -1; k < 10; k++) {
-    sprintf(p, ".%s.blr-tmp", arc);
-    if (k < 0) sprintf(p + strlen(p), ".b%c", c);
-    else sprintf(p + strlen(p), ".b%c%d", c, k);
+    snprintf(p, sizeof p, ".%s.blr-tmp", arc);
+    if (k < 0) snprintf(p + strlen(p), sizeof p - strlen(p), ".b%c", c);
+    else snprintf(p + strlen(p), sizeof p - strlen(p), ".b%c%d", c, k);
     if (make) bad |= xt_mkdir(p) != 0;
     else xt_rmdir(p);
   }
@@ -1038,7 +1056,8 @@ static void t_mp3_leftovers(void) {
   xt_unlink(arc);
   CHECK(!mp3_block(arc, 'q', 1),
         "directories that block the second trial's archive");
-  sprintf(args, "-2 e \"%s\" \"%s\"", xt_fixture(xt_data, "cbr128_tags.mp3"), arc);
+  snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"",
+           xt_fixture(xt_data, "cbr128_tags.mp3"), arc);
   rc = xt_run(args, log);
   CHECK(rc == BLR_EXIT_OK && xt_file_size(arc) > 0,
         "a small second trial needs no file beside the output: exit %d", rc);
@@ -1050,7 +1069,7 @@ static void t_mp3_leftovers(void) {
   xt_unlink(arc);
   CHECK(!mp3_block(arc, 'f', 1),
         "directories that block the fallback's archive");
-  sprintf(args, "-4 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-4 e \"%s\" \"%s\"", in, arc);
   rc = xt_run(args, log);
   CHECK(rc == BLR_EXIT_OK && xt_file_size(arc) > 0,
         "a small fallback needs no file beside the output: exit %d", rc);
@@ -1134,10 +1153,10 @@ static void t_constructed(void) {
   p.type = (u8) (p.type & ~4);
   ob_page(&o, &p, b + last + OGG_HDRMIN + p.nseg);
   spew(in, o.b, o.n);
-  sprintf(args, "e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", in, arc);
   CHECK(xt_run(args, log) == 0,
         "a file without an end-of-stream page encodes");
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
         "a file without an end-of-stream page round-trips");
   xfree(o.b);
@@ -1146,9 +1165,9 @@ static void t_constructed(void) {
   merged_link(&o, b, n, 0, 0x1000);
   merged_link(&o, b, n, 2, 0x1001);
   spew(in, o.b, o.n);
-  sprintf(args, "-3 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-3 e \"%s\" \"%s\"", in, arc);
   CHECK(xt_run(args, log) == 0, "a merged header page encodes");
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
         "a chain with merged header pages round-trips");
   xfree(o.b);
@@ -1182,10 +1201,10 @@ static void t_constructed(void) {
       ob_page(&o, &p, src);
     }
     spew(in, o.b, o.n);
-    sprintf(args, "-5 e \"%s\" \"%s\"", in, arc);
+    snprintf(args, sizeof args, "-5 e \"%s\" \"%s\"", in, arc);
     CHECK(inserted && xt_run(args, log) == 0,
           "padded continuation with %d-byte closure encodes", i);
-    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
     CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
           "padded continuation with %d-byte closure is lossless", i);
     xfree(o.b);  xfree(body);  xfree(pad));
@@ -1214,7 +1233,7 @@ static void t_recorded_length(void) {
       ob_page(&o, &p, b + at + OGG_HDRMIN + p.nseg);
     });
   spew(in, o.b, o.n);
-  sprintf(args, "-17 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-17 e \"%s\" \"%s\"", in, arc);
   if (xt_run(args, log)) { CHECK(0, "64 copies of a link encode");  goto done; }
   a = slurp(arc, &an);
   len = (sz) rd64le(a + ARC_AT_SIZE);
@@ -1222,7 +1241,7 @@ static void t_recorded_length(void) {
   CHECK(an < 2 * n, "the copies are replayed");
   put_length(a, 2 * n);  spew(bad, a, an);
   xt_unlink(out);
-  sprintf(args, "d \"%s\" \"%s\"", bad, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "exceeds the recorded length") &&
         xt_file_size(out) < 0,
@@ -1270,9 +1289,9 @@ static void t_cut_links(void) {
     if (i) ob_put(&o, b, nb);
     ob_put(&o, a, a3);
     spew(in, o.b, o.n);
-    sprintf(args, "-4 e \"%s\" \"%s\"", in, dst);
+    snprintf(args, sizeof args, "-4 e \"%s\" \"%s\"", in, dst);
     CHECK(xt_run(args, log) == 0, "cut-link chain %d encodes", i);
-    sprintf(args, "d \"%s\" \"%s\"", dst, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", dst, out);
     CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
           "cut-link chain %d round-trips", i);
     xfree(o.b));
@@ -1288,7 +1307,7 @@ static void t_cut_links(void) {
     p.np = 1;  ob_page(&o, &p, body); }
   ob_put(&o, a + a2, a3 - a2);
   spew(in, o.b, o.n);
-  sprintf(args, "e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", in, arc);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
         xt_file_contains(log, "audio before the setup header"),
         "audio before the setup header is refused");
@@ -1323,7 +1342,7 @@ static int odd_rt(const char * in, const char * what, int gaps) {
   sz n;
   u8 * a;
   xt_unlink(arc);  xt_unlink(out);
-  sprintf(args, "e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "e \"%s\" \"%s\"", in, arc);
   if (xt_run(args, log)) {
     CHECK(xt_file_size(arc) < 0, "%s: a refused encode leaves its output", what);
     xt_unlink(log);
@@ -1335,7 +1354,7 @@ static int odd_rt(const char * in, const char * what, int gaps) {
         "%s: archive flags %d, %s gaps", what,
         n >= ARC_HDRMIN ? a[ARC_AT_B] : -1, gaps ? "with" : "without");
   xfree(a);
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   ok = xt_run(args, log) == 0 && xt_same_file(in, out);
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
   return ok;
@@ -1507,7 +1526,7 @@ static void t_codec_choices(void) {
     }
     for (lev = 1; lev <= 9; lev += 4) {
       int ok;
-      sprintf(args, "-%d e \"%s\" \"%s\"", lev, input, arc);
+      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, input, arc);
       ok = xt_run(args, log) == 0;
       CHECK(ok, "valid codec variant %d encodes at -%d", variant, lev);
       if (!ok) continue;
@@ -1522,7 +1541,7 @@ static void t_codec_choices(void) {
               "floor variant %d compresses repeated exceptional packets at -%d",
               variant, lev);
       }
-      sprintf(args, "d \"%s\" \"%s\"", arc, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(input, out),
             "valid codec variant %d is lossless at -%d", variant, lev);
     }
@@ -1573,21 +1592,21 @@ static void t_opus_lengths(void) {
     CHECK(k > 16, "%s: %d packets resized", NAMES[f], k);
     spew(in, o.b, o.n);  xfree(o.b);  xfree(body);  xfree(b);
     for (lev = 2; lev <= 20; lev += 6) {
-      sprintf(args, "-%d e \"%s\" \"%s\"", lev, in, arc);
+      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, in, arc);
       CHECK(xt_run(args, log) == 0, "resized %s encodes at -%d", NAMES[f], lev);
-      sprintf(args, "d \"%s\" \"%s\"", arc, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
             "resized %s is lossless at -%d", NAMES[f], lev);
     }
     for (lev = 8; lev <= 20; lev += 6) {
-      sprintf(args, "-%d e \"%s\" \"%s\"", lev, in, arc);
+      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, in, arc);
       CHECK(xt_run(args, log) == 0, "resized %s encodes at -%d", NAMES[f], lev);
       b = slurp(arc, &n);
       for (at = 64; at < n; at += n / 24 + 1) {
         int rc;
         b[at] ^= 0x55;
         spew(arc, b, n);
-        sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+        snprintf(args, sizeof args, "-f d \"%s\" \"%s\"", arc, out);
         rc = xt_run(args, log);
         CHECK(rc == BLR_EXIT_OK || rc == BLR_EXIT_REFUSED,
               "%s archive at -%d, byte %lu flipped: exit %d", NAMES[f], lev,
@@ -1632,12 +1651,12 @@ static void t_opus_repeat(void) {
     CHECK(k > 16, "%s: %d packets", NAMES[f], k);
     spew(in, o.b, o.n);  xfree(o.b);  xfree(body);  xfree(b);
     for (lev = 17; lev <= 20; lev += 3) {
-      sprintf(args, "-%d e \"%s\" \"%s\"", lev, one, arc);
+      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, one, arc);
       CHECK(xt_run(args, log) == 0, "%s encodes at -%d", NAMES[f], lev);
       xfree(slurp(arc, &single));
-      sprintf(args, "-%d -f e \"%s\" \"%s\"", lev, in, arc);
+      snprintf(args, sizeof args, "-%d -f e \"%s\" \"%s\"", lev, in, arc);
       CHECK(xt_run(args, log) == 0, "repeated %s encodes at -%d", NAMES[f], lev);
-      sprintf(args, "-f d \"%s\" \"%s\"", arc, out);
+      snprintf(args, sizeof args, "-f d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
             "repeated %s is lossless at -%d", NAMES[f], lev);
       b = slurp(arc, &n);
@@ -1674,14 +1693,15 @@ static void t_levels(void) {
   Fi(8,
     const char * in = xt_fixture(xt_data, NAMES[i]);
     for (lev = 1; lev <= 20; lev++) {
-      sprintf(args, "-%d e \"%s\" \"%s\"", lev, in, arc);
+      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, in, arc);
       CHECK(xt_run(args, log) == 0, "%s encodes at -%d", NAMES[i], lev);
-      sprintf(args, "d \"%s\" \"%s\"", arc, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
             "%s is lossless at -%d", NAMES[i], lev);
     });
   Fi(4,
-    sprintf(args, "%s e \"%s\" \"%s\"", BAD[i], xt_fixture(xt_data, NAMES[0]), arc);
+    snprintf(args, sizeof args, "%s e \"%s\" \"%s\"", BAD[i],
+             xt_fixture(xt_data, NAMES[0]), arc);
     CHECK(xt_run(args, log) == BLR_EXIT_USAGE, "%s is a usage error", BAD[i]));
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
@@ -1714,7 +1734,7 @@ static int rt_kind(const char * in, const char * lev, long * size) {
   const char * out = xt_tmp("rob.out");
   int k;
   xt_unlink(arc);  xt_unlink(out);
-  sprintf(args, "%s e \"%s\" \"%s\"", lev, in, arc);
+  snprintf(args, sizeof args, "%s e \"%s\" \"%s\"", lev, in, arc);
   if (xt_run(args, log)) {
     k = xt_file_size(arc) < 0 ? -1 : -2;
     xt_unlink(log);  xt_unlink(arc);
@@ -1722,7 +1742,7 @@ static int rt_kind(const char * in, const char * lev, long * size) {
   }
   k = kind_of(arc);
   if (size) *size = xt_file_size(arc);
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   if (xt_run(args, log) || !xt_same_file(in, out)) k = -2;
   xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
   return k;
@@ -2281,7 +2301,7 @@ static void t_details(void) {
   if (chmod(in, 0640) || utime(in, &u) || stat(in, &st)) {
     CHECK(0, "set the time and mode of a file");  return;
   }
-  sprintf(args, "-1 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", in, arc);
   CHECK(xt_run(args, log) == 0, "a file with details encodes");
   a = slurp(arc, &n);
   CHECK(!arc_head_get(a, n, &h) && h.meta.has == FM_ALL &&
@@ -2291,24 +2311,24 @@ static void t_details(void) {
   CHECK(mtime_is(arc, 1234567890, 0640),
         "the archive file takes the time and mode of the input");
   u.actime = u.modtime = 1000000000;  utime(arc, &u);
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out) &&
         mtime_is(out, 1234567890, 0640),
         "decoding restores the stored time and mode");
   xt_unlink(out);
-  sprintf(args, "-n d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "-n d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && !mtime_is(out, 1234567890, 0),
         "-n does not restore the details");
   if (getuid()) {
     wr32le(a + h.len - 8, 0);  wr32le(a + h.len - 12, 04755);
     spew(arc, a, n);
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
     CHECK(xt_run(args, log) == 0 && mtime_is(out, 1234567890, 0755),
           "set-user-ID is dropped when the owner cannot be restored");
   }
   xfree(a);
-  sprintf(args, "-n -f -1 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-n -f -1 e \"%s\" \"%s\"", in, arc);
   CHECK(xt_run(args, log) == 0, "an encode with -n");
   a = slurp(arc, &n);
   CHECK(!arc_head_get(a, n, &h) && !h.meta.has && h.len == ARC_HDRMIN,
@@ -2316,7 +2336,7 @@ static void t_details(void) {
   xfree(a);
   u.actime = u.modtime = 1000000000;  utime(arc, &u);
   xt_unlink(out);
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && mtime_is(out, 1000000000, 0),
         "without stored details the output takes the time of the archive");
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
@@ -2346,13 +2366,13 @@ static void t_stored(void) {
   ob_page(&o, &p, tags);
   ob_put(&o, op + at[2], at[3] - at[2]);
   spew(in, o.b, o.n);
-  sprintf(args, "-8 e \"%s\" \"%s\"", in, arc);
+  snprintf(args, sizeof args, "-8 e \"%s\" \"%s\"", in, arc);
   { int rc = xt_run(args, log), k = rc ? -1 : kind_of(arc);
     CHECK(!rc && k >> 8 == ARC_KSTORE &&
           xt_file_size(arc) == (long) o.n + hlen_of(arc),
           "an Opus file of random comments is stored: kind %d, %ld bytes of %lu",
           k, xt_file_size(arc), (unsigned long) o.n); }
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
         "a stored file expands");
 #ifdef XT_POSIX
@@ -2367,7 +2387,8 @@ static void t_stored(void) {
   spew(arc, a, m - 1);
   CHECK(xt_run(args, log) == BLR_EXIT_REFUSED && xt_file_size(out) < 0,
         "a cut stored file is refused");
-  sprintf(args, "-8 e \"%s\" \"%s\"", xt_fixture(xt_data, "lowbr.ogg"), arc);
+  snprintf(args, sizeof args, "-8 e \"%s\" \"%s\"",
+           xt_fixture(xt_data, "lowbr.ogg"), arc);
   { int rc = xt_run(args, log);
     CHECK(!rc && kind_of(arc) >> 8 == ARC_KOGG, "a file that shrinks is not stored"); }
   xfree(a);  xfree(op);  xfree(tags);  xfree(o.b);
@@ -2387,14 +2408,14 @@ static void t_verify(void) {
   Fi((int) ARRAY_LEN(NAMES),
     const char * in = xt_fixture(xt_data, NAMES[i]);
     xt_unlink(ref);
-    sprintf(args, "-2 e \"%s\" \"%s\"", in, ref);
+    snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", in, ref);
     CHECK(xt_run(args, log) == 0, "%s encodes", NAMES[i]);
     xt_unlink(arc);
-    sprintf(args, "--verify -2 e \"%s\" \"%s\"", in, arc);
+    snprintf(args, sizeof args, "--verify -2 e \"%s\" \"%s\"", in, arc);
     CHECK(xt_run(args, log) == 0 && xt_same_file(arc, ref),
           "%s: --verify passes and writes the same archive", NAMES[i]));
   xt_unlink(arc);
-  sprintf(args, "--verify d \"%s\" \"%s\"", ref, arc);
+  snprintf(args, sizeof args, "--verify d \"%s\" \"%s\"", ref, arc);
   CHECK(xt_run(args, log) == 0, "--verify is accepted on decode");
   xt_unlink(arc);  xt_unlink(ref);  xt_unlink(log);
 }
@@ -2414,14 +2435,14 @@ static void t_matroska(void) {
     u8 * b;
     sz n;
     xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
-    sprintf(args, "-2 e \"%s\" \"%s\"", fx, arc);
+    snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", fx, arc);
     if (xt_run(args, log)) { CHECK(0, "%s encodes", NAMES[i]);  continue; }
     CHECK(xt_file_size(arc) < xt_file_size(fx), "%s: the archive is smaller",
           NAMES[i]);
-    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
     CHECK(xt_run(args, log) == 0 && xt_same_file(fx, out),
           "%s round-trips", NAMES[i]);
-    sprintf(args, "--verify -2 e \"%s\" \"%s\"", fx, arc2);
+    snprintf(args, sizeof args, "--verify -2 e \"%s\" \"%s\"", fx, arc2);
     CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
           "%s: --verify passes and the archive is the same", NAMES[i]);
     b = slurp(fx, &n);
@@ -2433,10 +2454,10 @@ static void t_matroska(void) {
       spew(bad, b, cut);
       if (k >= 3 && at < n) b[at] ^= 0x21;
       xt_unlink(arc2);  xt_unlink(out);
-      sprintf(args, "-1 e \"%s\" \"%s\"", bad, arc2);
+      snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", bad, arc2);
       rc = xt_run(args, log);
       if (rc == 0) {
-        sprintf(args, "d \"%s\" \"%s\"", arc2, out);
+        snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc2, out);
         CHECK(xt_run(args, log) == 0 && xt_same_file(bad, out),
               "%s damaged (%d) round-trips", NAMES[i], k);
       } else CHECK(rc == BLR_EXIT_REFUSED, "%s damaged (%d): exit %d",
@@ -2450,7 +2471,7 @@ static void t_matroska(void) {
       if (k < 2) spew(bad, b, k ? n - 1 : n / 2);
       else { b[at] ^= 0x10;  spew(bad, b, n);  b[at] ^= 0x10; }
       xt_unlink(out);
-      sprintf(args, "d \"%s\" \"%s\"", bad, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
       rc = xt_run(args, log);
       CHECK((rc == BLR_EXIT_REFUSED && xt_file_size(out) < 0) ||
             (rc == 0 && xt_same_file(fx, out)),
@@ -2467,7 +2488,7 @@ static void t_matroska(void) {
     spew(bad, b, n);
     xfree(b);
     xt_unlink(arc2);
-    sprintf(args, "e \"%s\" \"%s\"", bad, arc2);
+    snprintf(args, sizeof args, "e \"%s\" \"%s\"", bad, arc2);
     CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
           xt_file_contains(log, "no Vorbis or Opus track"),
           "a Matroska file without a Vorbis or Opus track is refused");
@@ -2536,13 +2557,13 @@ static void t_matroska_long(void) {
   memcpy(f + k, TAIL, sizeof TAIL);  k += sizeof TAIL;
   spew(big, f, k);
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);
-  sprintf(args, "-1 e \"%s\" \"%s\"", big, arc);
+  snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", big, arc);
   CHECK(xt_run(args, log) == 0, "a long Matroska file encodes");
   CHECK(mkv_pieces(arc) >= 2, "it is coded in pieces (%d)", mkv_pieces(arc));
-  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
   CHECK(xt_run(args, log) == 0 && xt_same_file(big, out),
         "it round-trips");
-  sprintf(args, "--verify -1 e \"%s\" \"%s\"", big, arc2);
+  snprintf(args, sizeof args, "--verify -1 e \"%s\" \"%s\"", big, arc2);
   CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
         "--verify passes and the archive is the same");
   {
@@ -2553,9 +2574,9 @@ static void t_matroska_long(void) {
     for (r = 0; r < 3; r++) {
       spew(cut, f, cuts[r]);
       xt_unlink(arc2);  xt_unlink(out);
-      sprintf(args, "-1 e \"%s\" \"%s\"", cut, arc2);
+      snprintf(args, sizeof args, "-1 e \"%s\" \"%s\"", cut, arc2);
       CHECK(xt_run(args, log) == 0, "a cut long file (%d) encodes", (int) r);
-      sprintf(args, "d \"%s\" \"%s\"", arc2, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc2, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(cut, out),
             "a cut long file (%d) round-trips", (int) r);
     }

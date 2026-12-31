@@ -537,7 +537,7 @@ void xt_run_golden(void) {
     }
     strcpy(arc, xt_fixture(dir, e[i].name));
     xt_unlink(out);
-    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    snprintf(args, sizeof args, "d \"%s\" \"%s\"", arc, out);
     CHECK(xt_run(args, log) == 0 && xt_same_file(in, out), "%s decodes to %s",
           e[i].name, e[i].src);
     CHECK(!ids_of(arc, &s), "%s: cannot read its configuration ids", e[i].name);
@@ -592,7 +592,7 @@ static int keep(gw * w, const char * name, const char * src, const char * in,
   sz n;
   u8 * b;
   xt_unlink(w->out);
-  sprintf(args, "d \"%s\" \"%s\"", w->arc, w->out);
+  snprintf(args, sizeof args, "d \"%s\" \"%s\"", w->arc, w->out);
   if (xt_run(args, w->log) || !xt_same_file(in, w->out)) {
     fprintf(stderr, "t_suite: %s does not decode to %s\n", name, src);
     return 1;
@@ -628,7 +628,7 @@ static int write_fill(gw * w, const gids * exp, const char * gin) {
       bad = 1;  continue;
     }
     j.tag = t;  j.id = id;  j.in = src_path(FILL[k].in, gin);  j.out = w->arc;
-    sprintf(name, "%s%d.blr", FILL[k].pre, id);
+    snprintf(name, sizeof name, "%s%d.blr", FILL[k].pre, id);
     if (gop(fill_body, &j) || ids_of(w->arc, &s) || !gid_has(&s, x) ||
         keep(w, name, FILL[k].in, j.in, &s)) {
       fprintf(stderr, "t_suite: cannot write %s\n", name);
@@ -644,7 +644,7 @@ static int write_src(gw * w, const char * src, int mode, int lo, int hi,
   int l, k, ns = 0, fresh;
   strcpy(in, src_path(src, gin));
   for (l = lo; l <= hi; l++) {
-    sprintf(args, "-n -%d e \"%s\" \"%s\"", l, in, w->arc);
+    snprintf(args, sizeof args, "-n -%d e \"%s\" \"%s\"", l, in, w->arc);
     if (xt_run(args, w->log) || ids_of(w->arc, &s)) {
       fprintf(stderr, "t_suite: %s -%d does not encode\n", src, l);
       return 1;
@@ -654,7 +654,7 @@ static int write_src(gw * w, const char * src, int mode, int lo, int hi,
       Fk(ns, if (seen[k].n == s.n && !gid_new(seen + k, &s)) fresh = 0);
       if (fresh) seen[ns++] = s;
     }
-    sprintf(name, "%s.%02d.blr", src, l);
+    snprintf(name, sizeof name, "%s.%02d.blr", src, l);
     if (fresh && keep(w, name, src, in, &s)) return 1;
   }
   return 0;

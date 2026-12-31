@@ -74,10 +74,10 @@ void prof_open(const char * dir) {
   if (blr_mkdir(dir) && errno != EEXIST)
     FATAL_CODE(BLR_EXIT_IO, "prof: cannot create %s", dir);
   Fi(S_N,
-    sprintf(path, "%s/%s", dir, FILEN[i]);
+    snprintf(path, sizeof path, "%s/%s", dir, FILEN[i]);
     dump[i] = fopen(path, "wb");
     if (!dump[i]) FATAL_CODE(BLR_EXIT_IO, "prof: cannot write %s", path));
-  sprintf(path, "%s/MANIFEST", dir);
+  snprintf(path, sizeof path, "%s/MANIFEST", dir);
   { FILE * f = fopen(path, "w");
     if (!f) FATAL_CODE(BLR_EXIT_IO, "prof: cannot write %s", path);
     if (fprintf(f, "balrogg stream dumps. "

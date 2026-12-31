@@ -722,7 +722,8 @@ const char * bf_tmpdir(sz * n) {
 }
 
 static char * temp_new(const char * dir, sz dn, const char * seed) {
-  char * t = xmalloc(dn + 32);
+  sz cap = dn + 32;
+  char * t = xmalloc(cap);
   unsigned long k = (unsigned long) (size_t) &t * 2654435761UL;
   int i, r = -1;
   for (; *seed; seed++) k = (k ^ (unsigned char) *seed) * 16777619UL;
@@ -736,9 +737,9 @@ static char * temp_new(const char * dir, sz dn, const char * seed) {
   for (i = 0; i < 64; i++) {
     k = k * 1103515245UL + 12345;
 #if defined(BLR_DOS)
-    sprintf(t + dn, "blr%05lu.tmp", (k >> 8) % 100000);
+    snprintf(t + dn, cap - dn, "blr%05lu.tmp", (k >> 8) % 100000);
 #else
-    sprintf(t + dn, ".balrogg-%06lx.tmp", (k >> 8) & 0xFFFFFF);
+    snprintf(t + dn, cap - dn, ".balrogg-%06lx.tmp", (k >> 8) & 0xFFFFFF);
 #endif
     if ((r = bf_create_new(t)) != 0) break;
   }

@@ -336,7 +336,7 @@ static void t_refused(void) {
   Fi(VB_N,
     int rc, want = i == VB_NONE ? BLR_EXIT_OK : BLR_EXIT_REFUSED;
     make(in, CASES + (i >= VB_WRAP0 ? VG_WRAPSET : 0), i);
-    sprintf(args, "-8 e \"%s\" \"%s\"", in, arc);
+    snprintf(args, sizeof args, "-8 e \"%s\" \"%s\"", in, arc);
     rc = xt_run(args, log);
     CHECK(rc == want, "invalid setup %d: exit %d, expected %d", i, rc, want));
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(log);
@@ -355,7 +355,7 @@ static void t_flipped(void) {
   if (!xt_binary) return;
   Fi((int) ARRAY_LEN(RUN),
     make(in, CASES + RUN[i].set, VB_NONE);
-    sprintf(args, "-%d e \"%s\" \"%s\"", RUN[i].lev, in, arc);
+    snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", RUN[i].lev, in, arc);
     ok = xt_run(args, log) == BLR_EXIT_OK;
     CHECK(ok, "-%d encodes", RUN[i].lev);
     if (!ok) continue;
@@ -368,7 +368,7 @@ static void t_flipped(void) {
       if (f) fclose(f);
       b[at] ^= 0x24;
       if ((f = fopen(bad, "wb")) != NULL) { fwrite(b, 1, n, f);  fclose(f); }
-      sprintf(args, "d \"%s\" \"%s\"", bad, out);
+      snprintf(args, sizeof args, "d \"%s\" \"%s\"", bad, out);
       rc = xt_run(args, log);
       CHECK(rc == BLR_EXIT_REFUSED, "-%d with byte %lu damaged: exit %d",
             RUN[i].lev, (unsigned long) at, rc);

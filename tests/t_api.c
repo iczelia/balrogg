@@ -127,8 +127,8 @@ static void t_single(const char * data, const char * bin) {
     if (bin) {
       char cmd[8192], tmp[64], src[64];
       buf c;
-      sprintf(tmp, "t_api-%u.blr", (unsigned) i);
-      sprintf(src, "t_api-%u.in", (unsigned) i);
+      snprintf(tmp, sizeof tmp, "t_api-%u.blr", (unsigned) i);
+      snprintf(src, sizeof src, "t_api-%u.in", (unsigned) i);
       remove(tmp);
       CHECK(spew(src, &in[i]), "%s: a copy for the command", NAMES[i]);
       snprintf(cmd, sizeof cmd, "\"%s\" -n -2 e %s %s", bin, src, tmp);

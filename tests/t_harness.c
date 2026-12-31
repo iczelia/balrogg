@@ -294,7 +294,7 @@ const char * xt_batch_name(int enc, const char * in) {
   memcpy(s, in, stem);
   strcpy(s + stem, enc ? ".blr" : ".ogg");
 #else
-  if (enc) sprintf(s, "%s.blr", in);
+  if (enc) snprintf(s, sizeof buf[0], "%s.blr", in);
   else {
     strcpy(s, in);
     if (n > 4 && !strcmp(s + n - 4, ".blr")) s[n - 4] = 0;
@@ -410,7 +410,7 @@ int xt_run_safe(const char * args, const char * out) {
 int xt_run(const char * args, const char * out) {
   char buf[16384];
   if (strlen(args) + 4 > sizeof buf) return -1;
-  sprintf(buf, "-f %s", args);
+  snprintf(buf, sizeof buf, "-f %s", args);
   return run_args(buf, out);
 }
 

@@ -90,7 +90,7 @@ static void t_opus(void) {
   arcs = xmalloc((sz) (n + 1) * sizeof *arcs);
   Fi(n,
     char tag[32];
-    sprintf(tag, "o%d.blr", i);
+    snprintf(tag, sizeof tag, "o%d.blr", i);
     arcs[i] = xmalloc(strlen(xt_tmp(tag)) + 1);
     strcpy(arcs[i], xt_tmp(tag));
     CHECK(!opus_pack(files[i], arcs[i], 245), "%s: encode at depth 0 failed",
@@ -587,13 +587,13 @@ static void t_l12_cli(void) {
   xt_seed(&r, 19);
   n = l12_frames(t, 0xFFFD8400u, 0, -1, 24, 0, &r);
   spew(in, t, n);
-  sprintf(cmd, "-f e %.300s %.300s", in, arc);
+  snprintf(cmd, sizeof cmd, "-f e %.300s %.300s", in, arc);
   CHECK(xt_run(cmd, log) == BLR_EXIT_OK, "Layer II file refused");
-  sprintf(cmd, "-f d %.300s %.300s", arc, out);
+  snprintf(cmd, sizeof cmd, "-f d %.300s %.300s", arc, out);
   CHECK(xt_run(cmd, log) == BLR_EXIT_OK && xt_same_file(in, out), "Layer II file not restored");
   Fi(4096, t[i] = (u8) xt_next(&r, 256));
   spew(in, t, 4096);
-  sprintf(cmd, "-f e %.300s %.300s", in, arc);
+  snprintf(cmd, sizeof cmd, "-f e %.300s %.300s", in, arc);
   CHECK(xt_run(cmd, log) == BLR_EXIT_REFUSED, "random bytes taken for Layer II");
   xfree(t);  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
@@ -614,7 +614,7 @@ static void t_l12(void) {
     int fb = 0;
     if (j == 11) { h &= ~0xF000u;  fb = V[i] >> 1 & 1 ? 400 : 517; }
     n = l12_frames(t, h, fb, -1, 24, j & 1, &r);
-    sprintf(name, "header %08lx", (unsigned long) h);
+    snprintf(name, sizeof name, "header %08lx", (unsigned long) h);
     CHECK(l12_sniff(t, n, 1, 0), "%s: not taken for MPEG audio", name);
     CHECK(!l12_sniff(t, n / 24 * 3, 0, 0), "%s: taken with too few frames", name);
     if (j == 10) n -= 100;

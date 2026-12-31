@@ -308,10 +308,10 @@ static char * tmp_open(const char * out) {
   for (i = 0; i < 64; i++) {
     k = k * 1103515245UL + 12345;
 #if defined(BLR_DOS)
-    sprintf(t + dn, "blr%05lu.tmp", (k >> 8) % 100000);
+    snprintf(t + dn, bn + 24, "blr%05lu.tmp", (k >> 8) % 100000);
 #else
-    sprintf(t + dn, ".%.*s.blr-tmp.%06lx", (int) bn, base,
-            (k >> 8) & 0xFFFFFF);
+    snprintf(t + dn, bn + 24, ".%.*s.blr-tmp.%06lx", (int) bn, base,
+             (k >> 8) & 0xFFFFFF);
 #endif
     if ((r = bf_create_new(t)) > 0) return t;
     if (r < 0) break;
@@ -594,7 +594,7 @@ static char * out_name(int enc, const char * in) {
   char * s;
   FATAL_UNLESS(n <= SIZE_MAX - 5, "path is too long");
   s = xmalloc(n + 5);
-  if (enc) { sprintf(s, "%s.blr", in);  return s; }
+  if (enc) { snprintf(s, n + 5, "%s.blr", in);  return s; }
   strcpy(s, in);
   if (n > 4 && !strcmp(s + n - 4, ".blr")) s[n - 4] = 0;
   else strcat(s, ".out");
@@ -738,17 +738,17 @@ static void pool_spawn(pool * p, const char * in, const char * out,
                        int level) {
   char * qin = winquote(in), * qout = winquote(out),
        * qself = winquote(p->self);
-  char * cmd = xmalloc(strlen(qself) + strlen(qin) + strlen(qout) +
-                       strlen(p->lev) + 96);
+  sz cn = strlen(qself) + strlen(qin) + strlen(qout) + strlen(p->lev) + 96;
+  char * cmd = xmalloc(cn);
   PROCESS_INFORMATION pi;
   BOOL ok;
   if (p->jobs > MAXIMUM_WAIT_OBJECTS) p->jobs = MAXIMUM_WAIT_OBJECTS;
   while (p->live >= p->jobs) pool_reap(p);
-  sprintf(cmd, "%s %s %s %s %s %s %s -- %s %s %s", qself, p->lev,
-          blr_progress_enabled ? "--progress-lines" : "",
-          blr_no_mmap ? "--no-mmap" : "", blr_force ? "-f" : "",
-          blr_flags & BLR_VERIFY ? "--verify" : "", blr_nometa ? "-n" : "",
-          p->enc ? "e" : "d", qin, qout);
+  snprintf(cmd, cn, "%s %s %s %s %s %s %s -- %s %s %s", qself, p->lev,
+           blr_progress_enabled ? "--progress-lines" : "",
+           blr_no_mmap ? "--no-mmap" : "", blr_force ? "-f" : "",
+           blr_flags & BLR_VERIFY ? "--verify" : "", blr_nometa ? "-n" : "",
+           p->enc ? "e" : "d", qin, qout);
   ok = blr_win_spawn(p->self, cmd, &pi);
   xfree(qin);  xfree(qout);  xfree(qself);  xfree(cmd);
   if (!ok) {
@@ -950,7 +950,7 @@ int main(int argc, char ** argv) {
     fprintf(stderr, "balrogg: %s is not a directory\n", dir);
     yarg_destroy(r);  return BLR_EXIT_IO;
   }
-  sprintf(lev, "-%d", level);
+  snprintf(lev, sizeof lev, "-%d", level);
   simd_check();
   blr_acm = level_acm(level);
 
