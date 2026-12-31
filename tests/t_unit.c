@@ -23,6 +23,7 @@
 #include "mod/mod.h"
 #include "it/it.h"
 #include "flac/fl.h"
+#include "mp3/zvec.h"
 #include <errno.h>
 #if defined(HAVE_FORK) && defined(HAVE_WAITPID) && \
     defined(HAVE_SYS_WAIT_H) && defined(HAVE_UNISTD_H)
@@ -790,6 +791,25 @@ static void t_kernels(cm_bit_fn reference, cm_bit_fn kernel,
 }
 #endif
 
+static u32 t_fbits(i32 v) {
+  float f = (float) v;
+  u32 b;
+  memcpy(&b, &f, sizeof b);
+  return b;
+}
+
+static void t_zvec(void) {
+  i16 h[8], o[8];
+  int i, j, bad = 0;
+  xt_section_begin("MP3 vector kernels against IEEE single precision");
+  for (i = -32768; i < 32768; i += 8) {
+    Fj(8, h[j] = (i16) (i + j));
+    v_st(o, v_lg16(v_ld(h)));
+    Fj(8, bad += o[j] != (i32) (t_fbits(h[j]) >> 19) - (127 << 4));
+  }
+  CHECK(!bad, "v_lg16 differs from the float exponent at %d inputs", bad);
+}
+
 static void t_mod_cell(u8 * c, u32 per, u32 smp, u32 eff, u32 par) {
   c[0] = (u8) ((smp & 0xF0) | per >> 8);  c[1] = (u8) per;
   c[2] = (u8) ((smp & 15) << 4 | eff);  c[3] = (u8) par;
@@ -1315,4 +1335,5 @@ void xt_run_unit(void) {
     }
 #endif
   }
+  t_zvec();
 }

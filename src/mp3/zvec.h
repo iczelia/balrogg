@@ -278,12 +278,22 @@ static INLINE vec v_abs32(vec a) {
   return a;
 }
 
+static INLINE u32 v_fbits(i32 v) {
+  u32 s = v < 0 ? 0x80000000u : 0, a = s ? 0u - (u32) v : (u32) v, m, h, r;
+  i32 b = (i32) blr_ilog(a) - 1, k = b - 23;
+  if (b < 0) return 0;
+  if (k <= 0) m = a << -k;
+  else {
+    h = 1u << (k - 1);  r = a & (2 * h - 1);  m = a >> k;
+    m += r > h || (r == h && (m & 1));
+    if (m >> 24) { m >>= 1;  b++; }
+  }
+  return s | (u32) (127 + b) << 23 | (m & 0x7fffff);
+}
+
 static INLINE vec v_lg32(vec a) {
   int i;
-  Fi(4,
-    i32 b = (i32) blr_ilog((u32) a.w[i]) - 1;
-    a.w[i] = b < 0 ? -(127 << 4)
-                   : b * 16 + (i32) ((u32) a.w[i] << (31 - b) >> 27 & 15));
+  Fi(4, a.w[i] = (i32) (v_fbits(a.w[i]) >> 19) - (127 << 4));
   return a;
 }
 
