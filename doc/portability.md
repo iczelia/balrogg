@@ -41,3 +41,35 @@ DOS batch mode replaces the extension and runs serially. `song.ogg` becomes
 `song.blr`, then expands to `song.ogg`, `song.opu` for Opus, `song.spx` for
 Speex, `song.mkv` for Matroska, `song.fla` for FLAC, `song.oga` for
 Ogg FLAC or `song.ogv` for Theora.
+
+## WebAssembly
+
+A WASI build uses [wasi-sdk](https://github.com/WebAssembly/wasi-sdk) and runs
+under a runtime with WebAssembly exceptions, such as
+[wasmtime](https://wasmtime.dev):
+
+```sh
+./configure --host=wasm32-wasip1 CC=$WASI_SDK/bin/clang \
+            AR=$WASI_SDK/bin/llvm-ar RANLIB=$WASI_SDK/bin/llvm-ranlib
+make
+wasmtime run --dir=. balrogg.wasm e song.ogg song.blr
+```
+
+The module sees only the directories given with `--dir`, so paths must stay
+inside them. It has one thread and catches no signals. Archives keep only the
+modification time. Decoding ignores the mode and owner stored by other hosts.
+`contrib/wasi-run.sh` runs a module with each directory under `/` at its own
+path.
+
+WASI cannot start programs, so
+`make check LOG_COMPILER="sh $PWD/contrib/wasi-run.sh"` skips the command line
+checks. A native build runs them against the module through a launcher, here
+`wasi-balrogg`, that runs `contrib/wasi-run.sh` on `balrogg.wasm`:
+
+```sh
+make check BLR_TEST_BINARY=$PWD/wasi-balrogg BLR_TEST_WASI=1
+```
+
+`BLR_TEST_WASI` drops the checks of signals, `/dev/stdout`, file modes and
+owners. With `--enable-shared-lib`, `make` also builds `libbalrogg.wasm`; see
+[library.md](library.md).

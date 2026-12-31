@@ -89,8 +89,8 @@ Batch mode returns the highest nonzero status reported by any file.
 - `info balrogg`: the manual, from [doc/balrogg.texi](doc/balrogg.texi)
 - [doc/library.md](doc/library.md): the shared library and its API
 - [doc/plugin.md](doc/plugin.md): the codec for 7-Zip
-- [doc/portability.md](doc/portability.md): memory use, cross builds, Windows and
-  MS-DOS
+- [doc/portability.md](doc/portability.md): memory use, cross builds, Windows,
+  MS-DOS and WebAssembly
 
 ## Contributing
 

@@ -26,6 +26,7 @@ v1.9 (31-12-2026)
   libbalrogg.dylib on macOS, and make shared also writes an import library on
   Windows.
 - The 7-Zip codec is now reproducible.
+- A WebAssembly build for WASI, and the library as a module for browsers.
 - On Windows, wildcards in paths are expanded, decoding to NUL works, and
   progress lines of parallel batch jobs no longer mix.
 - Files with names of over 239 bytes can be coded.

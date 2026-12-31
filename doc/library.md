@@ -50,3 +50,25 @@ archive kept. The library does not change any file itself.
 Set `size` with `blr_options_default` before changing fields of
 `blr_options`. Later versions only append fields, and `blr_new` uses the
 defaults for fields past `size`.
+
+## WebAssembly
+
+On a WASI host (see [portability.md](portability.md)), `make shared` builds
+`libbalrogg.wasm`, a module that exports the API with `malloc` and `free`.
+[contrib/wasm/balrogg.mjs](../contrib/wasm/balrogg.mjs) loads it in a browser
+or in Node.js, supplies the few WASI calls it makes and wraps the in-memory
+calls:
+
+```js
+import { load } from './balrogg.mjs';
+const blr = await load(fetch('libbalrogg.wasm'));
+const arc = blr.encode(bytes, { level: 8 });
+const back = blr.decode(arc);
+```
+
+`encode` and `decode` take an `ArrayBuffer` or a typed array and return a new
+`Uint8Array`. On failure they throw an `Error` with the message, and the status
+in `code`. The options are `level`, `memoryMiB` and `verify`. `detect` returns
+a `KIND` value and `version` the library version. The module needs WebAssembly
+exceptions. `node contrib/wasm/check.mjs libbalrogg.wasm tests/data`
+round-trips the test files.
