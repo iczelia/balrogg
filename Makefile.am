@@ -367,7 +367,7 @@ install-exec-local: $(BLR_SHARED_FILE)
 	if test -n '$(BLR_SHARED_LINK)'; then \
 	  cd '$(DESTDIR)$(libdir)' && rm -f '$(BLR_SHARED_LINK)' && \
 	  $(LN_S) '$(BLR_SHARED_FILE)' '$(BLR_SHARED_LINK)'; \
-	else \
+	elif test '$(BLR_IS_WINDOWS_YN)' = yes; then \
 	  $(INSTALL_DATA) libbalrogg.dll.a '$(DESTDIR)$(libdir)/libbalrogg.dll.a'; \
 	fi
 
