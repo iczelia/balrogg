@@ -403,5 +403,5 @@ int blr_detect(const void * in, size_t n) {
   o.say = quiet;  o.vf = &vf;  o.nvf = 1;
   if (blr_op_run(&o, detect_body, &k)) k = F_UNKNOWN;
   blr_op_free(&o);
-  return k > F_UNKNOWN ? k : BLR_KIND_UNKNOWN;
+  return k == F_BNK ? BLR_KIND_WWISE : k > F_UNKNOWN ? k : BLR_KIND_UNKNOWN;
 }

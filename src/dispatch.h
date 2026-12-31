@@ -19,7 +19,7 @@
 enum {
   F_READ = -2, F_BAD = -1, F_UNKNOWN = 0, F_VORBIS = 1, F_OPUS = 2, F_MP3 = 3,
   F_MOD = 4, F_IT = 5, F_S3M = 6, F_XM = 7, F_MKV = 8, F_FLAC = 9,
-  F_MP2 = 10, F_THEORA = 11, F_SPEEX = 12
+  F_MP2 = 10, F_THEORA = 11, F_SPEEX = 12, F_WEM = 13, F_BNK = 14
 };
 
 int blr_sniff(const char * path);

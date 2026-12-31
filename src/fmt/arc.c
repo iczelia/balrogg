@@ -32,7 +32,8 @@ int arc_kind(const u8 * h, sz n) {
 
 int arc_is_nest(const u8 * h, sz n) {
   int k = arc_kind(h, n);
-  return k == ARC_KMKV || k == ARC_KMKVP || k == ARC_KTHEO;
+  return k == ARC_KMKV || k == ARC_KMKVP || k == ARC_KTHEO || k == ARC_KWEM ||
+         k == ARC_KBNK;
 }
 
 static sz meta_len(unsigned has) {

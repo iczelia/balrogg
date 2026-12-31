@@ -29,6 +29,7 @@
 #include "fmt/mkv.h"
 #include "flac/flac.h"
 #include "theora/theora.h"
+#include "fmt/wem.h"
 
 static int peek(const char * path, u8 * b, int max) {
   return bf_peek(path, b, (sz) max, NULL);
@@ -75,6 +76,8 @@ int blr_sniff(const char * path) {
   if (n >= OGG_HDRMIN && !memcmp(b, "OggS", 4))
     return theora_sniff(path) ? F_THEORA
          : flac_kind(b, (sz) n) == FLAC_OGG ? F_FLAC : sniff_ogg(path);
+  if (wem_sniff(b, (sz) n)) return F_WEM;
+  if (n >= 4 && (!memcmp(b, "BKHD", 4) || !memcmp(b, "AKPK", 4))) return F_BNK;
   if (flac_sniff(path)) return F_FLAC;
   k = it_sniff(path);
   if (k) return k == IT_FS3M ? F_S3M : k == IT_FXM ? F_XM : F_IT;
@@ -144,6 +147,18 @@ static void vpop(vsave * s) {
   xfree(vf);
 }
 
+static int nest(int enc, const char * a, const char * b, const u8 * in, sz n,
+                int level, u8 ** out, sz * outn) {
+  vsave s;
+  blr_vfile * v = vpush(&s, a, in, n, b);
+  u32 sum = arc_sum_get();
+  int r = enc ? pack(a, b, level) : unpack(a, b);
+  *out = v->buf;  *outn = v->len;  v->buf = NULL;
+  vpop(&s);
+  arc_sum_set(sum);
+  return r;
+}
+
 #define MKVP_EXT_LEN 17
 #define MKVP_MAX (ARC_HDRMAX + MKVP_EXT_LEN)
 #define MKVP_INNER 1
@@ -155,7 +170,7 @@ static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
   sz at = out->len, i, k = 0, nh, raw, rcn, innern, hl = arc_head_len();
   sz * off = xmalloc((np + 4) * sizeof *off), * len = xmalloc((np + 4) * sizeof *len);
   u8 h[MKVP_MAX], * rc, * inner, * ogg;
-  u32 crc, sum;
+  u32 crc;
   int hin = np && t->hoff >= delta + ps && t->hend <= delta + pe, flags = 0, r;
   if (hin) {
     sz o = (sz) (t->hoff - delta);
@@ -165,20 +180,13 @@ static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
   Fi(np, off[k] = (sz) (pk[i].off - delta);  len[k++] = pk[i].len);
   memset(h, 0, sizeof h);
   bf_write(out, at, h, hl + MKVP_EXT_LEN);
-  rc = mkv_skel_enc(f, ps, pe, off, len, k, out, &raw, &crc, &rcn);
+  rc = mkv_skel_enc(f, ps, pe, off, len, k, out, &raw, &crc, &rcn, NULL, 0);
   if (rcn) bf_write(out, out->len, rc, rcn);
   xfree(rc);
   if (np) {
-    vsave s;
-    blr_vfile * v;
     sz oggn;
     ogg = mkv_ogg(t, f, off + nh, len + nh, np, &oggn);
-    sum = arc_sum_get();
-    v = vpush(&s, MKV_OGG, ogg, oggn, MKV_ARC);
-    r = pack(MKV_OGG, MKV_ARC, level);
-    inner = v->buf;  innern = v->len;  v->buf = NULL;
-    vpop(&s);
-    arc_sum_set(sum);
+    r = nest(1, MKV_OGG, MKV_ARC, ogg, oggn, level, &inner, &innern);
     xfree(ogg);
     if (r) { xfree(inner);  xfree(off);  xfree(len);  return r; }
     if (innern) bf_write(out, out->len, inner, innern);
@@ -215,17 +223,12 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out) {
   if (flags & MKVP_INNER) {
     sz innern = n - ph - (sz) raw - (sz) rcn, oggn, nh, skip, o;
     u8 * inner = xmalloc(innern + 1);
-    vsave s;
-    blr_vfile * v;
     bf_read(f, at + ph + (sz) raw + (sz) rcn, inner, innern);
     if (arc_head_get(inner, innern, &ih) || arc_is_nest(inner, innern)) {
       xfree(inner);  xfree(rc);
       FATAL("corrupt Matroska archive");
     }
-    v = vpush(&s, MKV_ARC, inner, innern, MKV_OGG);
-    r = unpack(MKV_ARC, MKV_OGG);
-    ogg = v->buf;  oggn = v->len;  v->buf = NULL;
-    vpop(&s);
+    r = nest(0, MKV_ARC, MKV_OGG, inner, innern, 0, &ogg, &oggn);
     xfree(inner);
     if (r) { xfree(ogg);  xfree(rc);  return r; }
     if (crc32c(0, ogg, oggn) != ih.crc) {
@@ -246,9 +249,247 @@ static int piece_dec(blr_file * f, sz at, sz n, blr_file * out) {
         pd[npos] = data + o;  pl[npos++] = lens[i];
       }
   }
-  mkv_skel_dec(f, at + ph, (sz) raw, rc, (sz) rcn, pd, pl, npos, a.size, out);
+  mkv_skel_dec(f, at + ph, (sz) raw, rc, (sz) rcn, pd, pl, npos, a.size, out,
+               NULL, 0);
   xfree(rc);  xfree(data);  xfree(lens);  xfree((void *) pd);  xfree(pl);
   return BLR_EXIT_OK;
+}
+
+#define WEM_RAW "(Wwise stream)"
+#define WEM_ARC "(Wwise stream archive)"
+#define WEM_EXT 17
+
+static int wem_pack(const char * in, const char * out, int level) {
+  blr_file * f = bf_open(in, 0), * o;
+  wem_info w;
+  u8 h[ARC_HDRMAX + WEM_EXT], * ogg, * rc, * inner = NULL;
+  sz oggn, innern = 0, * off, * len, np, raw, rcn, hl = arc_head_len();
+  u32 crc;
+  int r;
+  if (!wem_parse(f, &w)) {
+    blr_say("%s: cannot code this Wwise file: %s", in, w.why);
+    wem_free(&w);  bf_close(f);
+    return BLR_EXIT_REFUSED;
+  }
+  ogg = wem_ogg(&w, f, &oggn);
+  r = nest(1, WEM_RAW, WEM_ARC, ogg, oggn, level, &inner, &innern);
+  xfree(ogg);
+  if (!r && arc_is_nest(inner, innern)) {
+    blr_say("%s: cannot code this Wwise file: unsupported stream", in);
+    r = BLR_EXIT_REFUSED;
+  }
+  if (r) { xfree(inner);  wem_free(&w);  bf_close(f);  return r; }
+  wem_list(&w, &off, &len, &np);
+  o = bf_open(out, 1);
+  memset(h, 0, sizeof h);
+  bf_write(o, 0, h, hl + WEM_EXT);
+  rc = mkv_skel_enc(f, 0, f->len, off, len, np, o, &raw, &crc, &rcn, w.hx,
+                    (sz) w.hs);
+  if (rcn) bf_write(o, o->len, rc, rcn);
+  if (innern) bf_write(o, o->len, inner, innern);
+  arc_head_put(h, ARC_KWEM, w.codec, w.flags, f->len, arc_sum_get());
+  h[hl] = (u8) w.hs;  wr64le(h + hl + 1, raw);  wr64le(h + hl + 9, rcn);
+  bf_write(o, 0, h, hl + WEM_EXT);
+  xfree(rc);  xfree(inner);  xfree(off);  xfree(len);  wem_free(&w);
+  bf_close(o);  bf_close(f);
+  return BLR_EXIT_OK;
+}
+
+static int wem_unpack(const char * in, const char * out) {
+  blr_file * f = bf_open(in, 0), * o;
+  u8 h[ARC_HDRMAX + WEM_EXT], * rc, * inner, * ogg = NULL, * data, * hx;
+  const u8 ** pd;
+  sz n = f->len, ph, innern, oggn, * pl, np, i, at = 0;
+  uint64_t raw, rcn;
+  arc_head a, ih;
+  int r, hs;
+  bf_read(f, 0, h, MIN(n, sizeof h));
+  FATAL_UNLESS(!arc_head_get(h, MIN(n, sizeof h), &a) && a.kind == ARC_KWEM &&
+               n >= a.len + WEM_EXT, "%s: corrupt Wwise archive", in);
+  ph = a.len + WEM_EXT;  hs = h[a.len];
+  raw = rd64le(h + a.len + 1);  rcn = rd64le(h + a.len + 9);
+  FATAL_UNLESS(a.a >= WEM_VORBIS && a.a <= WEM_OPUS && !(a.b & ~WEM_FALL) &&
+               (a.b & WEM_FST) < WS_N &&
+               (a.a == WEM_VORBIS ? hs == 2 || hs == 6 || hs == 8 : !hs) &&
+               raw <= n - ph && rcn <= n - ph - raw,
+               "%s: corrupt Wwise archive", in);
+  rc = xmalloc((sz) rcn + 1);
+  bf_read(f, ph + (sz) raw, rc, (sz) rcn);
+  innern = n - ph - (sz) raw - (sz) rcn;
+  inner = xmalloc(innern + 1);
+  bf_read(f, ph + (sz) raw + (sz) rcn, inner, innern);
+  FATAL_UNLESS(!arc_head_get(inner, innern, &ih) &&
+               !arc_is_nest(inner, innern), "%s: corrupt Wwise archive", in);
+  r = nest(0, WEM_ARC, WEM_RAW, inner, innern, 0, &ogg, &oggn);
+  xfree(inner);
+  if (r) { xfree(ogg);  xfree(rc);  bf_close(f);  return r; }
+  FATAL_UNLESS(crc32c(0, ogg, oggn) == ih.crc,
+               "%s: checksum mismatch in the Wwise stream", in);
+  wem_back(a.a, a.b, hs, ogg, oggn, &data, &pl, &np, &hx);
+  xfree(ogg);
+  pd = xmalloc((np + 1) * sizeof *pd);
+  Fi(np, pd[i] = data + at;  at += pl[i]);
+  o = bf_open(out, 1);
+  if (a.size <= SIZE_MAX) bf_cap(o, (sz) a.size);
+  mkv_skel_dec(f, ph, (sz) raw, rc, (sz) rcn, pd, pl, np, a.size, o, hx,
+               (sz) hs);
+  xfree(rc);  xfree(data);  xfree(pl);  xfree((void *) pd);  xfree(hx);
+  bf_close(o);  bf_close(f);
+  return BLR_EXIT_OK;
+}
+
+#define BNK_WEM "(Wwise file)"
+#define BNK_ARC "(Wwise file archive)"
+#define BNK_EXT 25
+#define BNK_SCAN ((sz) 1 << 16)
+#define BNK_HEAD 512
+
+typedef struct { const u8 * in;  sz n;  int level;  u8 * out;  sz outn; } bjob;
+
+static void hush(void * c, const char * m) { (void) c;  (void) m; }
+
+static int bnk_body(void * p) {
+  bjob * j = p;
+  u8 * a;
+  sz an;
+  int r = nest(1, BNK_WEM, BNK_ARC, j->in, j->n, j->level, &a, &an);
+  if (!r && an < j->n && arc_kind(a, an) == ARC_KWEM) {
+    memcpy(j->out, a, an);  j->outn = an;
+  }
+  xfree(a);
+  return r;
+}
+
+static int bnk_try(bjob * j) {
+  blr_op * o = blr_cur_op, sub;
+  int rc;
+  j->outn = 0;
+  blr_op_init(&sub, !o->cap ? 0 : o->cap > o->used ? o->cap - o->used : 1);
+  sub.say = hush;  sub.no_mmap = o->no_mmap;  sub.nest = o->nest;
+  sub.vf = o->vf;  sub.nvf = o->nvf;
+  rc = blr_op_run(&sub, bnk_body, j);
+  o->peak = MAX(o->peak, o->used + sub.peak);
+  blr_op_free(&sub);
+  if (rc && sub.oom) { o->oom = 1;  FATAL("%s", sub.msg); }
+  return j->outn != 0;
+}
+
+static int bnk_find(blr_file * f, u8 * b, sz * at, sz * wl) {
+  sz p = *at, k, i, n;
+  while (p + 20 <= f->len) {
+    k = MIN(f->len - p, BNK_SCAN + BNK_HEAD);
+    bf_read(f, p, b, k);
+    for (i = 0; i + 20 <= k && i < BNK_SCAN; i++) {
+      if (b[i] != 'R' || (memcmp(b + i, "RIFF", 4) && memcmp(b + i, "RIFX", 4)))
+        continue;
+      n = (b[i + 3] == 'X' ? rd32be(b + i + 4) : rd32le(b + i + 4)) + (sz) 8;
+      if (n > f->len - p - i || n < 20 || !wem_sniff(b + i, MIN(n, k - i)))
+        continue;
+      *at = p + i;  *wl = n;
+      return 1;
+    }
+    p += i;
+  }
+  return 0;
+}
+
+static void bnk_rec(blr_file * f, blr_file * o, sz ps, sz p, sz wl,
+                    const u8 * arc, sz an) {
+  u8 e[8 + BNK_EXT], * rc;
+  sz at = o->len, raw, rcn, off = p, len = wl;
+  u32 crc;
+  memset(e, 0, sizeof e);
+  bf_write(o, at, e, sizeof e);
+  rc = mkv_skel_enc(f, ps, p + wl, &off, &len, an ? 1 : 0, o, &raw, &crc,
+                    &rcn, NULL, 0);
+  if (rcn) bf_write(o, o->len, rc, rcn);
+  if (an) bf_write(o, o->len, arc, an);
+  wr64le(e, o->len - at - 8);  e[8] = an != 0;  wr64le(e + 9, p + wl - ps);
+  wr64le(e + 17, raw);  wr64le(e + 25, rcn);
+  bf_write(o, at, e, sizeof e);
+  xfree(rc);
+}
+
+static int bnk_pack(const char * in, const char * out, int level) {
+  blr_file * f = bf_open(in, 0), * o;
+  u8 h[ARC_HDRMAX], m[4], * b = xmalloc(BNK_SCAN + BNK_HEAD);
+  sz hl = arc_head_len(), ps = 0, p = 0, wl, nw = 0;
+  bjob j;
+  bf_read(f, 0, m, 4);
+  o = bf_open(out, 1);
+  memset(h, 0, sizeof h);
+  bf_write(o, 0, h, hl);
+  while (bnk_find(f, b, &p, &wl)) {
+    u8 * in8 = xmalloc(wl), * arc = xmalloc(wl);
+    bf_read(f, p, in8, wl);
+    j.in = in8;  j.n = wl;  j.level = level;  j.out = arc;
+    if (bnk_try(&j)) {
+      bnk_rec(f, o, ps, p, wl, arc, j.outn);
+      ps = p = p + wl;  nw++;
+    } else p += 4;
+    xfree(in8);  xfree(arc);
+  }
+  xfree(b);
+  if (!nw) {
+    bf_close(o);  bf_close(f);
+    blr_say("%s: no Wwise audio found", in);
+    return BLR_EXIT_REFUSED;
+  }
+  bnk_rec(f, o, ps, f->len, 0, NULL, 0);
+  arc_head_put(h, ARC_KBNK, memcmp(m, "AKPK", 4) ? 1 : 2, 0, f->len,
+               arc_sum_get());
+  bf_write(o, 0, h, hl);
+  bf_close(o);  bf_close(f);
+  return BLR_EXIT_OK;
+}
+
+static int bnk_unpack(const char * in, const char * out) {
+  blr_file * f = bf_open(in, 0), * o;
+  u8 h[ARC_HDRMAX], e[8 + BNK_EXT], * rc, * arc, * d;
+  sz at, dn, an, nd;
+  uint64_t n, span, raw, rcn;
+  arc_head a, ih;
+  int r = 0;
+  bf_read(f, 0, h, MIN(f->len, sizeof h));
+  FATAL_UNLESS(!arc_head_get(h, MIN(f->len, sizeof h), &a) &&
+               a.kind == ARC_KBNK && (a.a == 1 || a.a == 2) && !a.b,
+               "%s: corrupt Wwise archive", in);
+  at = a.len;
+  o = bf_open(out, 1);
+  if (a.size <= SIZE_MAX) bf_cap(o, (sz) a.size);
+  while (at < f->len && !r) {
+    FATAL_UNLESS(f->len - at >= sizeof e, "%s: corrupt Wwise archive", in);
+    bf_read(f, at, e, sizeof e);
+    n = rd64le(e);  span = rd64le(e + 9);
+    raw = rd64le(e + 17);  rcn = rd64le(e + 25);
+    FATAL_UNLESS(n <= f->len - at - 8 && n >= BNK_EXT && e[8] <= 1 &&
+                 raw <= n - BNK_EXT && rcn <= n - BNK_EXT - raw &&
+                 span <= a.size - o->len &&
+                 (e[8] || rcn == n - BNK_EXT - raw),
+                 "%s: corrupt Wwise archive", in);
+    rc = xmalloc((sz) rcn + 1);
+    bf_read(f, at + sizeof e + (sz) raw, rc, (sz) rcn);
+    d = NULL;  dn = 0;  nd = e[8];
+    if (nd) {
+      an = (sz) (n - BNK_EXT - raw - rcn);
+      arc = xmalloc(an + 1);
+      bf_read(f, at + sizeof e + (sz) (raw + rcn), arc, an);
+      FATAL_UNLESS(arc_kind(arc, an) == ARC_KWEM && !arc_head_get(arc, an, &ih),
+                   "%s: corrupt Wwise archive", in);
+      r = nest(0, BNK_ARC, BNK_WEM, arc, an, 0, &d, &dn);
+      xfree(arc);
+      FATAL_UNLESS(r || crc32c(0, d, dn) == ih.crc,
+                   "%s: checksum mismatch in a Wwise file", in);
+    }
+    if (!r)
+      mkv_skel_dec(f, at + sizeof e, (sz) raw, rc, (sz) rcn,
+                   (const u8 * const *) &d, &dn, nd, span, o, NULL, 0);
+    xfree(rc);  xfree(d);
+    at += 8 + (sz) n;
+  }
+  FATAL_UNLESS(r || o->len == a.size, "%s: corrupt Wwise archive", in);
+  bf_close(o);  bf_close(f);
+  return r;
 }
 
 #define MEM_RAW "(Ogg stream)"
@@ -445,6 +686,8 @@ static int unpack(const char * in, const char * out) {
   case ARC_KMKVP: return mkv_piece_unpack(in, out);
   case ARC_KFLAC: return flac_unpack(in, out);
   case ARC_KTHEO: return theora_unpack(in, out);
+  case ARC_KWEM: return wem_unpack(in, out);
+  case ARC_KBNK: return bnk_unpack(in, out);
   case ARC_KMP3:
     return h.a == L12_ENGINE ? l12_unpack(in, out) : mp3_unpack(in, out);
   case ARC_KMOD: return mod_unpack(in, out);
@@ -459,7 +702,7 @@ static int unpack(const char * in, const char * out) {
 const char * blr_archive_ext(const char * path) {
   static const char * const EXT[ARC_KN] = {
     ".ogg", ".ogg", ".ogg", ".mp3", ".mod", ".it", ".s3m", ".xm", ".mkv",
-    ".mkv", ".fla", ".ogv"
+    ".mkv", ".fla", ".ogv", ".wem", ".bnk"
   };
   arc_head h;
   if (arc_peek(path, &h)) return ".ogg";
@@ -467,6 +710,7 @@ const char * blr_archive_ext(const char * path) {
   if (h.kind == ARC_KOGG && h.b & ARC_FOPUS) return ".opu";
   if (h.kind == ARC_KMP3 && h.a == L12_ENGINE) return ".mp2";
   if (h.kind == ARC_KFLAC && h.b == FLAC_OGG) return ".oga";
+  if (h.kind == ARC_KBNK && h.a == 2) return ".pck";
   return EXT[h.kind];
 }
 
@@ -515,9 +759,13 @@ static int pack(const char * in, const char * out, int level) {
                      flac_level_cfg(level, path_len(in), top_len(in)));
   case F_THEORA:
     return theora_pack(in, out, level);
+  case F_WEM:
+    return wem_pack(in, out, level);
+  case F_BNK:
+    return bnk_pack(in, out, level);
   case F_UNKNOWN:
     blr_say("%s is not Ogg Vorbis, Ogg Opus, Ogg Speex, Ogg Theora, FLAC, MP3, "
-            "MP2, MP1, MOD, IT, S3M, XM or Matroska", in);
+            "MP2, MP1, MOD, IT, S3M, XM, Matroska or Wwise", in);
     return BLR_EXIT_REFUSED;
   case F_BAD:
     blr_say("cannot open %s", in);
