@@ -1,0 +1,27 @@
+name: Issue
+description: Report a problem or ask for a change.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Description
+      description: >-
+        For a problem: the command, what you expected and what happened. Attach
+        a small input file if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: Output of balrogg -v
+      render: text
+  - type: checkboxes
+    id: agreement
+    attributes:
+      label: Contributor agreement
+      options:
+        - label: >-
+            Code, patches and other material I post in this issue are
+            contributions under the agreement in
+            [CONTRIBUTING.md](https://github.com/iczelia/balrogg/blob/trunk/CONTRIBUTING.md).
+          required: true

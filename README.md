@@ -89,3 +89,8 @@ Batch mode returns the highest nonzero status reported by any file.
 - [doc/plugin.md](doc/plugin.md): the codec for 7-Zip
 - [doc/portability.md](doc/portability.md): memory use, cross builds, Windows and
   MS-DOS
+
+## Contributing
+
+Contributions are accepted conditional on the terms outlined in
+[CONTRIBUTING.md](CONTRIBUTING.md).

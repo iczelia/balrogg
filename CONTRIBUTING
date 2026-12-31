@@ -1,0 +1,72 @@
+= Contributing =
+
+The owner of the project (the "project owner") is Kamila Szewczyk
+<k@iczelia.net>.
+
+Send bug reports and patches through the issues and pull requests at
+<https://github.com/iczelia/balrogg>, or by e-mail to the project owner.
+
+== Contributor agreement ==
+
+A contribution is any code, documentation, test file or other material that
+you send to the project, by a pull request, an issue, e-mail or any other way.
+Material that you mark as not a contribution when you send it is not one.
+Files that you send only to reproduce a problem are not contributions unless
+you say so; you allow the project owner to use them to find and fix the
+problem, and the project owner does not distribute them.
+
+By sending a contribution, you agree to these terms:
+
+1. You assign to the project owner the copyright and all related rights in
+   the contribution, worldwide, from the moment you send it. The project owner
+   may use, change, distribute and license the contribution on any terms, and
+   may transfer these rights.
+2. Where the law does not allow this assignment, you grant the project owner
+   an exclusive, perpetual, irrevocable, worldwide and royalty-free licence to
+   exercise all those rights, with the right to grant sublicences and to
+   transfer the licence.
+3. As far as the law allows, you waive your moral rights in the contribution.
+   Where it does not allow a waiver, you agree not to assert them against
+   the project owner or anyone who receives the contribution through the
+   project.
+4. You grant the project owner and everyone who receives the project a
+   perpetual, worldwide and royalty-free licence under any patent you can
+   license that the contribution infringes, to make, use, sell, offer for sale,
+   import and distribute the contribution as part of the project.
+5. You keep a perpetual, worldwide and royalty-free licence to use, change and
+   distribute your own contribution for any purpose.
+6. You confirm that the contribution is your own work, or that you have the
+   right to assign it on these terms. If your employer or anyone else could
+   claim rights in it, you confirm that they agree to these terms. If the
+   contribution contains material by others, you name its source and licence
+   when you send it.
+7. If the project owner asks, you will sign a written assignment of the
+   contribution on these terms.
+8. The project owner guarantees a permanent record of your contribution, be it
+   in the project history, ChangeLog files in distribution tarballs, or
+   a separate file. You may add your name to the "Contributors" section of
+   the AUTHORS file at your own discretion.
+
+== Justification ==
+
+The project owner asks for an assignment, not only a licence, for these
+reasons:
+
+- With one copyright holder, the licence of the whole program can change in
+  one step, for example to allow later versions of the GNU GPL or to add an
+  exception. Without it, every past contributor must agree, and some cannot
+  be reached.
+- Only a copyright holder can enforce the GNU GPL in court. A holder of every
+  part can act against a violation of any part.
+- The rights can be passed on as a whole, for example to the Free Software
+  Foundation if balrogg becomes a GNU package and the project owner
+  deems it appropriate.
+- Distributors and users get a clear record of who owns the code.
+
+Clauses 2 and 3 exist because some laws, such as German law, do not let an
+author transfer copyright or give up moral rights. Clause 4 ensures that no
+contributor can later assert a patent against users of the contribution.
+Clause 5 means that you keep every use of your own work. Clause 7 exists
+because some laws, such as US law, require a signed document for an
+assignment to take effect. Files sent only to reproduce a problem are left out
+so that you can report a problem with a file that you do not own.
