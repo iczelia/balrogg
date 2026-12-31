@@ -233,12 +233,6 @@ static INLINE uint64_t tx_k(uint64_t a, uint64_t b) {
 
 static void rp_free(struct tx_rep * r);
 
-static int tx_qb(int v, int lim) { return CLAMP(v, -lim, lim); }
-static int tx_lb(int v) { return v > 1 ? (int) blr_ilog((u32) v) - 1 : 0; }
-static int tx_fq(int64_t x, int64_t step, int lim) {
-  return tx_qb((int) blr_fdiv(2 * x + step, 2 * step), lim);
-}
-
 static i32 tx_ilog2q(uint64_t v) {
   int e, i;
   uint64_t x;
@@ -638,10 +632,10 @@ static int tx_coarse(tx_st * z, oprec * op, int b, int c, int dec) {
   int v = dec ? 0 : op->v, T, t, dir, step = 0, bit, i, lm = orec_LM & 3;
   int re = 0, rq = INT_MAX;
   i32 pred = tx_cpred(z, b, c), P[TX_NP];
-  int r0 = tx_fq(f->eo[c][b] - pred, 1 << TX_EQ, 6);
-  int pq0 = tx_qb(p->qi[c][b], 4), pb1 = b ? tx_qb(f->qi[c][b - 1], 4) : 9;
-  int oc = c ? tx_qb(f->qi[0][b], 4) : 9;
-  int lr = c ? tx_fq((int64_t) f->en[0][b] - f->eo[1][b], 1 << TX_EQ, 6) : 9;
+  int r0 = opa_fq(f->eo[c][b] - pred, 1 << TX_EQ, 6);
+  int pq0 = opa_qb(p->qi[c][b], 4), pb1 = b ? opa_qb(f->qi[c][b - 1], 4) : 9;
+  int oc = c ? opa_qb(f->qi[0][b], 4) : 9;
+  int lr = c ? opa_fq((int64_t) f->en[0][b] - f->eo[1][b], 1 << TX_EQ, 6) : 9;
   tx_cx x, y;
   tx_in q;
   uint64_t g = TK4(0xC0, f->intra, lm, op->kind);
@@ -684,7 +678,7 @@ static int tx_coarse(tx_st * z, oprec * op, int b, int c, int dec) {
   t = T;  dir = 0;
   if (z->r && z->r->LM == lm) {
     rq = z->r->qi[c][b];
-    re = tx_fq((int64_t) z->r->ce[c][b] - pred, 1 << TX_EQ, 60);
+    re = opa_fq((int64_t) z->r->ce[c][b] - pred, 1 << TX_EQ, 60);
   }
   for (;;) {
     int dc = !dir ? 0 : dir > 0 ? 1 : 2;
@@ -801,7 +795,7 @@ static int tx_final(tx_st * z, oprec * op, int b, int c, int dec) {
   tx_fr * f = TX_CUR(z), * p = TX_PRV(z, 1);
   int v = dec ? 0 : op->v, fqb = orec_fq[b] & 15;
   int64_t e = ((int64_t) f->eo[c][b] - f->en[c][b]) * (2 << fqb);
-  int dq = tx_fq(e, 1 << (TX_EQ - 2), 8);
+  int dq = opa_fq(e, 1 << (TX_EQ - 2), 8);
   int ov = c ? f->fz[0][b] : 9;
   tx_cx x;
   tx_in q;
@@ -903,7 +897,7 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
   nq = nth < 0 ? -1 : (nth * qn + 8192) / 16384;
   aq = part < 0 ? -1 : (part * qn + 8192) / 16384;
   lrd = f->C == 2
-      ? tx_fq((int64_t) f->en[0][b] - f->en[1][b], 1 << (TX_EQ - 1), 8) : 99;
+      ? opa_fq((int64_t) f->en[0][b] - f->en[1][b], 1 << (TX_EQ - 1), 8) : 99;
   if (st) {
     ps = tx_share(tx_mass(p, 1, b, 0, W), tx_mass(p, 0, b, 0, W));
     os = tx_share(tx_mass(p2, 1, b, 0, W), tx_mass(p2, 0, b, 0, W));
@@ -931,7 +925,7 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
   x.key[6] = TK4(g, os, ps, 7);
   x.key[7] = TK4(g, lrd, b, 8);
   x.key[8] = TK5(g, hp, role, b, 9);
-  x.key[9] = TK4(g, tx_lb(orec_pb / MAX(N, 1)), N, 10);
+  x.key[9] = TK4(g, opa_lb(orec_pb / MAX(N, 1)), N, 10);
   tx_open(z, &x);
   memset(q.x, 0, sizeof q.x);  q.wf = -1;  q.ty = TX_T_TH;
   q.xn = 2 + 2 * x.nh;  q.ni = (q.xn + 6 + 7) & ~7;
@@ -952,7 +946,7 @@ static int tx_theta(tx_st * z, oprec * op, int b, int dec) {
     tx_bind(&q, &x);
     if (rq >= 0)
       tx_ref(z, rq >= mid, TX_T_TH,
-             TX_X_C_TH + st * 8 + MIN(tx_lb(2 * ABS(2 * (rq - mid) + 1)), 7), b);
+             TX_X_C_TH + st * 8 + MIN(opa_lb(2 * ABS(2 * (rq - mid) + 1)), 7), b);
     bit = tx_code2(z, &q, tx_p16(a, t), w0 + MIN(dep, 8), w1 + MIN(dep, 8),
                   (u32) TK4(g, x.node, dep, pq), dec ? 0 : v >= mid);
     if (bit) lo = mid;  else hi = mid - 1;
@@ -1031,7 +1025,7 @@ static int tx_sign(tx_st * z, tx_pv * g, const int * y, int j, int mg,
     for (i = 1; i <= 3; i++)
       if (j >= i && y[j - i] && g->yx[j - i])
         nl += ((y[j - i] < 0) == (g->yx[j - i] < 0) ? 1 : -1) * (i == 1 ? 2 : 1);
-    rel = MIN(tx_lb(ABS(o)) + (ABS(o) > 1), 7);
+    rel = MIN(opa_lb(ABS(o)) + (ABS(o) > 1), 7);
     zb = CLAMP((pc >> 5) + 8, 0, 15);
     ca = z->sga + (((ms * 16 + zb) * 8 + rel) * 4 + m3);
     cb = z->sgb + (((ms * 9 + nl + 4) * 8 + rel) * 4 + m3);
@@ -1051,7 +1045,7 @@ static int tx_sign(tx_st * z, tx_pv * g, const int * y, int j, int mg,
                    MIN(g->dg, 3)) * 2 + (g->role & 1);
     x[5] = (i16) ((pv < 0 ? 1 : -1) * (*ce & TX_CMAX ? cm_str16[*ce >> 16] : 0));
   }
-  dist = MIN(tx_lb(MAX(pos - z->lastsgd, 0)) + (pos - z->lastsgd > 1), 5);
+  dist = MIN(opa_lb(MAX(pos - z->lastsgd, 0)) + (pos - z->lastsgd > 1), 5);
   ch = z->sgh + ((z->lastsg * 6 + dist) * 2 + (g->B > 1)) * 2 + (mg > 1);
   x[6] = tx_sin(*ch);
   vsel = ((tx_sg3(pv) * 3 + tx_sg3(o)) * 3 + z->lastsg) * 2 + (mg > 1);
@@ -1128,7 +1122,7 @@ static INLINE void tx_node(tx_st * z, tx_pv * g, int off, int n, int k, int dep,
     rc0 = (rc0 < 3 ? rc0 : rc0 < 5 ? 3 : 4) * 16 + MIN(k, 4) - 1;
   }
   ku = (i32) tx_div(z, ((u32) k * (u32) n1) << 8, (u32) n);
-  nbk = tx_lb(n);
+  nbk = opa_lb(n);
   dp = MIN(6, dep);  pk = par < 0 ? 15 : par;
   bk = tx_bk9(k);  av = (kx >= 0) * 2 + (kp >= 0);
   gk = (uint64_t) n | (uint64_t) k << 8;
@@ -1320,7 +1314,7 @@ static void tx_gen_cx(tx_st * z, tx_cx * x, int site, int b, int c) {
   x->key[7] = TK2(site, 8);
   if (site == OREC_S_CELT_TF) {
     x->key[6] = TK5(site, b, z->h->tfcur, f->trans, 7);
-    x->key[7] = TK5(site, b, tx_fq(f->en[0][b] - f->eo[0][b], 1 << TX_EQ, 4),
+    x->key[7] = TK5(site, b, opa_fq(f->en[0][b] - f->eo[0][b], 1 << TX_EQ, 4),
                     f->trans, 9);
   } else if (site == OREC_S_CELT_DYNALLOC) {
     int dyne;
@@ -1340,14 +1334,14 @@ static void tx_gen_cx(tx_st * z, tx_cx * x, int site, int b, int c) {
     x->key[6] = TK5(site, b, f->dyn[b], p->dyn[b], 7);
     x->key[7] = TK5(site, dyne, f->trans, orec_LM, 11);
     x->key[5] = TK5(site, b, dyne, p->dyn[b], 12);
-    x->key[3] = TK5(site, b, tx_fq(f->en[0][b] - (b ? f->en[0][b - 1] : 0),
+    x->key[3] = TK5(site, b, opa_fq(f->en[0][b] - (b ? f->en[0][b - 1] : 0),
                                    1 << TX_EQ, 4), f->dyn[b], 9);
   } else if (site == OREC_S_CELT_SKIP) {
     x->key[6] = TK4(site, b, f->nskip, 7);
-    x->key[7] = TK5(site, b, p->cb, tx_lb(f->flen), 8);
+    x->key[7] = TK5(site, b, p->cb, opa_lb(f->flen), 8);
   } else if (site == OREC_S_CELT_TRIM || site == OREC_S_CELT_SPREAD) {
     x->key[6] = TK5(site, p->trim, p->spread, f->trans, 7);
-    x->key[7] = TK5(site, tx_fq(f->en[0][OPA_PB - 1] - f->en[0][5], 2 << TX_EQ, 6),
+    x->key[7] = TK5(site, opa_fq(f->en[0][OPA_PB - 1] - f->en[0][5], 2 << TX_EQ, 6),
                     f->trans, TX_PRV(z, 2)->trim, 8);
   } else if (site == OREC_S_CELT_INTENSITY || site == OREC_S_CELT_DUAL) {
     x->key[6] = TK5(site, p->inten, f->cb, p->dual, 7);

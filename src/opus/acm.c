@@ -85,12 +85,6 @@ struct opa {
 #define CX(h) (d->cx[d->ncx++] = (acm_h) (h))
 #define CXP(k, h) do { if (m->spm >> ((k) - 1) & 1) CX(h); } while (0)
 
-static int qb(int v, int lim) { return CLAMP(v, -lim, lim); }
-static int lbkt(int v) { return v > 1 ? (int) blr_ilog((u32) v) - 1 : 0; }
-static int fq(int64_t x, int64_t step, int lim) {
-  return qb((int) blr_fdiv(2 * x + step, 2 * step), lim);
-}
-
 static i32 med3(const i32 * x) {
   i32 a = x[0], b = x[1], c = x[2];
   return a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b);
@@ -274,7 +268,7 @@ static int shareb(int l, int r) {
   return (16 * l + (l + r)) / (2 * (l + r));
 }
 
-static int kb(int k) { return k < 8 ? k : 8 + lbkt(k); }
+static int kb(int k) { return k < 8 ? k : 8 + opa_lb(k); }
 
 static i32 cpred(opa * m, int b, int c) {
   static const i32 PC[4] = { 29440, 26112, 21248, 16384 };
@@ -462,18 +456,19 @@ static void cx_generic(opa * m, acm_dec * d, int site, int b, int c) {
   CX(PH4(site, b, pv, 2));
   CX(PH3(site, m->sitehist[site & 127] & 0xFF, 3));
   CX(PH5(site, b, orec_LM, f->trans, 4));
-  CX(PH5(site, b, lbkt(f->flen), f->spread, 5));
+  CX(PH5(site, b, opa_lb(f->flen), f->spread, 5));
   CX(PH5(site, pv, m->sitehist[site & 127] & 0xF, b, 6));
   if (site == OREC_S_CELT_TF) {
     CX(PH5(site, b, m->tfcur, f->trans, 7));
     CX(PH6(site, b, m->tfcur, p->tf[b], f->trans, 8));
-    CX(PH5(site, b, fq(f->E[0][b] - f->Eo[0][b], 1 << EQ, 4), f->trans, 9));
+    CX(PH5(site, b, opa_fq(f->E[0][b] - f->Eo[0][b], 1 << EQ, 4), f->trans, 9));
   } else if (site == OREC_S_CELT_DYNALLOC) {
     CX(PH5(site, b, f->dyn[b], p->dyn[b], 7));
     CX(PH5(site, b, b > 0 ? f->dyn[b - 1] : 9, f->dyn[b], 8));
-    CX(PH5(site, b, fq(f->E[0][b] - (b ? f->E[0][b - 1] : 0), 1 << EQ, 4),
+    CX(PH5(site, b, opa_fq(f->E[0][b] - (b ? f->E[0][b - 1] : 0), 1 << EQ, 4),
            f->dyn[b], 9));
-    CX(PH5(site, b, fq(f->E[0][b] - f->Eo[0][b], 1 << EQ, 4), f->dyn[b], 10));
+    CX(PH5(site, b, opa_fq(f->E[0][b] - f->Eo[0][b], 1 << EQ, 4), f->dyn[b],
+           10));
     if (f->flen < OPA_DYNMIN(orec_LM)) dyne = 10;
     else {
       dyne = dyn_est(f, b) - 2 * f->dyn[b];
@@ -483,10 +478,10 @@ static void cx_generic(opa * m, acm_dec * d, int site, int b, int c) {
     CX(PH5(site, b, dyne, p->dyn[b], 12));
   } else if (site == OREC_S_CELT_SKIP) {
     CX(PH4(site, b, f->nskip, 7));
-    CX(PH5(site, b, p->cb, lbkt(f->flen), 8));
+    CX(PH5(site, b, p->cb, opa_lb(f->flen), 8));
   } else if (site == OREC_S_CELT_TRIM || site == OREC_S_CELT_SPREAD) {
     CX(PH5(site, p->trim, p->spread, f->trans, 7));
-    CX(PH5(site, fq(f->E[0][OPA_PB - 1] - f->E[0][5], 2 << EQ, 6), f->trans,
+    CX(PH5(site, opa_fq(f->E[0][OPA_PB - 1] - f->E[0][5], 2 << EQ, 6), f->trans,
            PRV(m, 2)->trim, 8));
   } else if (site == OREC_S_CELT_INTENSITY || site == OREC_S_CELT_DUAL) {
     CX(PH5(site, p->inten, f->cb, p->dual, 7));
@@ -536,14 +531,14 @@ static int code_coarse(opa * m, oprec * op, int b, int c, int dec) {
   int v = dec ? 0 : op->v, mag, j = 0, bit, an = 0;
   const u32 * ac = NULL;
   i32 pred = cpred(m, b, c);
-  int r0 = fq(f->Eo[c][b] - pred, 1 << EQ, 6);
-  int r1 = b ? fq((int64_t) f->E[c][b - 1] - f->Eo[c][b - 1] + f->Eo[c][b] -
+  int r0 = opa_fq(f->Eo[c][b] - pred, 1 << EQ, 6);
+  int r1 = b ? opa_fq((int64_t) f->E[c][b - 1] - f->Eo[c][b - 1] + f->Eo[c][b] -
                   pred, 1 << EQ, 6) : 9;
-  int pq0 = qb(p->qi[c][b], 4), pb1 = b ? qb(f->qi[c][b - 1], 4) : 9;
-  int pb2 = b > 1 ? qb(f->qi[c][b - 2], 4) : 9;
-  int oc = c ? qb(f->qi[0][b], 4) : 9;
-  int eo = fq(f->Eo[c][b], 2 << EQ, 10);
-  int lr = c ? fq((int64_t) f->E[0][b] - f->Eo[1][b], 1 << EQ, 6) : 9;
+  int pq0 = opa_qb(p->qi[c][b], 4), pb1 = b ? opa_qb(f->qi[c][b - 1], 4) : 9;
+  int pb2 = b > 1 ? opa_qb(f->qi[c][b - 2], 4) : 9;
+  int oc = c ? opa_qb(f->qi[0][b], 4) : 9;
+  int eo = opa_fq(f->Eo[c][b], 2 << EQ, 10);
+  int lr = c ? opa_fq((int64_t) f->E[0][b] - f->Eo[1][b], 1 << EQ, 6) : 9;
   d->ty = D_COARSE;
   if (op->kind != OP_LAPLACE) {
     static const uint64_t SP[3] = { 2, 1, 1 };
@@ -569,15 +564,15 @@ static int code_coarse(opa * m, oprec * op, int b, int c, int dec) {
   CX(PH5(b, pq0, pb1, c, 4));
   CX(PH5(c, oc, r0, lr, 5));
   CX(PH5(r0, eo, f->intra, b > 10, 6));
-  CX(PH5(pb1, pb2, b > 2 ? qb(f->qi[c][b - 3], 4) : 9, c, 7));
+  CX(PH5(pb1, pb2, b > 2 ? opa_qb(f->qi[c][b - 3], 4) : 9, c, 7));
   CX(PH6(b, r0, pq0, oc, f->intra, 8));
-  CX(PH5(lbkt(f->flen), f->trans, orec_LM, b >> 2, 9));
-  CX(PH5(b, pq0, qb(p2->qi[c][b], 4), r0, 10));
-  CX(PH5(b, oc, c ? qb(p->qi[1][b] - p->qi[0][b], 3) : 9, r0, 11));
+  CX(PH5(opa_lb(f->flen), f->trans, orec_LM, b >> 2, 9));
+  CX(PH5(b, pq0, opa_qb(p2->qi[c][b], 4), r0, 10));
+  CX(PH5(b, oc, c ? opa_qb(p->qi[1][b] - p->qi[0][b], 3) : 9, r0, 11));
   CX(PH4(r0, r1, pb1, 12));
-  CX(PH5(b, fq((int64_t) f->Eo[c][b] - p->Eo[c][b], 1 << EQ, 5), r0, f->intra,
-         13));
-  CX(PH6(b, c, b < OPA_PB - 1 ? fq((int64_t) f->Eo[c][b + 1] - f->Eo[c][b],
+  CX(PH5(b, opa_fq((int64_t) f->Eo[c][b] - p->Eo[c][b], 1 << EQ, 5), r0,
+         f->intra, 13));
+  CX(PH6(b, c, b < OPA_PB - 1 ? opa_fq((int64_t) f->Eo[c][b + 1] - f->Eo[c][b],
                                1 << EQ, 5) : 9, r0, pb1, 14));
   sel_set(d, PH3(b, c, f->intra), PH2(r0, r1), PH3(pb1, oc, f->intra),
           PH2(pq0, b), PH2(lr, r0));
@@ -609,24 +604,25 @@ static int code_fine(opa * m, oprec * op, int b, int c, int dec) {
   int nb = (int) op->ftb, v = dec ? 0 : op->v;
   int64_t frac = (int64_t) f->Eo[c][b] - f->E[c][b] + (1 << (EQ - 1));
   int imp = (int) blr_fdiv(frac * (1 << nb), 1 << EQ);
-  int dlt = fq((int64_t) f->Eo[c][b] - f->E[c][b], 1 << (EQ - 2), 6);
+  int dlt = opa_fq((int64_t) f->Eo[c][b] - f->E[c][b], 1 << (EQ - 2), 6);
   int pfv = p->fn[c][b] == nb ? p->fv[c][b] : -1;
   int ofv = c && f->fn[0][b] == nb ? f->fv[0][b] : -1;
   int bfv = b && f->fn[c][b - 1] ? f->fv[c][b - 1] * 8 / (1 << f->fn[c][b - 1])
                                  : -1;
-  int sub = fq(frac * (1 << nb) - (int64_t) imp * (1 << EQ) - (1 << (EQ - 1)),
-               1 << (EQ - 2), 2);
-  imp = qb(imp, 1 << nb);
+  int sub = opa_fq(frac * (1 << nb) - (int64_t) imp * (1 << EQ) -
+                   (1 << (EQ - 1)), 1 << (EQ - 2), 2);
+  imp = opa_qb(imp, 1 << nb);
   d->ty = D_FINE;  d->ncx = 0;
   CX(PH4(b, c, nb, 1));
   CX(PH4(nb, imp, dlt, 2));
   CX(PH5(b, nb, imp, c, 3));
   CX(PH4(nb, pfv, imp, 4));
   CX(PH5(nb, ofv, imp, c, 5));
-  CX(PH5(nb, qb(f->qi[c][b], 3), imp, 0, 6));
+  CX(PH5(nb, opa_qb(f->qi[c][b], 3), imp, 0, 6));
   CX(PH5(nb, bfv, imp, 0, 7));
-  CX(PH5(nb, ofv, c ? fq((int64_t) f->E[0][b] - f->E[1][b], 1 << (EQ - 1), 8)
-                    : 99, 0, 8));
+  CX(PH5(nb, ofv,
+         c ? opa_fq((int64_t) f->E[0][b] - f->E[1][b], 1 << (EQ - 1), 8) : 99,
+         0, 8));
   CX(PH5(nb, imp, sub, dlt, 9));
   CX(PH6(b, nb, pfv, ofv, imp, 10));
   sel_set(d, PH2(nb, imp), PH3(b, nb, c), PH3(nb, ofv, 1), PH3(nb, pfv, 2),
@@ -639,7 +635,8 @@ static int code_final(opa * m, oprec * op, int b, int c, int dec) {
   acm_dec * d = acm_d(m->q);
   fstate * f = CUR(m), * p = PRV(m, 1);
   int v = dec ? 0 : op->v, fqb = orec_fq[b];
-  int dq = fq(((int64_t) f->Eo[c][b] - f->E[c][b]) * (2 << fqb), 1 << (EQ - 2), 8);
+  int dq = opa_fq(((int64_t) f->Eo[c][b] - f->E[c][b]) * (2 << fqb),
+                  1 << (EQ - 2), 8);
   int ov = c ? f->fz[0][b] : 9;
   d->ty = D_FINAL;  d->ncx = 0;
   CX(PH3(b, c, 1));
@@ -677,12 +674,12 @@ static int code_theta(opa * m, oprec * op, int b, int dec) {
   int nq = nth < 0 ? -1 : (nth * qn + 8192) / 16384;
   int acm_ = part < 0 ? -1 : (part * qn + 8192) / 16384;
   int tilt = b > 0 && b < OPA_PB - 1
-           ? fq((int64_t) f->E[0][b + 1] - f->E[0][b - 1], 1 << (EQ - 1), 6)
+           ? opa_fq((int64_t) f->E[0][b + 1] - f->E[0][b - 1], 1 << (EQ - 1), 6)
            : 9;
-  int lrd = f->C == 2 ? fq((int64_t) f->E[0][b] - f->E[1][b], 1 << (EQ - 1), 8)
-                      : 99;
-  int bpb = lbkt(orec_pb / (N > 0 ? N : 1));
-  int dE = fq((int64_t) f->E[0][b] - f->Eo[0][b], 1 << (EQ - 1), 6);
+  int lrd = f->C == 2
+            ? opa_fq((int64_t) f->E[0][b] - f->E[1][b], 1 << (EQ - 1), 8) : 99;
+  int bpb = opa_lb(orec_pb / (N > 0 ? N : 1));
+  int dE = opa_fq((int64_t) f->E[0][b] - f->Eo[0][b], 1 << (EQ - 1), 6);
   int ps, os;
   uint64_t pmf[260];
   qn = CLAMP(qn, 0, 258);
@@ -745,7 +742,7 @@ static int code_sign(opa * m, pvs * g, int pos, int mg, int neg) {
   acm_dec * d = acm_d(m->q);
   int pps = g->p->LM == g->LM ? ysg(g->p, g->role, g->b, pos) : 3;
   int ops = g->pavail ? ysg(g->f, g->prole, g->b, pos) : 3;
-  int dist = lbkt(pos - m->lastsgd), ob = g->B > 1 ? pos % g->B : 0;
+  int dist = opa_lb(pos - m->lastsgd), ob = g->B > 1 ? pos % g->B : 0;
   d->ty = D_SIGN;  d->ncx = 0;
   CX(PH2(0x5A, 1));
   CX(PH4(m->lastsg, dist, MIN(2, mg), 2));
@@ -799,7 +796,7 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
                      mass(p2, g->role, g->b, md, hi, W));
     int os = g->pavail ? shareb(mass(g->f, g->prole, g->b, lo, md, W),
                                 mass(g->f, g->prole, g->b, md, hi, W)) : 15;
-    int kbk = kb(k), nb = lbkt(n), rp = lo * 8 / W, dp = MIN(6, dep);
+    int kbk = kb(k), nb = opa_lb(n), rp = lo * 8 / W, dp = MIN(6, dep);
     int pk = par < 0 ? 15 : par;
     int lh = m->hist[dp];
     acm_h vh = 0;
@@ -829,7 +826,7 @@ static void pv_tree(opa * m, pvs * g, int off, int n, int k, int dep, int par,
     CXP(17, PH5(n1, n2, k, vh, 17));
     CXP(18, PH5(n1, n2, k, sk < 0 ? 99 : MIN(15, sk), 18));
     CXP(19, PH6(nb, kbk, k * 8 / g->K, dp, ps, 19));
-    CXP(20, PH6(nb, kbk, qb(g->K - g->p->kband[g->role][g->b], 4), ps,
+    CXP(20, PH6(nb, kbk, opa_qb(g->K - g->p->kband[g->role][g->b], 4), ps,
                 g->p->hy[g->role][g->b], 20));
     CXP(21, PH6(n1, n2, k, pk, sk < 0 ? 99 : MIN(7, sk), 21));
     { int gp = dep >= 2 && dep < 16 ? g->sh[dep - 2] : 15;
@@ -881,11 +878,12 @@ static void code_pvq(opa * m, oprec * op, int b, int dec) {
   g.W = bandN(f, b);  g.base = orec_pvqoff;  g.N = N;  g.K = K;  g.B = orec_pB;
   g.prole = g.role ^ 1;  g.pavail = f->hy[g.prole][b];
   g.tilt = b > 0 && b < OPA_PB - 1
-         ? fq((int64_t) f->E[0][b + 1] - f->E[0][b - 1], 1 << (EQ - 1), 6) : 9;
-  g.bpb = lbkt(orec_pb / N);
-  g.dE = fq((int64_t) f->E[g.role & 1][b] - f->Eo[g.role & 1][b],
+         ? opa_fq((int64_t) f->E[0][b + 1] - f->E[0][b - 1], 1 << (EQ - 1), 6)
+         : 9;
+  g.bpb = opa_lb(orec_pb / N);
+  g.dE = opa_fq((int64_t) f->E[g.role & 1][b] - f->Eo[g.role & 1][b],
             1 << (EQ - 1), 6);
-  g.Eq = fq(f->E[g.role & 1][b], 2 << EQ, 10);
+  g.Eq = opa_fq(f->E[g.role & 1][b], 2 << EQ, 10);
   if (!dec) cw_dec(m->U, N, K, (u32) op->v, y);
   m->lastsg = 0;  m->lastsgd = g.base;
   pv_tree(m, &g, 0, N, K, 0, -1, -1, 0, y, dec);

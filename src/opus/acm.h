@@ -23,6 +23,14 @@ typedef struct opa opa;
 #define OPA_PB 21
 extern const u8 OPA_EB[OPA_PB + 1];
 
+static INLINE int opa_qb(int v, int lim) { return CLAMP(v, -lim, lim); }
+static INLINE int opa_lb(int v) {
+  return v > 1 ? (int) blr_ilog((u32) v) - 1 : 0;
+}
+static INLINE int opa_fq(int64_t x, int64_t step, int lim) {
+  return opa_qb((int) blr_fdiv(2 * x + step, 2 * step), lim);
+}
+
 #define OPA_XIN  2
 #define OPA_PRI  4
 #define OPA_LITE 8
