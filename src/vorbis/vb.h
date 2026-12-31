@@ -268,8 +268,6 @@ enum {
 #define VB_TF_GATE 0x08
 #define VB_TF_ZMAG 0x10
 #define VB_TF_ZONLY 0x20
-#define VB_TF_ACMG 0x40
-#define VB_TF_ACM16 0x80
 #define CM_NAVG    5
 
 #define VB_TX_PRIOR 0x01
@@ -291,7 +289,6 @@ enum {
 #define VB_T2_ZC   0x3E
 #define VB_T2_ZC2  0x80
 #define VB_T4_XC   0x01
-#define VB_T4_OPT  0xFE
 #define VB_T4_ACMS 0x02
 
 #define VB_DPN     14

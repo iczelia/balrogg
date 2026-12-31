@@ -59,7 +59,6 @@ int vb_config_tune(int n, vb_tune * t) {
   if (c->acm) {
     const int k = c->acm & ~VACM_S;
     t->x |= (u8) (VB_TX_ACM | (k == 2 ? VB_TX_ACML : 0));
-    if (k >= 4) t->flags |= VB_TF_ACMG | VB_TF_ACM16;
     if (k == 5) t->x2 |= VB_T2_ACMZ;
     if (k >= 6) t->x2 = (u8) ((k - 5) * VB_T2_PT1);
     if (c->acm & VACM_S) t->x4 = VB_T4_ACMS;
