@@ -47,6 +47,7 @@ sz ogg_read(blr_file * file, sz off, ogg_page * p, u8 * image);
 sz ogg_valid(blr_file * file, sz off, ogg_page * p, u8 * image);
 sz ogg_resync(blr_file * file, sz off, sz lim, ogg_page * p, u8 * image,
               u8 * blk);
+sz ogg_cont(blr_file * file, sz off, sz end, u8 * image, u8 * d);
 u8 * ogg_wrap(const ogg_page * p, u8 * body, sz * n);
 
 void ogg_unpack(ogg_page * p);

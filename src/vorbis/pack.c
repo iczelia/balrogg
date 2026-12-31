@@ -30,9 +30,9 @@
 static const mdl_cfg BACKCFG = { 5, 0, 0, 2, 1, 0 };
 
 typedef struct {
-  sz off, len, body;
-  u32 serial, first;
-  int np, type, tail, header;
+  sz off, len;
+  u32 serial;
+  int type, header;
   int skip;
 } pg_t;
 
@@ -82,33 +82,6 @@ static int allhdr(const ogg_page * p, const u8 * body) {
     if (!p->plen[i] || !(body[at] & 1)) return 0;
     at += p->plen[i]);
   return 1;
-}
-
-static sz join_len(const pg_t * pg, int i, int z, sz pl) {
-  sz total = pl;
-  int k;
-  for (k = i + 1; k <= z; k++) {
-    FATAL_UNLESS(pg[k].np > 0 && pg[k].type & 1,
-                 "page %d continuation is missing", i);
-    total += pg[k].first;
-    if (!(pg[k].np == 1 && pg[k].tail)) return total;
-  }
-  FATAL("continued packet exceeds its link");
-  return 0;
-}
-
-static void join_pkt(blr_file * input, const pg_t * pg, int i, int z, sz off,
-                     sz pl, sz total, u8 * dst) {
-  sz n = pl;
-  int k;
-  bf_read(input, pg[i].body + off, dst, pl);
-  for (k = i + 1; n < total; k++) {
-    sz t;
-    FATAL_UNLESS(k <= z, "continued packet exceeds its link");
-    t = pg[k].first;
-    if (t > total - n) t = total - n;
-    bf_read(input, pg[k].body, dst + n, t);  n += t;
-  }
 }
 
 static void rc_exact(rc_dec * d, const char * in) {
@@ -198,7 +171,7 @@ static int hdrrun(const pg_t * pg, const lnk_t * l, sz * off, sz * len) {
 static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
                      const lnk_t * l, blr_file * input) {
   rc_enc et, em, eb;
-  u8 * page = xmalloc(OGG_MAXPAGE);
+  u8 * page = xmalloc(OGG_MAXPAGE), * next = xmalloc(OGG_MAXPAGE);
   u8 * jb = NULL;
   u8 df[OGG_MAXSEG];
   sz jc = 0, spill = 0;
@@ -225,7 +198,6 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
     Fj(p.np,
       const u8 * pk = pagebody + at;
       sz pl = p.plen[j];
-      sz off = at;
       at += pl;
       if (j == 0 && p.type & 1 && cont) {
         FATAL_UNLESS(pl <= spill, "page %d takes %lu of %lu remaining bytes",
@@ -240,15 +212,15 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
       }
       if (!pl) continue;
       if (j == p.np - 1 && p.tail) {
-        sz tot;
+        sz from = pg[i].off + pg[i].len, end = pg[l->z].off + pg[l->z].len;
         FATAL_UNLESS(!pg[i].skip, "page %d continues a dropped run", i);
-        tot = join_len(pg, i, l->z, pl);
-        FATAL_UNLESS(tot - pl <= OGG_MAXPAY * (sz) OGG_MAXSEG,
+        spill = ogg_cont(input, from, end, next, NULL);
+        FATAL_UNLESS(spill <= OGG_MAXPAY * (sz) OGG_MAXSEG,
                      "page %d: continued packet is too long", i);
-        jb = xgrow(jb, &jc, tot, 1, tot);
-        join_pkt(input, pg, i, l->z, off, pl, tot, jb);
-        ogg_cont_enc(h, &em, (u32) (tot - pl));
-        spill = tot - pl;  cont = 1;  pk = jb;  pl = tot;
+        jb = xgrow(jb, &jc, pl + spill, 1, pl + spill);
+        memcpy(jb, pk, pl);  ogg_cont(input, from, end, next, jb + pl);
+        ogg_cont_enc(h, &em, (u32) spill);
+        cont = 1;  pk = jb;  pl += spill;
       }
       if (pk[0] & 1) {
         if (!pg[i].skip) {
@@ -265,7 +237,7 @@ static void enc_link(vb_ctx * v, ogg_hdr * h, archive * s, const pg_t * pg,
   }
   FATAL_UNLESS(!cont, "continued packet is %lu bytes short",
                (unsigned long) spill);
-  xfree(jb);  xfree(page);
+  xfree(jb);  xfree(page);  xfree(next);
   vb_endlink(v);
   rc_enc_finish(&et);  rc_enc_finish(&em);  rc_enc_finish(&eb);
   bf_dropcache(et.file);  bf_dropcache(em.file);  bf_dropcache(eb.file);
@@ -296,9 +268,7 @@ static int enc_links(blr_file * input, const char * in, int cfg,
     got = ogg_read(input, at, &p, page);
     FATAL_UNLESS(got != 0, "%s: no Ogg page at %lu", in, (unsigned long) at);
     pg[np].off = at;  pg[np].len = got;  pg[np].skip = 0;
-    pg[np].body = at + OGG_HDRMIN + p.nseg;
-    pg[np].np = p.np;  pg[np].type = p.type;  pg[np].tail = p.tail;
-    pg[np].first = p.np ? p.plen[0] : 0;  pg[np].serial = p.serial;
+    pg[np].type = p.type;  pg[np].serial = p.serial;
     pg[np].header = allhdr(&p, page + OGG_HDRMIN + p.nseg);
     at += got;  np++;
   }

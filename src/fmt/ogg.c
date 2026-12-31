@@ -164,6 +164,20 @@ sz ogg_resync(blr_file * file, sz off, sz lim, ogg_page * p, u8 * image,
   return file->len;
 }
 
+sz ogg_cont(blr_file * file, sz off, sz end, u8 * image, u8 * d) {
+  ogg_page p;
+  sz n = 0, got;
+  while (off < end) {
+    got = ogg_read(file, off, &p, image);
+    FATAL_UNLESS(got && p.type & 1 && p.np, "invalid Ogg packet continuation");
+    if (d) memcpy(d + n, image + OGG_HDRMIN + p.nseg, p.plen[0]);
+    n += p.plen[0];  off += got;
+    if (!(p.np == 1 && p.tail)) return n;
+  }
+  FATAL("truncated Ogg packet");
+  return 0;
+}
+
 static void gap_add(ogg_gaps * gs, sz at, sz src, sz len) {
   ogg_gap * l = gs->n ? gs->g + gs->n - 1 : NULL;
   if (l && l->src + l->len == src) { l->len += len;  return; }

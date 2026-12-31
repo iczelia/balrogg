@@ -164,28 +164,6 @@ static void sp_open(sp_ctx * c, rc_enc * e, rc_dec * d, int cfg,
 
 static void sp_close(sp_ctx * c) { sx_free(&c->sx);  ogg_hdr_free(&c->h); }
 
-static sz sp_rest(blr_file * f, sz at, u8 * page) {
-  sz n = 0, got;
-  ogg_page p;
-  while (at < f->len) {
-    got = ogg_read(f, at, &p, page);
-    FATAL_UNLESS(got && p.type & 1 && p.np, "invalid Ogg packet continuation");
-    n += p.plen[0];  at += got;
-    if (!(p.np == 1 && p.tail)) return n;
-  }
-  FATAL("truncated Ogg packet");
-  return 0;
-}
-
-static void sp_join(blr_file * f, sz at, u8 * page, u8 * d) {
-  ogg_page p;
-  for (;;) {
-    at += ogg_read(f, at, &p, page);
-    memcpy(d, page + OGG_HDRMIN + p.nseg, p.plen[0]);  d += p.plen[0];
-    if (!(p.np == 1 && p.tail)) return;
-  }
-}
-
 static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
   sp_ctx * c = xmalloc(sizeof *c);
   rc_enc e;
@@ -225,11 +203,11 @@ static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
       }
       if (!pl) continue;
       if (split) {
-        const sz more = sp_rest(f, at, next);
+        const sz more = ogg_cont(f, at, f->len, next, NULL);
         FATAL_UNLESS(more <= OGG_MAXPAY * (sz) OGG_MAXSEG,
                      "%s: Ogg packet is too long", in);
         jb = xgrow(jb, &jc, pl + more, 1, pl + more);
-        memcpy(jb, b, pl);  sp_join(f, at, next, jb + pl);
+        memcpy(jb, b, pl);  ogg_cont(f, at, f->len, next, jb + pl);
         ogg_cont_enc(&c->h, &e, (u32) more);
         sp_packet(c, jb, pl + more, 0);
         cont = 1;
@@ -275,7 +253,8 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
       sz pl = q.plen[j];
       const int split = j == q.np - 1 && q.tail;
       if (!df[j])
-        FATAL_UNLESS(pl <= OGG_MAXPAY - at, "%s: invalid page payload size", in);
+        FATAL_UNLESS(pl <= OGG_MAXPAY - at,
+                     "%s: invalid page payload size", in);
       if (j == 0 && q.type & 1 && cont) {
         FATAL_UNLESS(pl <= left && (split || pl == left),
                      "%s: invalid Ogg packet continuation", in);
