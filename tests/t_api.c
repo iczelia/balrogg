@@ -392,7 +392,7 @@ static int enc_cap(size_t i, size_t mib, size_t * peak) {
 }
 
 static void t_caps(void) {
-  size_t i, peak;
+  size_t i, k, mib, peak;
   int rc;
   for (i = 0; i < N; i++) {
     if (!arc[i].b) continue;
@@ -402,6 +402,14 @@ static void t_caps(void) {
     rc = enc_cap(i, (peak >> 20) + 1, NULL);
     CHECK(rc == BLR_OK, "%s: a cap of the reported peak %lu holds a verified "
           "encode (%d)", NAMES[i], (unsigned long) peak, rc);
+    if (!strstr(NAMES[i], ".ogv")) continue;
+    for (k = 1; k < 8; k++) {
+      mib = (peak >> 20) * k / 8;
+      rc = enc_cap(i, mib ? mib : 1, NULL);
+      CHECK(rc == BLR_OK || rc == BLR_E_MEMORY, "%s: %lu MiB gives the "
+            "archive or fails for memory (%d)", NAMES[i], (unsigned long) mib,
+            rc);
+    }
   }
 }
 

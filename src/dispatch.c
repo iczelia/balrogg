@@ -287,6 +287,7 @@ static int mem_run(mjob * j) {
     if (sub.oom) o->oom = 1;
   }
   blr_op_free(&sub);
+  if (rc && j->enc && sub.oom) { o->oom = 1;  FATAL("%s", sub.msg); }
   return rc;
 }
 
