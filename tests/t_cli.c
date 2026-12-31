@@ -918,6 +918,42 @@ static void reader_quits(const char * in) {
   CHECK(!scratch_left(td), "a decode that stops leaves no scratch file");
   xt_rmdir(td);  xt_unlink(arc);  xt_unlink(log);
 }
+
+static void dash_kept(const char * in) {
+  char args[8192], bin[4200], arc[4200], keep[4200], c;
+  const char * td = xt_tmp("dk.dir"), * log = xt_tmp("dk.log");
+  int fd[2], st = 0, n = 0;
+  pid_t p;
+  xt_mkdir(td);
+  snprintf(arc, sizeof arc, "%s/dk.blr", td);
+  snprintf(keep, sizeof keep, "%s/-", td);
+  snprintf(bin, sizeof bin, "%s%s", xt_binary[0] == '/' ? "" : "../",
+           xt_binary);
+  snprintf(args, sizeof args, "-2 e \"%s\" \"%s\"", in, arc);
+  if (xt_run(args, log) || pipe(fd)) {
+    CHECK(0, "a pipe and an archive");  return;
+  }
+  xt_spew(keep, (const u8 *) "keep me", 7);
+  fflush(stdout);  fflush(stderr);
+  if (!(p = fork())) {
+    int e = open("/dev/null", O_WRONLY);
+    dup2(fd[1], 1);  close(fd[0]);  close(fd[1]);
+    if (e >= 0) dup2(e, 2);
+    if (!chdir(td)) execl(bin, bin, "d", "dk.blr", "-", (char *) NULL);
+    _exit(127);
+  }
+  close(fd[1]);
+  if (p > 0 && read(fd[0], &c, 1) == 1) n = 1;
+  close(fd[0]);
+  if (p > 0) while (waitpid(p, &st, 0) < 0) {}
+  CHECK(n && (WIFSIGNALED(st) ? WTERMSIG(st) == SIGPIPE
+                              : WEXITSTATUS(st) == BLR_EXIT_IO),
+        "a decode to - stops when the reader quits");
+  CHECK(xt_file_size(keep) == 7 && xt_file_contains(keep, "keep me"),
+        "a decode to - that stops keeps a file named -");
+  xt_unlink(keep);  xt_unlink(arc);  xt_unlink(log);  xt_rmdir(td);
+}
+
 #endif
 
 static void t_checksum(void) {
@@ -2282,6 +2318,7 @@ static void t_special(void) {
   ob_put(&o, a, na);
   xt_spew(in, o.b, o.n);
   reader_quits(in);
+  dash_kept(in);
   stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
   std_paths(xt_fixture(xt_data, "chain3.ogg"));
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
