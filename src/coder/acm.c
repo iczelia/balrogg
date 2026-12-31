@@ -250,9 +250,8 @@ static INLINE void apm_upd(u16 * t, int lo, int w, int bit) {
 }
 
 static INLINE u16 adapt(u16 p, int bit, u32 r) {
-  int g = bit ? 65535 : 0,
-      v = p + (int) (((int64_t) (g - p) * (int64_t) r) >> 16);
-  return (u16) (v < 16 ? 16 : v > 65519 ? 65519 : v);
+  i32 v = acm_move(p, bit ? 65535 : 0, r);
+  return (u16) CLAMP(v, 16, 65519);
 }
 
 static INLINE int bit_k(acm * q, int bit, u32 p1, acm_h node, const int nsel,

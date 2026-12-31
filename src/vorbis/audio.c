@@ -367,8 +367,7 @@ static INLINE int gate_bit(const rs_ctx * s, int st, u32 * p, u32 p0, int bit,
   if (!enc) bit = rc_dec_bit_raw(s->d, 65536 - p1);
   else rc_enc_bit_raw(s->e, 65536 - p1, bit);
   PROF(prof_hook(NULL, 65536 - p1, bit));
-  { i32 dlt = (bit ? (i32) (1 << 28) : 0) - (i32) g->p;
-    g->p = (u32) ((i32) g->p + (i32) ((int64_t) dlt * acm_rec[g->n] >> 16)); }
+  g->p = (u32) acm_move((i32) g->p, bit << 28, acm_rec[g->n]);
   if (g->n < VB_GATE_MAX) g->n++;
   *p = rc_adapt_packed(*p, RC_ALIM, bit);
   return bit;

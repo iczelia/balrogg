@@ -84,6 +84,10 @@ static INLINE i32 acm_wadd(i32 w, i32 d) {
   return CLAMP(w + d, -ACM_WLIM, ACM_WLIM);
 }
 
+static INLINE i32 acm_move(i32 p, i32 t, u32 r) {
+  return p + (i32) (((int64_t) (t - p) * r) >> 16);
+}
+
 static INLINE acm_h acm_hash(acm_h a, acm_h b) {
   acm_h x = (a ^ 0x9E3779B97F4A7C15ULL) + b * 0xD6E8FEB86659FD93ULL;
   x ^= x >> 32;  x *= 0xD6E8FEB86659FD93ULL;  x ^= x >> 29;
