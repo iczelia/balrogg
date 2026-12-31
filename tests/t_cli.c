@@ -80,6 +80,7 @@ static const struct regression {
   { "f06-streaminfo-of-1-bit.flac", "-3", BLR_EXIT_OK, NULL },
   { "t01-packet-not-canonical.ogv", "-1", BLR_EXIT_OK, NULL },
   { "t01-packet-not-canonical.ogv", "-8", BLR_EXIT_OK, NULL },
+  { "t03-three-chained-videos.ogv", "-1", BLR_EXIT_OK, NULL },
   { "s01-extra-header-in-first-page.spx", "-1", BLR_EXIT_OK, NULL },
   { "s01-extra-header-in-first-page.spx", "-8", BLR_EXIT_OK, NULL },
   { NULL, NULL, 0, NULL }

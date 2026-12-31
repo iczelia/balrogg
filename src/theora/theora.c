@@ -584,7 +584,7 @@ static void run_dec(tx * x) {
     } else {
       FATAL_UNLESS(x->v[k - I_VID].live && x->out->len < x->size,
                    "corrupt Theora archive");
-      page(x, x->v + k - I_VID, NULL);
+      page(x, x->v + (k - I_VID), NULL);
     }
     blr_progress_update(x->out->len);
   }
