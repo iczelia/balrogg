@@ -30,9 +30,9 @@ static INLINE int mix_code(rcoder * rc, u32 p0, const ctr * c2, mix2 * x,
   i32 pm = acm_squash(MIN(dot, 2047)), pc0 = 0x8000 - pm * 8;
   bit = rc_bit(rc, (u32) CLAMP(pc0, 1, 0x7fff), bit);
   i32 err = ((bit ? 4095 : 0) - pm) * MIX_LR;
-  x->w[0] += (x0 * err) >> 14;
-  x->w[1] += (x1 * err) >> 14;
-  x->w[2] += (256 * err) >> 14;
+  x->w[0] = acm_wadd(x->w[0], (x0 * err) >> 14);
+  x->w[1] = acm_wadd(x->w[1], (x1 * err) >> 14);
+  x->w[2] = acm_wadd(x->w[2], (256 * err) >> 14);
   return bit;
 }
 
