@@ -190,7 +190,7 @@ static void lengths(io * z, vb_book * k) {
     xlens q;
     for (cur = 0; s->bk + cur < k; cur++)
       if (s->bk[cur].ent == ent) ref = s->bk[cur].len;
-    vbx_lens(&q, ent, k->dim > 1 ? MAX(lk1(ent, k->dim), 2) : ent, k->len, ref);
+    vbx_lens(&q, ent, k->dim > 1 ? MAX(vb_lk1(ent, k->dim), 2) : ent, k->len, ref);
     Fi(ent,
       n = 0;
       if (z->enc && (!used || bget(z, 1))) n = bget(z, 5) + 1;
@@ -262,7 +262,12 @@ static uint64_t vd_win(const io * z) {
   return w;
 }
 
-static int vd_same(const u8 * b, sz len, sz at, const u8 * d, u32 n) {
+const u8 * vd_entry(u32 i, u32 * bits) {
+  *bits = VD_BOOKBITS[i];
+  return VD_DATA + vd_boff[i];
+}
+
+int vd_same(const u8 * b, sz len, sz at, const u8 * d, u32 n) {
   sz i, k = at >> 3;
   int sh = (int) (at & 7);
   if (at + n > len * 8) return 0;
@@ -410,7 +415,7 @@ static void book(io * z, vb_book * k, u32 j, sz * room) {
   flt(z, M_FEXP0, F_MINSG);  f32(k, flt(z, M_FEXP1, F_DLTSG));
   vb = fld(z, M_VBITS, 4, 0) + 1;
   tfld(z, F_SEQ, 1, 1);
-  nv = lk == 1 ? lk1(k->ent, k->dim) : (uint64_t) k->ent * k->dim;
+  nv = lk == 1 ? vb_lk1(k->ent, k->dim) : (uint64_t) k->ent * k->dim;
   FATAL_UNLESS(nv <= (z->len * 8 - z->pos) / vb,
                "vorbis: truncated codebook %lu", (unsigned long) j);
   k->nv = (u32) nv;

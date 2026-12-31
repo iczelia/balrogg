@@ -415,7 +415,7 @@ static void cst(io * z, int n, u32 k) {
   } else bput(z, n, k);
 }
 
-static u32 lk1(u32 entries, u32 dim) {
+u32 vb_lk1(u32 entries, u32 dim) {
   u32 v = 0, i, p;
   for (;;) {
     p = 1;

@@ -26,4 +26,7 @@ extern const u32 VD_BOOKBITS[], VD_TAILBITS[];
 extern const u16 VD_RECIPE[];
 extern const u8 VD_DATA[];
 
+const u8 * vd_entry(u32 i, u32 * bits);
+int vd_same(const u8 * b, sz len, sz at, const u8 * d, u32 n);
+
 #endif

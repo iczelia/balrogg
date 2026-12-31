@@ -399,5 +399,6 @@ sz vb_aud_dec(vb_ctx * v, rc_dec * db, rc_dec * dm, rc_dec * dp,
               u8 * pkt, sz len, int cont, sz * open);
 
 int vd_prepare(void);
+u32 vb_lk1(u32 entries, u32 dim);
 
 #endif
