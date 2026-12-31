@@ -28,7 +28,7 @@ enum { OA_NONE, OA_ACM, OA_TOP };
 #define RA(lo, mid, high) ((lo) | (mid) << 2 | (high) << 4)
 
 #define F1 0
-#define FA 0x03FF
+#define FA 0x03FE
 #define FB (FA & ~OF_TH1)
 #define FR (FB | OF_RATE | OF_LM0)
 #define FS (FR | OF_SPRI)
@@ -58,7 +58,7 @@ enum { OA_NONE, OA_ACM, OA_TOP };
 #define TREEZ(f, m, bl) { f, 7, m, bl, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0 }
 #define FZTL(f) { f, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0 }
 #define ACM(f) { FA | (f), 6, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
-#define ACMT(f) { FA | OF_ACMG | OF_RATE | OF_SPRI | OF_MIXR | (f), \
+#define ACMT(f) { FA | OF_RATE | OF_SPRI | OF_MIXR | (f), \
                   7, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0 }
 #define TOP(v) { FA, 6, 0, 0, 0, 0, 0, 0, 0, 0, OA_TOP + (v), 0, 0, 0 }
 #define AP(n) ((u32) (n) * OF_ACMP1)
@@ -79,8 +79,8 @@ static const struct { short id;  ocfg c; } OCFGS[] = {
   { 335, RULE(FASK, 4, 1, 4, 1, 0, 4, R9) },
   { 336, SIDE(FNK, 0) }, { 339, SIDE(FNK, 6) },
   { 342, ACM(OF_ACML | OF_ACMN) }, { 344, ACMT(OF_ACML | OF_ACMN | OF_ACMQ) },
-  { 358, ACMT(OF_ACMX | OF_ACMW | OF_ACMF) },
-  { 362, ACMT(OF_ACMX | OF_ACMW | AP(4)) }, { 365, FLATN(F1, 0) },
+  { 358, ACMT(OF_ACMX | OF_ACMF) }, { 362, ACMT(OF_ACMX | AP(4)) },
+  { 365, FLATN(F1, 0) },
   { 372, FZ(0) }, { 373, FZ(1) }, { 374, FZ(2) }, { 375, FZ(3) },
   { 377, FZ(5) }, { 378, FZ(6) },
   { 380, FZT(FASM, 4, 1) }, { 381, TREEZ(FASM, 0, 0) },

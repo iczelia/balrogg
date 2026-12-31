@@ -64,7 +64,6 @@ static INLINE u32 orc_dec_uni(rc_dec * d, u32 ft) {
   return s;
 }
 
-#define OF_SPLIT  0x0001
 #define OF_THPRI  0x0002
 #define OF_THCTX  0x0004
 #define OF_TH1    0x0008
@@ -82,12 +81,10 @@ static INLINE u32 orc_dec_uni(rc_dec * d, u32 ft) {
 #define OF_SCOARSE 0x8000
 #define OF_SLOGP  0x10000
 #define OF_THKP1  0x20000
-#define OF_ACMG   0x40000
 #define OF_ACMX   0x80000
 #define OF_ACMQ   0x100000
 #define OF_ACML   0x200000
 #define OF_ACMN   0x800000
-#define OF_ACMW   0x2000000
 #define OF_ACMF   0x4000000
 #define OF_ACMP   0xF8000000u
 #define OF_ACMP1  0x8000000
