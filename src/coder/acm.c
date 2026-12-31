@@ -32,12 +32,6 @@
 #define SMLIM   1023
 #define GATEN   12
 
-#if defined(__GNUC__)
-#define PREFETCH(p) __builtin_prefetch(p)
-#else
-#define PREFETCH(p) ((void) (p))
-#endif
-
 #define SMP0(b) ((u16) (acm_squash(((int) (b) - 8) * 256 + 128) << 4))
 
 typedef struct { u16 chk, n, p, q;  u8 st; } slot;
