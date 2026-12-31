@@ -26,6 +26,7 @@
 #elif !defined(BLR_DOS)
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utime.h>
 #include <dirent.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -414,7 +415,7 @@ static void t_safe_output(void) {
     sprintf(args, "-3 -b e %s %s", a, b);
     CHECK(xt_run_safe(args, log) == BLR_EXIT_IO && xt_file_size(ab) == 7 &&
           xt_file_size(bb) > 0, "batch keeps an existing output");
-    sprintf(args, "-f -3 -b e %s %s", a, b);
+    sprintf(args, "-n -f -3 -b e %s %s", a, b);
     CHECK(xt_run_safe(args, log) == 0 && xt_same_file(ab, bb),
           "batch -f replaces it");
     xt_unlink(a);  xt_unlink(b);  xt_unlink(ab);  xt_unlink(bb); }
@@ -858,7 +859,7 @@ static void std_paths(const char * in) {
   const char * arc = xt_tmp("sd.blr"), * arc2 = xt_tmp("sd2.blr");
   const char * out = xt_tmp("sd.out"), * log = xt_tmp("sd.log");
   const char * td = xt_tmp("sd.dir");
-  sprintf(cmd, "\"%s\" -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary, in, arc,
+  sprintf(cmd, "\"%s\" -n -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary, in, arc,
           log);
   if (shell_rc(cmd)) { CHECK(0, "encode for stdin");  return; }
   xt_mkdir(td);
@@ -868,7 +869,7 @@ static void std_paths(const char * in) {
         "an encode reads a pipe on stdin");
   CHECK(!dir_files(td), "reading stdin leaves no temporary file");
   xt_unlink(arc2);
-  sprintf(cmd, "\"%s\" -2 e \"%s\" - > \"%s\" 2> \"%s\"", xt_binary, in,
+  sprintf(cmd, "\"%s\" -n -2 e \"%s\" - > \"%s\" 2> \"%s\"", xt_binary, in,
           arc2, log);
   CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
         "an encode to - writes stdout");
@@ -2287,6 +2288,72 @@ static void t_special(void) {
 #endif
 }
 
+#ifdef XT_POSIX
+static int mtime_is(const char * path, long t, unsigned mode) {
+  struct stat st;
+  return !stat(path, &st) && (long) st.st_mtime == t &&
+         (!mode || (st.st_mode & 07777) == mode);
+}
+#endif
+
+static void t_details(void) {
+#ifdef XT_POSIX
+  char args[8192];
+  const char * in = xt_tmp("dt.ogg"), * arc = xt_tmp("dt.blr");
+  const char * out = xt_tmp("dt.out"), * log = xt_tmp("dt.log");
+  struct utimbuf u;
+  struct stat st;
+  arc_head h;
+  sz n;
+  u8 * a = slurp(xt_fixture(xt_data, "tiny.ogg"), &n);
+  xt_section_begin("cli file details");
+  spew(in, a, n);  xfree(a);
+  u.actime = u.modtime = 1234567890;
+  if (chmod(in, 0640) || utime(in, &u) || stat(in, &st)) {
+    CHECK(0, "set the time and mode of a file");  return;
+  }
+  sprintf(args, "-1 e \"%s\" \"%s\"", in, arc);
+  CHECK(xt_run(args, log) == 0, "a file with details encodes");
+  a = slurp(arc, &n);
+  CHECK(!arc_head_get(a, n, &h) && h.meta.has == FM_ALL &&
+        h.meta.sec == 1234567890 && h.meta.mode == 0640 &&
+        h.meta.uid == (u32) st.st_uid && h.meta.gid == (u32) st.st_gid,
+        "the archive stores the time, mode and owner");
+  CHECK(mtime_is(arc, 1234567890, 0640),
+        "the archive file takes the time and mode of the input");
+  u.actime = u.modtime = 1000000000;  utime(arc, &u);
+  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(in, out) &&
+        mtime_is(out, 1234567890, 0640),
+        "decoding restores the stored time and mode");
+  xt_unlink(out);
+  sprintf(args, "-n d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && !mtime_is(out, 1234567890, 0),
+        "-n does not restore the details");
+  if (getuid()) {
+    wr32le(a + h.len - 8, 0);  wr32le(a + h.len - 12, 04755);
+    spew(arc, a, n);
+    xt_unlink(out);
+    sprintf(args, "d \"%s\" \"%s\"", arc, out);
+    CHECK(xt_run(args, log) == 0 && mtime_is(out, 1234567890, 0755),
+          "set-user-ID is dropped when the owner cannot be restored");
+  }
+  xfree(a);
+  sprintf(args, "-n -f -1 e \"%s\" \"%s\"", in, arc);
+  CHECK(xt_run(args, log) == 0, "an encode with -n");
+  a = slurp(arc, &n);
+  CHECK(!arc_head_get(a, n, &h) && !h.meta.has && h.len == ARC_HDRMIN,
+        "-n stores no details");
+  xfree(a);
+  u.actime = u.modtime = 1000000000;  utime(arc, &u);
+  xt_unlink(out);
+  sprintf(args, "d \"%s\" \"%s\"", arc, out);
+  CHECK(xt_run(args, log) == 0 && mtime_is(out, 1000000000, 0),
+        "without stored details the output takes the time of the archive");
+  xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
+#endif
+}
+
 static void t_stored(void) {
   char args[8192];
   const char * in = xt_tmp("store.opus"), * arc = xt_tmp("store.blr");
@@ -2553,6 +2620,7 @@ void xt_run_cli(void) {
   t_mixed();
   t_special();
   t_stored();
+  t_details();
   t_packet_edges();
   t_progress();
   t_archive_version();

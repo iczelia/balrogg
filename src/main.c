@@ -76,6 +76,7 @@ static void usage(FILE * to) {
     "  -b, --batch   process every remaining path\n"
     "  -f, --force   overwrite existing outputs\n"
     "  -j, --jobs=N  process N files at once\n"
+    "  -n, --no-meta do not store or restore times, modes and owners\n"
     "  -o, --output-dir=DIR  write batch outputs to DIR\n"
     "  -p, --progress show progress on stderr\n"
     "  --progress-lines write progress as log lines\n"
@@ -372,14 +373,19 @@ static int tmp_commit(const char * t, const char * out) {
 #endif
 }
 
-typedef struct { int enc, level, own;  const char * in, * out; } one_job;
+typedef struct { int enc, level, own;  const char * in, * out;  fmeta m; } one_job;
 
 static unsigned blr_flags;
+static int blr_nometa;
 
 static int one_body(void * p) {
-  const one_job * j = p;
-  return blr_code(j->enc, j->in, j->out, j->level,
-                  blr_flags | (j->own ? BLR_OWNOUT : 0));
+  one_job * j = p;
+  int rc;
+  if (j->enc) blr_cur_op->meta = j->m;
+  rc = blr_code(j->enc, j->in, j->out, j->level,
+                blr_flags | (j->own ? BLR_OWNOUT : 0));
+  if (!rc && !j->enc && blr_cur_op->meta.has) j->m = blr_cur_op->meta;
+  return rc;
 }
 
 static void cli_say(void * ctx, const char * msg) {
@@ -389,14 +395,16 @@ static void cli_say(void * ctx, const char * msg) {
 }
 
 static int run_one(int enc, const char * in, const char * to,
-                   int level, int own) {
+                   int level, int own, fmeta * m) {
   blr_op o;
   one_job j;
   int rc;
   j.enc = enc;  j.level = level;  j.own = own;  j.in = in;  j.out = to;
+  j.m = *m;
   blr_op_init(&o, blr_op0.cap);  o.say = cli_say;
   rc = blr_op_run(&o, one_body, &j);
   blr_op_free(&o);
+  *m = blr_nometa ? *m : j.m;
   return rc;
 }
 
@@ -447,28 +455,33 @@ static void spool_drop(void) {
   if (t) { remove(t);  xfree(t); }
 }
 
-static int do_out(int enc, const char * in, const char * out, int level);
+static int do_out(int enc, const char * in, const char * out, int level,
+                  fmeta * m);
 
 static int do_one(int enc, const char * in, const char * out,
                   int level) {
+  fmeta m;
   int rc;
+  memset(&m, 0, sizeof m);
   if (strcmp(in, "-") && !bf_special(in)) {
     if (strcmp(out, "-") && same_file(in, out)) {
       fprintf(stderr, "balrogg: %s is both input and output\n", in);
       return BLR_EXIT_IO;
     }
-    return do_out(enc, in, out, level);
+    if (!blr_nometa) bf_meta_get(in, &m);
+    return do_out(enc, in, out, level, &m);
   }
   if (!spool(in)) return BLR_EXIT_IO;
-  rc = do_out(enc, live_spool, out, level);
+  rc = do_out(enc, live_spool, out, level, &m);
   spool_drop();
   return rc;
 }
 
-static int do_out(int enc, const char * in, const char * out, int level) {
+static int do_out(int enc, const char * in, const char * out, int level,
+                  fmeta * m) {
   char * t;
   int rc;
-  if (bf_special(out)) return run_one(enc, in, out, level, 0);
+  if (bf_special(out)) return run_one(enc, in, out, level, 0, m);
   if (!blr_force && exists(out)) {
     fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);
     return BLR_EXIT_IO;
@@ -484,7 +497,9 @@ static int do_out(int enc, const char * in, const char * out, int level) {
             out);
     return BLR_EXIT_IO;
   }
-  rc = run_one(enc, in, t, level, 1);
+  rc = run_one(enc, in, t, level, 1, m);
+  if (!rc && m->has && bf_meta_set(t, m))
+    fprintf(stderr, "balrogg: cannot set the time or mode of %s\n", out);
   if (!rc) {
     int c = tmp_commit(t, out);
     if (c > 0)
@@ -729,10 +744,10 @@ static void pool_spawn(pool * p, const char * in, const char * out,
   BOOL ok;
   if (p->jobs > MAXIMUM_WAIT_OBJECTS) p->jobs = MAXIMUM_WAIT_OBJECTS;
   while (p->live >= p->jobs) pool_reap(p);
-  sprintf(cmd, "%s %s %s %s %s %s -- %s %s %s", qself, p->lev,
+  sprintf(cmd, "%s %s %s %s %s %s %s -- %s %s %s", qself, p->lev,
           blr_progress_enabled ? "--progress-lines" : "",
           blr_no_mmap ? "--no-mmap" : "", blr_force ? "-f" : "",
-          blr_flags & BLR_VERIFY ? "--verify" : "",
+          blr_flags & BLR_VERIFY ? "--verify" : "", blr_nometa ? "-n" : "",
           p->enc ? "e" : "d", qin, qout);
   ok = blr_win_spawn(p->self, cmd, &pi);
   xfree(qin);  xfree(qout);  xfree(qself);  xfree(cmd);
@@ -847,6 +862,7 @@ int main(int argc, char ** argv) {
     { 'b', no_argument, "batch" },
     { 'f', no_argument, "force" },
     { 'j', required_argument, "jobs" },
+    { 'n', no_argument, "no-meta" },
     { 'o', required_argument, "output-dir" },
     { 'p', no_argument, "progress" },
     { 256, no_argument, "progress-lines" },
@@ -906,6 +922,7 @@ int main(int argc, char ** argv) {
     }
     if (c == 'b') batch = 1;
     if (c == 'f') blr_force = 1;
+    if (c == 'n') blr_nometa = 1;
     if (c == 'p') blr_progress_enabled = 1;
     if (c == 256) blr_progress_enabled = 2;
     if (c == 257) blr_no_mmap = 1;

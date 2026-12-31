@@ -131,7 +131,7 @@ static void t_single(const char * data, const char * bin) {
       sprintf(src, "t_api-%u.in", (unsigned) i);
       remove(tmp);
       CHECK(spew(src, &in[i]), "%s: a copy for the command", NAMES[i]);
-      snprintf(cmd, sizeof cmd, "\"%s\" -2 e %s %s", bin, src, tmp);
+      snprintf(cmd, sizeof cmd, "\"%s\" -n -2 e %s %s", bin, src, tmp);
       CHECK(run_cmd(cmd) == 0, "%s: the command encodes", NAMES[i]);
       c = load(".", tmp);
       CHECK(c.b && same(c.b, c.n, &arc[i]),
@@ -381,7 +381,7 @@ static void t_stored(const char * data, const char * bin) {
     buf c;
     remove("t_api-st.blr");
     snprintf(cmd, sizeof cmd,
-             "\"%s\" -1 e \"%s/short_4fr_lsf.mp3\" t_api-st.blr", bin, data);
+             "\"%s\" -n -1 e \"%s/short_4fr_lsf.mp3\" t_api-st.blr", bin, data);
     CHECK(run_cmd(cmd) == 0, "the command stores it too");
     c = load(".", "t_api-st.blr");
     CHECK(c.b && same(c.b, c.n, &a),

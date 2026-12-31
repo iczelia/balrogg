@@ -4,6 +4,8 @@ source-level changes.
 v2.0 (unreleased)
 - One archive header for every format. Archives of v1.9 and earlier cannot be
   read.
+- Archives keep the modification time, permissions and owner of the file, and
+  decoding restores them. -n turns this off.
 - The path - reads stdin or writes stdout. Input from a pipe is copied to a
   temporary file instead of memory.
 - The library: blr_options starts with a size field, the read callback returns

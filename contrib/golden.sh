@@ -35,7 +35,7 @@ for f in $fixtures; do
   kept=
   for l in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     a=$(printf '%s/%s.%02d.blr' "$out" "$f" "$l")
-    "$blr" -f -"$l" e "$src/tests/data/$f" "$tmp/a.blr" > /dev/null
+    "$blr" -n -f -"$l" e "$src/tests/data/$f" "$tmp/a.blr" > /dev/null
     "$blr" -f d "$tmp/a.blr" "$tmp/a.out" > /dev/null
     cmp -s "$src/tests/data/$f" "$tmp/a.out" || { echo "$f -$l: no round trip"; exit 1; }
     dup=0

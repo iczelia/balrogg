@@ -19,12 +19,14 @@ balrogg \- lossless audio recompressor
 .RB [ \-1 .. \-20 ]
 .RB [ \-p ]
 .RB [ \-f ]
+.RB [ \-n ]
 .B e
 .I input output
 .br
 .B balrogg
 .RB [ \-p ]
 .RB [ \-f ]
+.RB [ \-n ]
 .B d
 .I input output
 .br
@@ -60,8 +62,8 @@ Compress
 to
 .IR output .
 Files that are not recognized or cannot be reproduced exactly are refused.
-A file whose archive would be larger than the file is stored with a 24-byte
-header.
+A file whose archive would be larger than the file is stored with a header of
+24 to 48 bytes.
 .TP
 .B d
 Expand the archive
@@ -70,6 +72,11 @@ to
 .IR output .
 The archive stores the length and CRC-32C of the original file; a decoded file
 that does not match them is refused and removed.
+.PP
+The archive also stores the modification time, permission bits and numeric
+owner and group of the input, and expanding restores them. On Windows only the
+time is stored. The set-user-ID and set-group-ID bits are restored only when the
+owner is. An archive without these takes the time and mode of the archive file.
 .PP
 The output is written to a temporary file in the same directory and renamed
 when it is complete. The temporary file is removed on failure. Pipes and
@@ -92,6 +99,10 @@ Write progress checkpoints as separate lines, suitable for log files.
 .TP
 .B \-\-no-mmap
 Do not use memory mappings.
+.TP
+.BR \-n ", " \-\-no\-meta
+Do not store the time, mode and owner of the input when compressing, and do not
+restore them when expanding.
 .TP
 .BR \-f ", " \-\-force
 Overwrite existing output files. Without this option they are kept, and the
