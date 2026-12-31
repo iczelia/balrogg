@@ -29,7 +29,6 @@ typedef struct vbz vbz;
 #define VBZ_O_REG 0x40
 #define VBZ_O_FL 0x80
 #define VBZ_O_LITE 0x100
-#define VBZ_O_LS 0x800
 #define VBZ_O_QF 0x1000
 vbz * vbz_new(int opt, uint64_t len);
 void vbz_free(vbz * m);

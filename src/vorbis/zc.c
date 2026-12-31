@@ -145,11 +145,6 @@ typedef struct {
   i32 lr[NCH][NBIN];
 } frame;
 
-#define NLS 6
-typedef struct zls {
-  int64_t a[NLS * (NLS + 1) / 2], b[NLS];  i32 w[NLS];
-} zls;
-
 enum { D_Z, D_S, D_M, D_RC, D_FZ, D_FE, D_FS, D_FL, D_FM, D_N };
 
 struct vbz {
@@ -167,7 +162,6 @@ struct vbz {
   zc_t yc[2][2][9][9][40];
   zc_t usd[3][3];
   int64_t tn[2][NCH][NBIN], td[2][NCH][NBIN];
-  struct zls * ls[2][NCH];
   i32 lp[NCH][NBIN], pc[NCH][NBIN];
   int64_t nbs[NCH][NBIN];
   i32 av[2][NCH][NBIN];
@@ -269,7 +263,6 @@ void vbz_free(vbz * m) {
                 m->dc[i].bits / m->dc[i].n)); }
 #endif
   Fi(D_N, dc_free(m->dc + i));
-  Fi(2 * NCH, xfree(m->ls[i / NCH][i % NCH]));
   xfree(m->rcp);  xfree(m);
 }
 
@@ -496,44 +489,6 @@ static int tpok(const vbz * m) {
   return P->valid && P2->valid && P->n == F->n && P2->n == F->n;
 }
 
-static void lsreg(const vbz * m, int c, int j, int64_t * r) {
-  const frame * F = &m->f[m->ci], * P = &m->f[m->pi[m->bf]],
-              * P2 = &m->f[m->p2[m->bf]];
-  int n = F->n, k;
-  r[0] = scl(P, F, c, j);  r[1] = scl(P2, F, c, j);
-  r[2] = j > 0 ? scl(P, F, c, j - 1) : 0;
-  r[3] = j + 1 < n ? scl(P, F, c, j + 1) : 0;
-  r[4] = j > 0 ? scl(P2, F, c, j - 1) : 0;
-  r[5] = j + 1 < n ? scl(P2, F, c, j + 1) : 0;
-  Fk(NLS, r[k] = vb_clip24(r[k]));
-}
-
-static i32 lssolve(zls * s, const int64_t * r) {
-  int64_t A[NLS][NLS], B[NLS], W[NLS], tr = 0, md = 0, lam, o = 0, mx = 0;
-  int i, j, k, sh = 0;
-  Fi(NLS,
-    tr += s->a[i * (i + 3) / 2];
-    if (s->a[i * (i + 3) / 2] > md) md = s->a[i * (i + 3) / 2]);
-  if (tr <= 0) return 0;
-  Fi(NLS, if (ABS(s->b[i]) > md) md = ABS(s->b[i]));
-  while ((md >> sh) >= ((int64_t) 1 << 36)) sh++;
-  lam = (tr >> sh) >> 10;
-  k = 0;
-  Fi(NLS,
-    for (j = 0; j <= i; j++, k++) A[i][j] = A[j][i] = s->a[k] >> sh);
-  Fi(NLS, B[i] = (s->b[i] >> sh) * 16384;  W[i] = s->w[i]);
-  Fi(NLS,
-    int64_t den = A[i][i] + lam, nm = B[i] + A[i][i] * W[i], w;
-    Fj(NLS, nm -= A[i][j] * W[j]);
-    w = den > 0 ? nm / den : 0;
-    W[i] = CLAMP(w, -131072, 131072));
-  Fi(NLS,
-    s->w[i] = (i32) W[i];  o += r[i] * W[i];
-    if (ABS(r[i]) > mx) mx = ABS(r[i]));
-  o >>= 14;
-  return (i32) CLAMP(o, -3 * mx, 3 * mx);
-}
-
 void vbz_ready(vbz * m) {
   const frame * F = CUR(m), * P = PRV(m), * P2 = PRV2(m);
   int i, j;
@@ -554,14 +509,6 @@ void vbz_ready(vbz * m) {
     const int64_t * tn = m->tn[m->bf][i], * td = m->td[m->bf][i];
     if (!F->used[i]) {
       memset(m->lp[i], 0, (sz) F->n * sizeof **m->lp);  continue;
-    }
-    if (m->opt & VBZ_O_LS) {
-      zls * s = m->ls[m->bf][i];
-      if (!s) s = m->ls[m->bf][i] = xcalloc(NBIN, sizeof *s);
-      Fj(F->n,
-        int64_t r[NLS];
-        lsreg(m, i, j, r);  m->lp[i][j] = lssolve(s + j, r));
-      continue;
     }
     Fj(F->n,
       int64_t a = td[j] > 0 ? tn[j] / ((td[j] >> 14) + 1) : 0, v;
@@ -601,20 +548,6 @@ void vbz_frame_end(vbz * m) {
   if (!(m->opt & VBZ_O_NOTP) && tpok(m))
     Fi(m->nch,
       int64_t * tn = m->tn[m->bf][i], * td = m->td[m->bf][i];
-      if (m->opt & VBZ_O_LS) {
-        zls * s = m->ls[m->bf][i];
-        if (!s) s = m->ls[m->bf][i] = xcalloc(NBIN, sizeof *s);
-        for (j = 0; j < F->n; j++, s++) {
-          int64_t r[NLS], x0 = vb_clip24(F->lr[i][j]);
-          int a, b, k;
-          lsreg(m, i, j, r);
-          for (a = 0, k = 0; a < NLS; a++)
-            for (b = 0; b <= a; b++, k++)
-              s->a[k] += r[a] * r[b] - (s->a[k] >> 5);
-          for (a = 0; a < NLS; a++) s->b[a] += r[a] * x0 - (s->b[a] >> 5);
-        }
-        continue;
-      }
       Fj(F->n,
         int64_t x0 = vb_clip24(F->lr[i][j]), x1 = vb_clip24(scl(P, F, i, j)),
                 x2 = vb_clip24(scl(P2, F, i, j));
