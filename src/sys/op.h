@@ -73,6 +73,7 @@ typedef struct blr_op {
   u32 sum;
   blr_vfile * vf;  int nvf;
   int oom, nest;
+  sz top;
   fmeta meta;
 } blr_op;
 

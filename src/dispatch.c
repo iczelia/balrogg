@@ -55,7 +55,8 @@ static sz path_len(const char * path) {
 }
 
 static sz top_len(const char * path) {
-  return blr_cur_op->nest ? SIZE_MAX : path_len(path);
+  blr_op * o = blr_cur_op;
+  return !o->nest ? path_len(path) : o->top ? o->top : SIZE_MAX;
 }
 
 static int sniff_ogg(const char * path) {
@@ -272,7 +273,9 @@ static int wem_pack(const char * in, const char * out, int level) {
     return BLR_EXIT_REFUSED;
   }
   ogg = wem_ogg(&w, f, &oggn);
+  blr_cur_op->top = f->len;
   r = nest(1, WEM_RAW, WEM_ARC, ogg, oggn, level, &inner, &innern);
+  blr_cur_op->top = 0;
   xfree(ogg);
   if (!r && arc_is_nest(inner, innern)) {
     blr_say("%s: cannot code this Wwise file: unsupported stream", in);
