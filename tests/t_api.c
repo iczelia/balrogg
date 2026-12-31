@@ -196,6 +196,53 @@ static void t_threads(void) {
 #endif
 }
 
+#ifdef BLR_THREADS
+#define COLD_LEVEL 17
+
+typedef struct { const buf * b;  void * out;  size_t n;  int rc; } cold;
+
+static void * cold_work(void * p) {
+  cold * c = p;
+  blr_options o;
+  blr * h;
+  blr_options_default(&o);
+  o.level = COLD_LEVEL;
+  if (!(h = blr_new(&o))) return NULL;
+  c->rc = blr_encode(h, c->b->b, c->b->n, &c->out, &c->n);
+  blr_free(h);
+  return NULL;
+}
+
+static void t_cold(const char * data) {
+  pthread_t t[THREADS];
+  cold c[THREADS];
+  buf b = load(data, "tiny.ogg"), a;
+  blr * h;
+  void * out = NULL;
+  size_t n = 0;
+  int i, made[THREADS];
+  CHECK(b.b != NULL, "tiny.ogg: load");
+  for (i = 0; i < THREADS; i++) {
+    c[i].b = &b;  c[i].out = NULL;  c[i].n = 0;  c[i].rc = BLR_E_MEMORY;
+    made[i] = b.b && !pthread_create(&t[i], NULL, cold_work, &c[i]);
+  }
+  for (i = 0; i < THREADS; i++) if (made[i]) pthread_join(t[i], NULL);
+  a.b = c[0].out;  a.n = c[0].n;
+  for (i = 0; i < THREADS; i++) {
+    CHECK(made[i] && c[i].rc == BLR_OK && same(c[i].out, c[i].n, &a),
+          "first calls on %d threads: thread %d gives thread 0's archive",
+          THREADS, i);
+    if (i) blr_release(c[i].out);
+  }
+  h = blr_new(NULL);
+  CHECK(h && a.b && !blr_decode(h, a.b, a.n, &out, &n) && same(out, n, &b),
+        "first calls on %d threads: the archive decodes", THREADS);
+  blr_release(out);  blr_release(a.b);  blr_free(h);  free(b.b);
+}
+#else
+static void t_cold(const char * data) { (void) data; }
+#endif
+
 typedef struct { const buf * b;  size_t at, step;  int fail_at; } src;
 
 static int rd(void * ctx, void * p, size_t n, size_t * got) {
@@ -808,6 +855,7 @@ int main(void) {
     fprintf(stderr, "t_api: BLR_TEST_DATA must be set\n");
     return 1;
   }
+  t_cold(data);
   t_single(data, bin && *bin ? bin : NULL);
   t_threads();
   t_callbacks();
