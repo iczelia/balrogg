@@ -178,13 +178,11 @@ static void st_free(ostream * s) {
 
 static sz page_hop(blr_file * input, sz end, sz * at) {
   u8 h[OGG_HDRMIN + OGG_MAXSEG];
-  sz n, i;
-  bf_read(input, end, h, OGG_HDRMIN);
-  FATAL_UNLESS(!memcmp(h, "OggS", 4), "opus: missing continuation page");
-  n = h[26];  bf_read(input, end + OGG_HDRMIN, h + OGG_HDRMIN, n);
-  *at = end = end + OGG_HDRMIN + n;
-  Fi(n, end += h[OGG_HDRMIN + i]);
-  return end;
+  ogg_page p;
+  sz n = ogg_peek(input, end, &p, h);
+  FATAL_UNLESS(n, "opus: missing continuation page");
+  *at = end + n;
+  return *at + p.blen;
 }
 
 static void packet_read(blr_file * input, const opkt * pk, u8 * packet) {

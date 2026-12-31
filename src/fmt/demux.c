@@ -554,19 +554,11 @@ blr_file * ogg_ext_place(ogg_ext * x, blr_file * out, const char * path,
   return x->dst;
 }
 
-static sz dx_pagelen(blr_file * f, sz at, sz end, u8 * hdr) {
-  sz nseg, body = 0, i;
-  FATAL_UNLESS(at <= end && end - at >= OGG_HDRMIN,
-               "truncated Ogg page");
-  bf_read(f, at, hdr, OGG_HDRMIN);
-  nseg = hdr[26];
-  FATAL_UNLESS(!memcmp(hdr, "OggS", 4) && end - at - OGG_HDRMIN >= nseg,
-               "truncated Ogg page");
-  bf_read(f, at + OGG_HDRMIN, hdr + OGG_HDRMIN, nseg);
-  Fi(nseg, body += hdr[OGG_HDRMIN + i]);
-  FATAL_UNLESS(end - at - OGG_HDRMIN - nseg >= body,
-               "truncated Ogg page");
-  return OGG_HDRMIN + nseg + body;
+static sz dx_pagelen(blr_file * f, sz at, u8 * hdr) {
+  ogg_page p;
+  sz n = ogg_peek(f, at, &p, hdr);
+  FATAL_UNLESS(n && f->len - at - n >= p.blen, "truncated Ogg page");
+  return n + p.blen;
 }
 
 static void dx_patch_all(const ogg_ext * x, blr_file * out) {
@@ -575,7 +567,7 @@ static void dx_patch_all(const ogg_ext * x, blr_file * out) {
   sz * po = xmalloc(2 * x->npt * sizeof *po), at = 0, npg = 0, k = 0, end,
      shift = x->grow;
   while (at < out->len) {
-    sz n = dx_pagelen(out, at, out->len, hdr);
+    sz n = dx_pagelen(out, at, hdr);
     if (k < x->npt && x->pt[k].idx == npg) {
       po[2 * k] = at;  po[2 * k + 1] = at + n;  k++;
     }
@@ -688,7 +680,7 @@ static void dx_reorder(ogg_ext * x, blr_file * v, dx_emit * e, u8 * c,
     l->cur = at;  l->idx = idx;
     while (p < x->npt && x->pt[p].idx < idx) p++;
     l->pt = p;
-    Fk(x->cnt[i], at += dx_pagelen(v, at, v->len, hdr));
+    Fk(x->cnt[i], at += dx_pagelen(v, at, hdr));
     l->end = at;  idx += x->cnt[i]);
   FATAL_UNLESS(at == v->len,
                "%lu extra bytes after the Ogg pages",

@@ -76,7 +76,7 @@ int ogg_crc_ok(const u8 * p, sz n) {
   return n >= OGG_HDRMIN && rd32le(p + 22) == ogg_crc_page(p, n);
 }
 
-sz ogg_parse(ogg_page * p, const u8 * b, sz n) {
+static sz fields(ogg_page * p, const u8 * b, sz n) {
   sz i, hl;
   if (n < OGG_HDRMIN || memcmp(b, "OggS", 4) || b[4]) return 0;
   p->nseg = b[26];  hl = OGG_HDRMIN + (sz) p->nseg;
@@ -85,7 +85,12 @@ sz ogg_parse(ogg_page * p, const u8 * b, sz n) {
   p->serial = rd32le(b + 14);  p->seq = rd32le(b + 18);
   p->blen = 0;
   Fi((sz) p->nseg, p->lace[i] = b[OGG_HDRMIN + i];  p->blen += p->lace[i]);
-  if (n < hl + p->blen) return 0;
+  return hl;
+}
+
+sz ogg_parse(ogg_page * p, const u8 * b, sz n) {
+  sz hl = fields(p, b, n);
+  if (!hl || n - hl < p->blen) return 0;
   ogg_unpack(p);
   return hl + p->blen;
 }
@@ -377,19 +382,22 @@ int ogg_hdr_dec(ogg_hdr * h, rc_dec * d, ogg_page * p, int first, u8 * df) {
   return n;
 }
 
-sz ogg_read(blr_file * file, sz off, ogg_page * p, u8 * image) {
-  sz n = OGG_HDRMIN, body = 0, i, seg;
+sz ogg_peek(blr_file * file, sz off, ogg_page * p, u8 * image) {
+  sz n;
   if (off > file->len || file->len - off < OGG_HDRMIN) return 0;
-  bf_read(file, off, image, n);
-  if (memcmp(image, "OggS", 4)) return 0;
-  seg = image[26];
-  if (seg > file->len - off - n) return 0;
-  bf_read(file, off + n, image + n, seg);
-  Fi(seg, body += image[n + i]);
-  n += seg;
-  if (body > file->len - off - n) return 0;
-  bf_read(file, off + n, image + n, body);
-  return ogg_parse(p, image, n + body);
+  bf_read(file, off, image, OGG_HDRMIN);
+  n = OGG_HDRMIN + (sz) image[26];
+  if (memcmp(image, "OggS", 4) || n > file->len - off) return 0;
+  bf_read(file, off + OGG_HDRMIN, image + OGG_HDRMIN, image[26]);
+  return fields(p, image, n);
+}
+
+sz ogg_read(blr_file * file, sz off, ogg_page * p, u8 * image) {
+  sz n = ogg_peek(file, off, p, image);
+  if (!n || file->len - off - n < p->blen) return 0;
+  bf_read(file, off + n, image + n, p->blen);
+  ogg_unpack(p);
+  return n + p->blen;
 }
 
 #include "fmt/demux.c"

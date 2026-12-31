@@ -42,6 +42,7 @@ int ogg_crc_ok(const u8 * p, sz n);
 void ogg_crc_set(u8 * p, sz n);
 
 sz ogg_parse(ogg_page * p, const u8 * b, sz n);
+sz ogg_peek(blr_file * file, sz off, ogg_page * p, u8 * image);
 sz ogg_read(blr_file * file, sz off, ogg_page * p, u8 * image);
 sz ogg_valid(blr_file * file, sz off, ogg_page * p, u8 * image);
 sz ogg_resync(blr_file * file, sz off, sz lim, ogg_page * p, u8 * image,
