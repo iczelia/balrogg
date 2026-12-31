@@ -83,6 +83,7 @@ int bf_virtual(const char * path);
 int bf_peek(const char * path, u8 * b, sz max, uint64_t * size);
 int bf_crc_path(const char * path, u32 * crc);
 int bf_crc_output(u32 * crc);
+const char * bf_tmpdir(sz * n);
 
 static INLINE u8 bf_get(blr_file * f, sz at) {
   FATAL_IF_HOT(at >= f->len)("file read beyond end");

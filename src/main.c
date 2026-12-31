@@ -227,7 +227,7 @@ static int level_acm(int level) {
 }
 
 static int blr_force;
-static char * volatile live_tmp;
+static char * volatile live_tmp, * volatile live_spool;
 static volatile sig_atomic_t tmp_busy;
 
 static int exists(const char * path) {
@@ -255,6 +255,7 @@ static BOOL WINAPI on_ctrl(DWORD ev) {
   t = live_tmp;
   bf_doomed_remove();
   if (t) remove(t);
+  if ((t = live_spool)) remove(t);
   ExitProcess(0xC000013AUL);
   return TRUE;
 }
@@ -265,6 +266,7 @@ static void on_signal(int sig) {
   char * t = live_tmp;
   if (tmp_busy) { tmp_sig = sig;  signal(sig, on_signal);  return; }
   if (t) unlink(t);
+  if ((t = live_spool)) unlink(t);
   bf_doomed_unlink();
   signal(sig, SIG_DFL);
   raise(sig);
@@ -404,14 +406,71 @@ static int run_one(int enc, const char * in, const char * to,
   return rc;
 }
 
+static int spool_copy(const char * in, const char * t) {
+  FILE * a = blr_fopen(in, "rb"), * b;
+  u8 * buf;
+  sz n;
+  int bad = 0;
+  if (!a) return 0;
+  if (!(b = blr_fopen(t, "wb"))) { blr_fclose(a);  return 0; }
+  buf = xmalloc(BLR_IO_CHUNK);
+  while ((n = fread(buf, 1, BLR_IO_CHUNK, a)) > 0)
+    if (fwrite(buf, 1, n, b) != n) { bad = 1;  break; }
+  if (ferror(a)) bad = 1;
+  xfree(buf);
+  blr_fclose(a);
+  return blr_fclose(b) || bad ? 0 : 1;
+}
+
+static char * spool(const char * in) {
+  sz n;
+  const char * d = bf_tmpdir(&n);
+  char * p = xmalloc(n + 8), * t;
+  memcpy(p, d, n);  strcpy(p + n, "/stdin");
+  tmp_busy = 1;
+  live_spool = t = tmp_open(p);
+  tmp_busy = 0;
+  xfree(p);
+  if (!t) {
+    fprintf(stderr, "balrogg: cannot create a temporary file for %s\n", in);
+    return NULL;
+  }
+  if (!spool_copy(in, t)) {
+    fprintf(stderr, "balrogg: cannot read %s\n", in);
+    tmp_busy = 1;  live_spool = NULL;  tmp_busy = 0;
+    remove(t);  xfree(t);
+    return NULL;
+  }
+  return t;
+}
+
+static void spool_drop(void) {
+  char * t = live_spool;
+  tmp_busy = 1;  live_spool = NULL;  tmp_busy = 0;
+  if (t) { remove(t);  xfree(t); }
+}
+
+static int do_out(int enc, const char * in, const char * out, int level);
+
 static int do_one(int enc, const char * in, const char * out,
                   int level) {
+  int rc;
+  if (!bf_special(in)) {
+    if (same_file(in, out)) {
+      fprintf(stderr, "balrogg: %s is both input and output\n", in);
+      return BLR_EXIT_IO;
+    }
+    return do_out(enc, in, out, level);
+  }
+  if (!spool(in)) return BLR_EXIT_IO;
+  rc = do_out(enc, live_spool, out, level);
+  spool_drop();
+  return rc;
+}
+
+static int do_out(int enc, const char * in, const char * out, int level) {
   char * t;
   int rc;
-  if (same_file(in, out)) {
-    fprintf(stderr, "balrogg: %s is both input and output\n", in);
-    return BLR_EXIT_IO;
-  }
   if (bf_special(out)) return run_one(enc, in, out, level, 0);
   if (!blr_force && exists(out)) {
     fprintf(stderr, "balrogg: %s exists; use -f to replace it\n", out);

@@ -848,6 +848,44 @@ static void stdout_alias(const char * in) {
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }
 
+static int dir_files(const char * dir) {
+  DIR * d = opendir(dir);
+  struct dirent * e;
+  int n = 0;
+  if (!d) return 0;
+  while ((e = readdir(d)))
+    if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) n++;
+  closedir(d);
+  return n;
+}
+
+static void std_paths(const char * in) {
+  char cmd[8192];
+  const char * arc = xt_tmp("sd.blr"), * arc2 = xt_tmp("sd2.blr");
+  const char * out = xt_tmp("sd.out"), * log = xt_tmp("sd.log");
+  const char * td = xt_tmp("sd.dir");
+  sprintf(cmd, "\"%s\" -2 e \"%s\" \"%s\" 2> \"%s\"", xt_binary, in, arc,
+          log);
+  if (shell_rc(cmd)) { CHECK(0, "encode for stdin");  return; }
+  xt_mkdir(td);
+  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" -2 e /dev/stdin \"%s\" 2> \"%s\"",
+          in, td, xt_binary, arc2, log);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
+        "an encode reads a pipe on stdin");
+  CHECK(!dir_files(td), "reading stdin leaves no temporary file");
+  xt_unlink(out);
+  sprintf(cmd, "cat \"%s\" | TMPDIR=\"%s\" \"%s\" d /dev/stdin \"%s\" 2> \"%s\"",
+          arc, td, xt_binary, out, log);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(in, out),
+        "a decode reads a pipe on stdin");
+  sprintf(cmd, "printf 'junk' | TMPDIR=\"%s\" \"%s\" d /dev/stdin \"%s.x\" 2> \"%s\"",
+          td, xt_binary, out, log);
+  CHECK(shell_rc(cmd) == BLR_EXIT_REFUSED && !dir_files(td),
+        "junk on stdin is refused and leaves no temporary file");
+  xt_rmdir(td);
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
+}
+
 static void reader_quits(const char * in) {
   struct timespec ms = { 0, 1000000L };
   char args[8192], c;
@@ -2228,6 +2266,7 @@ static void t_special(void) {
   spew(in, o.b, o.n);
   reader_quits(in);
   stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
+  std_paths(xt_fixture(xt_data, "chain3.ogg"));
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
 #endif
 }

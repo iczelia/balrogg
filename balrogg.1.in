@@ -74,6 +74,7 @@ that does not match them is refused and removed.
 The output is written to a temporary file in the same directory and renamed
 when it is complete. The temporary file is removed on failure. Pipes and
 devices are written directly. The output cannot be the input file.
+A pipe or device given as the input is first copied to a temporary file.
 .SH OPTIONS
 .TP
 .BR \-1 " .. " \-20
@@ -164,7 +165,8 @@ separate region.
 does the same.
 .TP
 .BR TMPDIR ", " TEMP ", " TMP
-Directory for temporary files when decoding to a pipe or a device. The first
+Directory for temporary files when reading from a pipe or a device or decoding
+to one. The first
 of these that is set is used. The default is
 .IR /tmp ,
 or the current directory on Windows and DOS.

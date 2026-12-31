@@ -691,7 +691,7 @@ int bf_create_new(const char * path) {
 #endif
 }
 
-static const char * scratch_dir(sz * n) {
+const char * bf_tmpdir(sz * n) {
   static const char * const env[] = { "TMPDIR", "TEMP", "TMP" };
   const char * d;
   int i;
@@ -731,7 +731,7 @@ static char * temp_new(const char * dir, sz dn, const char * seed) {
 
 char * bf_temp(void) {
   sz dn;
-  const char * dir = scratch_dir(&dn);
+  const char * dir = bf_tmpdir(&dn);
   char * t = temp_new(dir, dn, "");
   if (t) blr_res_add(BR_TEMP, t, 0);
   return t;
@@ -745,7 +745,7 @@ blr_file * bf_scratch(const char * out) {
   if (!out || blr_vfind(out)) return bf_heap();
   for (p = out; *p; p++)
     if (*p == '/' || *p == '\\' || *p == ':') base = p + 1;
-  if (disk_special(out)) dir = scratch_dir(&dn);
+  if (disk_special(out)) dir = bf_tmpdir(&dn);
   else { dir = out;  dn = (sz) (base - out); }
   if (!(t = temp_new(dir, dn, out)))
     FATAL_CODE(BLR_EXIT_IO, "cannot create a temporary file for %s", out);
