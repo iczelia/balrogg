@@ -204,7 +204,7 @@ TESTS = tests/t_suite tests/t_api tests/t_frame
 
 tests_t_suite_SOURCES = tests/t_suite.c tests/t_harness.c tests/t_unit.c \
                         tests/t_layers.c tests/t_files.c tests/t_cli.c tests/t_comments.c \
-                        tests/t_setups.c $(BLR_SOURCES)
+                        tests/t_setups.c tests/t_golden.c $(BLR_SOURCES)
 tests_t_suite_LDADD = $(BLR_ISA)
 
 tests_t_api_SOURCES = tests/t_api.c src/api.c $(BLR_SOURCES)

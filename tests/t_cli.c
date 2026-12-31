@@ -520,36 +520,6 @@ static void t_progress(void) {
   xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(out);  xt_unlink(log);
 }
 
-#define GOLD_N 197
-
-static void t_golden(void) {
-  static const char * const GOLD[] = {
-    "tiny.ogg", "gold_celt.opus", "silk_st_fec_40ms.opus", "sp_wb.spx",
-    "m25_8k.mp3", "gold.mp2", "mono8_ff12.flac", "mono_ff.oga", "th_420.ogv",
-    "av_ffv1.mkv", "gold.mod", "gold.it", "gold.s3m", "gold.xm",
-    "gold_cut.mp3"
-  };
-  const char * out = xt_tmp("gold.out"), * log = xt_tmp("gold.log");
-  char args[8192], name[128], arc[4096], dir[4096];
-  int i, l, n = 0;
-  xt_section_begin("golden archives");
-  strcpy(dir, xt_fixture(xt_regress, "golden"));
-  Fi((int) ARRAY_LEN(GOLD),
-    for (l = 1; l <= BLR_NLEV; l++) {
-      sprintf(name, "%s.%02d.blr", GOLD[i], l);
-      strcpy(arc, xt_fixture(dir, name));
-      if (xt_file_size(arc) < 0) continue;
-      n++;
-      xt_unlink(out);
-      sprintf(args, "d \"%s\" \"%s\"", arc, out);
-      CHECK(xt_run(args, log) == 0 &&
-            xt_same_file(xt_fixture(xt_data, GOLD[i]), out),
-            "%s decodes to its fixture", name);
-    });
-  CHECK(n == GOLD_N, "%d golden archives, expected %d", n, GOLD_N);
-  xt_unlink(out);  xt_unlink(log);
-}
-
 static void t_archive_version(void) {
   const char * arc = xt_tmp("cli.blr"), * bad = xt_tmp("cli2.blr");
   const char * out = xt_tmp("cli.out"), * log = xt_tmp("cli.log");
@@ -2623,7 +2593,6 @@ void xt_run_cli(void) {
   t_packet_edges();
   t_progress();
   t_archive_version();
-  t_golden();
   t_codec_choices();
   t_opus_lengths();
   t_opus_repeat();

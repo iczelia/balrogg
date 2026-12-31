@@ -35,6 +35,7 @@ int main(int argc, char ** argv) {
       else if (!strcmp(argv[i], "setups")) xt_run_setups();
       else if (!strcmp(argv[i], "cli")) xt_run_cli();
       else if (!strcmp(argv[i], "regress")) xt_run_regress();
+      else if (!strcmp(argv[i], "golden")) xt_run_golden();
       else {
         fprintf(stderr, "t_suite: unknown section %s\n", argv[i]);  return 2;
       }
@@ -48,5 +49,6 @@ int main(int argc, char ** argv) {
   xt_run_setups();
   xt_run_cli();
   xt_run_regress();
+  xt_run_golden();
   return xt_finish("t_suite");
 }

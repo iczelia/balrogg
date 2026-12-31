@@ -18,8 +18,9 @@
 ##    contrib/golden.sh path/to/balrogg
 ##
 ##  Each fixture is encoded at every level. A level whose archive equals that
-##  of a lower level is not kept. The archive format is frozen, so this runs
-##  only when a new fixture is added; never rewrite existing archives.
+##  of a lower level is not kept. The kept archives are listed in golden.lst.
+##  The archive format is frozen, so this runs only when a new fixture is
+##  added; never rewrite existing archives.
 
 set -eu
 src=$(cd "$(dirname "$0")/.." && pwd)
@@ -44,6 +45,8 @@ for f in $fixtures; do
     [ -f "$a" ] && ! cmp -s "$tmp/a.blr" "$a" && { echo "$a changed"; exit 1; }
     cp "$tmp/a.blr" "$a"
     kept="$kept $a"
+    echo "${a##*/} $f" >> "$tmp/lst"
   done
 done
-ls "$out" | grep -c '\.blr$'
+cp "$tmp/lst" "$out/golden.lst"
+grep -c . "$out/golden.lst"
