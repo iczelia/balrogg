@@ -23,7 +23,6 @@ static const char FIXED[][5] = {
 #define T_CH   (T_CHN + 9)
 #define T_CN   (T_CH + 90)
 #define T_TDZ  (T_CN + 90)
-#define NTAG   (T_TDZ + 9)
 
 static const u16 SEMI[MOD_NSEMI - 1] = {
   3979, 3756, 3545, 3346, 3158, 2981, 2813, 2655, 2506, 2366, 2233, 2108,
@@ -45,20 +44,6 @@ int mod_tag_index(const u8 * t) {
     return (t[3] == 'H' ? T_CH : T_CN) + (a - 1) * 10 + b;
   if (!memcmp(t, "TDZ", 3) && dig(t[3]) > 0) return T_TDZ + dig(t[3]) - 1;
   return -1;
-}
-
-int mod_tag_count(void) { return NTAG; }
-
-void mod_tag_bytes(int k, u8 * t) {
-  if (k < NFIXED) memcpy(t, FIXED[k], 4);
-  else if (k < T_CH) {
-    t[0] = (u8) ('1' + k - T_CHN);  memcpy(t + 1, "CHN", 3);
-  }
-  else if (k < T_TDZ) {
-    int v = (k - (k < T_CN ? T_CH : T_CN)) + 10;
-    t[0] = (u8) ('0' + v / 10);  t[1] = (u8) ('0' + v % 10);
-    t[2] = 'C';  t[3] = k < T_CN ? 'H' : 'N';
-  } else { memcpy(t, "TDZ", 3);  t[3] = (u8) ('1' + k - T_TDZ); }
 }
 
 static int tag_ch_k(int k) {
