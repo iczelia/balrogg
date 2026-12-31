@@ -138,8 +138,6 @@ void smp_ls_free(void * st) {
 
 #endif
 
-static i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
-
 #if defined(BLR_CM_AVX2)
 #define LDV(p) _mm256_loadu_si256((const void *) (p))
 
@@ -205,7 +203,7 @@ static void ldl(sls * z, i64 * b, int n, i32 * w) {
     d = A[j][j] + reg;
     s = 0;
     Fk(j,
-      v[k] = cl64(L[j][k] * D[k] >> 16, (i64) 1 << 26);
+      v[k] = blr_cl64(L[j][k] * D[k] >> 16, (i64) 1 << 26);
       s += L[j][k] * v[k]);
     d -= s >> 16;
     D[j] = d = MAX(d, dmin);
@@ -217,20 +215,20 @@ static void ldl(sls * z, i64 * b, int n, i32 * w) {
       s = 0;
       Fk(j, s += L[i][k] * v[k]);
 #endif
-      t = cl64(t - (s >> 16), (i64) 1 << 40);
-      L[i][j] = cl64(t * 65536 / d, LMX);
+      t = blr_cl64(t - (s >> 16), (i64) 1 << 40);
+      L[i][j] = blr_cl64(t * 65536 / d, LMX);
     });
   Fi(n,
     s = b[i];
     Fk(i, s -= L[i][k] * y[k] >> 16);
-    y[i] = cl64(s, (i64) 1 << 38));
-  Fi(n, y[i] = cl64(y[i] * 65536 / D[i], (i64) 1 << 34));
+    y[i] = blr_cl64(s, (i64) 1 << 38));
+  Fi(n, y[i] = blr_cl64(y[i] * 65536 / D[i], (i64) 1 << 34));
   for (i = n - 1; i >= 0; i--) {
     s = y[i];
     for (k = i + 1; k < n; k++) s -= L[k][i] * y[k] >> 16;
-    y[i] = cl64(s, (i64) 1 << 34);
+    y[i] = blr_cl64(s, (i64) 1 << 34);
   }
-  Fi(n, w[i] = (i32) cl64(y[i], (i64) 1 << 20));
+  Fi(n, w[i] = (i32) blr_cl64(y[i], (i64) 1 << 20));
 }
 
 static int nshift(i64 em, int * sl) {
@@ -329,7 +327,7 @@ static int bitm(mx * m, u32 ** c, int nc, i32 * w, u16 * a, int bit) {
   Fi(nc, st[i] = acm_str[(65536 - rc_packed_prob(*c[i])) >> 4]);
   st[nc] = 256;
   Fi(nc + 1, dot += (i64) w[i] * st[i]);
-  d = (int) cl64(dot >> 16, 2047);
+  d = (int) blr_cl64(dot >> 16, 2047);
   p = acm_squash(d);
   pf = p * 16;
   if (a) {
@@ -493,7 +491,7 @@ static i64 lms(sls * z) {
   int j;
   Fj(LN, a += (i64) z->lw[j] * z->lu[j]);
 #endif
-  return cl64(a >> 16, 1 << 14);
+  return blr_cl64(a >> 16, 1 << 14);
 }
 
 static void lms_upd(sls * z, i32 tg, i32 lp) {
@@ -533,20 +531,20 @@ void LS_ONE(mx * m, void * st, int si, const u8 * src, u8 * dst, sz n) {
     qa = (int) blr_ilog((u32) ABS(h[0]) + (u32) ABS(h[0] - h[1]));
     qa = MIN(qa, 15);
     p = ols_pred(&z->o, h);
-    p = po = cl64(p, (i64) 1 << 30);
+    p = po = blr_cl64(p, (i64) 1 << 30);
     if (o & O_LM) {
       lp = (i32) lms(z);
-      p = cl64(p + (i64) lp * 4096, (i64) 1 << 30);
+      p = blr_cl64(p + (i64) lp * 4096, (i64) 1 << 30);
     }
     if (o & O_GN) {
       gu[0] = (i32) (p >> 12);
       gu[1] = h[0] * 16;  gu[2] = h[1] * 16;
       gu[3] = (z->o.lp ? h[z->o.lp - 1] : h[2]) * 16;
-      p = cl64(gls_pred(&z->g, gu), (i64) 1 << 30);
+      p = blr_cl64(gls_pred(&z->g, gu), (i64) 1 << 30);
     }
     P = (int) CLAMP((p + 32768) >> 16, -128, 127);
     jP = z->nr[P + 128];
-    f = (int) cl64(p - (i64) z->av[jP] * 65536, 32767);
+    f = (int) blr_cl64(p - (i64) z->av[jP] * 65536, 32767);
     P = z->av[jP];
     fl = f < 0;
     fq = MIN((fl ? -f : f) >> 13, 3);
@@ -675,7 +673,7 @@ void LS_ONE(mx * m, void * st, int si, const u8 * src, u8 * dst, sz n) {
     h = z->hx + z->pos;
     ols_upd(z, h);
     if (o & O_GN) gls_upd(z, gu, x * 16);
-    if (o & O_LM) lms_upd(z, (i32) cl64(x * 16 - (po >> 12), 1 << 14), lp));
+    if (o & O_LM) lms_upd(z, (i32) blr_cl64(x * 16 - (po >> 12), 1 << 14), lp));
 }
 
 #if !defined(BLR_CM_AVX2)

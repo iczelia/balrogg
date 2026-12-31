@@ -80,6 +80,10 @@ static INLINE u32 blr_ilog64(uint64_t v) {
   return v >> 32 ? 32 + blr_ilog((u32) (v >> 32)) : blr_ilog((u32) v);
 }
 
+static INLINE int64_t blr_cl64(int64_t v, int64_t b) {
+  return v < -b ? -b : v > b ? b : v;
+}
+
 static INLINE uint64_t blr_isqrt64(uint64_t v) {
   uint64_t r = 0, b = (uint64_t) 1 << 62;
   while (b > v) b >>= 2;

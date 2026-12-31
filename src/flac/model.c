@@ -171,8 +171,6 @@ const fl_cfg * fl_cfg_of(int cfg) {
 }
 #endif
 
-static INLINE i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
-
 static INLINE int ilogp(uint64_t v) {
 #if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
   return 64 - __builtin_clzll(v);
@@ -181,7 +179,7 @@ static INLINE int ilogp(uint64_t v) {
 #endif
 }
 
-static INLINE int sat16(i64 v) { return (int) cl64(v, 32767); }
+static INLINE int sat16(i64 v) { return (int) blr_cl64(v, 32767); }
 
 static INLINE int ilog64(uint64_t v) {
 #if defined(__GNUC__) && !defined(BLR_NO_ATTRS)
@@ -218,8 +216,8 @@ static INLINE u32 rsq(uint64_t v, int * e) {
 }
 
 static INLINE i64 mulr(i64 s, int e, i32 y) {
-  s = cl64(s, ((i64) 1 << 62) >> e) * ((i64) 1 << e);
-  return cl64(((s >> 32) * y) >> 29, (i64) 1 << 30);
+  s = blr_cl64(s, ((i64) 1 << 62) >> e) * ((i64) 1 << e);
+  return blr_cl64(((s >> 32) * y) >> 29, (i64) 1 << 30);
 }
 
 static INLINE i64 ldot(const i32 * a, const i32 * b, int n) {
@@ -377,7 +375,7 @@ static void ols_fit(fl_mdl * m, grp * gp, i64 * const * cv, int n, int alt) {
     for (d = 0; d < nc; d++)
       Fi(n,
         i64 v = sc[d] - sc[k] > 30 ? 0 : shs(w[k][d * n + i], sc[d] - sc[k]);
-        o[(d ^ k) * gp->n + i] = (i32) cl64(v, INT32_MAX)));
+        o[(d ^ k) * gp->n + i] = (i32) blr_cl64(v, INT32_MAX)));
 }
 
 static i64 ols_cost(const fl_mdl * m, const grp * gp, int alt, int B) {
@@ -388,13 +386,13 @@ static i64 ols_cost(const fl_mdl * m, const grp * gp, int alt, int B) {
       const i32 * w = alt ? gp->alt[k] : m->ch[gp->c0 + k].w;
       i64 s = ldot(w, m->hb[k] + t + 1, n);
       if (gp->nc == 2) s += ldot(w + n, m->hb[1 - k] + t + 1, n);
-      d[k][c] = cl64((i64) m->hb[k][t] * 256 - (s >> 16), (i64) 1 << 27));
+      d[k][c] = blr_cl64((i64) m->hb[k][t] * 256 - (s >> 16), (i64) 1 << 27));
   if (gp->nc == 2) {
     for (t = 0; t < c; t++) {
       xx += d[0][t] * d[0][t] >> 8;  xy += d[0][t] * d[1][t] >> 8;
     }
     r = xy / ((xx >> 12) + 1);
-    r = cl64(r, 1 << 14);
+    r = blr_cl64(r, 1 << 14);
     for (t = 0; t < c; t++) d[1][t] -= d[0][t] * r >> 12;
   }
   Fk(gp->nc, for (t = 0; t < c; t++) e += flog8(ABS(d[k][t]) + 256));
@@ -559,7 +557,7 @@ static INLINE void nl_rate(nlf * f) {
 
 static INLINE int nl_upd(nlf * f, int v) {
   int er = v - f->p, q = f->q, n = f->n, r;
-  r = (int) cl64(((i64) er * f->inv) >> 16, NCL);
+  r = (int) blr_cl64(((i64) er * f->inv) >> 16, NCL);
   f->ea += ((ABS(er) << 7) - f->ea) >> NED;
   if (!q) {
     memcpy(f->h + f->win, f->h, (sz) (n + 1) * sizeof (i16));
@@ -584,7 +582,7 @@ static void rescale(chs * s, int want) {
         f->h[f->q + i] = (i16) v;
         if (i < f->n) f->pw += v * v);
       f->ea = (int) MIN(shs(f->ea, -d), 1 << 23);
-      f->p = (int) cl64(shs(f->p, -d), 1 << 17));
+      f->p = (int) blr_cl64(shs(f->p, -d), 1 << 17));
   s->lr = want;
 }
 
@@ -673,7 +671,7 @@ void fl_mdl_free(fl_mdl * m) {
 fl_group_fn fl_mdl_group_avx2, fl_mdl_groupx_avx2;
 #endif
 
-#define SC(v) ((i32) cl64(((v) * 8) >> lm, XLIM))
+#define SC(v) ((i32) blr_cl64(((v) * 8) >> lm, XLIM))
 
 static INLINE int gbit(fl_rc * c, u32 * x, u32 * y, int bit) {
   u32 p = (rc_packed_prob(*x) + rc_packed_prob(*y) + 1) >> 1;
@@ -688,7 +686,7 @@ static INLINE int mbit(fl_rc * c, u32 ** cs, int n, i32 * w, int bit) {
   i64 dot = 0;
   Fi(n, st[i] = acm_str[(65536 - rc_packed_prob(*cs[i])) >> 4];
         dot += (i64) w[i] * st[i]);
-  p = acm_squash((int) cl64(dot >> 16, 2047));
+  p = acm_squash((int) blr_cl64(dot >> 16, 2047));
   bit = fl_bitp(c, (u32) CLAMP(65536 - p * 16, 32, 65504), bit);
   err = ((bit << 12) - p) * 2;
   Fi(n, w[i] = CLAMP(w[i] + ((st[i] * err) >> 14), -WMX, WMX);
@@ -749,8 +747,8 @@ static INLINE i32 resid(fl_mdl * m, fl_rc * rc, knd * s, int t, fl_hint hint,
     d = up ? (u32) v - (u32) pi - 1 : (u32) pi - (u32) v;
   }
   low = k < KLOW;
-  c1 = (int) cl64(s->v1 - pi, VR) + VR;
-  c2 = (int) cl64(s->v2 - pi, VR) + VR;
+  c1 = (int) blr_cl64(s->v1 - pi, VR) + VR;
+  c2 = (int) blr_cl64(s->v2 - pi, VR) + VR;
   FL_SITE(P_LSIGN);
   if (k >= 3) up = fl_bit_even(rc, &m->gs[2][s->ls], up);
   else if (low) {
@@ -816,7 +814,7 @@ static i64 mix_pred(const fl_mdl * m, knd * g, i64 q, i64 lim) {
   int j;
   if (!g->n) return q;
   Fj(g->n, s += (i64) g->w[j] * m->now[j]);
-  g->pq[0] = q;  g->pq[1] = cl64(s >> 16, lim);
+  g->pq[0] = q;  g->pq[1] = blr_cl64(s >> 16, lim);
   return g->pq[g->e[1] * XM < g->e[0] * XQ];
 }
 
@@ -847,10 +845,10 @@ static INLINE void peak(chs * s, i64 y) {
 }
 
 static INLINE void condition(grp * gp, i64 a, i64 b) {
-  a = cl64(a, 1 << 28);  b = cl64(b, 1 << 28);
+  a = blr_cl64(a, 1 << 28);  b = blr_cl64(b, 1 << 28);
   gp->e00 += (a * a) >> 8;  gp->e01 += (a * b) >> 8;
   if (!(gp->k & ((1 << RHI) - 1))) {
-    gp->rho = (int) cl64(gp->e01 / ((gp->e00 >> 12) + 1), 1 << 14);
+    gp->rho = (int) blr_cl64(gp->e01 / ((gp->e00 >> 12) + 1), 1 << 14);
     gp->e00 -= gp->e00 >> RHD;  gp->e01 -= gp->e01 >> RHD;
   }
 }
@@ -883,7 +881,7 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     const i32 * h = s->hx + s->pos;
     i64 d = ldot(s->w, h, n);
     if (nc == 2) d += ldot(s->w + n, s0[1 - c].hx + s0[1 - c].pos, n);
-    p1[c] = cl64(d >> 16, (i64) 1 << (m->bps + 9));
+    p1[c] = blr_cl64(d >> 16, (i64) 1 << (m->bps + 9));
     pb[c] = p1[c];
     Fj(NS, qs[c][j] = s->f[j].n ? (i64) s->f[j].p * ((i64) 1 << s->lr) : 0;
            pb[c] += qs[c][j]);
@@ -909,12 +907,12 @@ static INLINE void group_any(fl_mdl * m, fl_rc * rc, int gi, int md,
     Fj(NS, xs[1 + j] = SC(c && md ? -qs[1][j] : qs[c][j]));
     xs[1 + NS] = c ? SC(ef) : 0;
     Fj(g->n, cor += (i64) g->w[j] * xs[j]);
-    p = cl64(base + (((cor >> 16) * ((i64) 1 << lm)) >> 11), lim);
+    p = blr_cl64(base + (((cor >> 16) * ((i64) 1 << lm)) >> 11), lim);
     q = p;
     if (x) {
       hon = hint[c].on == 1;
-      ph = hon ? cl64(hint[c].v * 256, lim) : p;
-      pz = cl64(base, lim);
+      ph = hon ? blr_cl64(hint[c].v * 256, lim) : p;
+      pz = blr_cl64(base, lim);
       q = pick(g, p, ph, pz, hon);
     }
     qx = mc ? mix_pred(m, gp->mx + c, q, lim) : q;

@@ -200,8 +200,6 @@ void s16_free(void * st) {
 }
 #endif
 
-static i64 cl64(i64 v, i64 b) { return v < -b ? -b : v > b ? b : v; }
-
 static INLINE sf sfn(i64 m, int e) {
   sf r;
   int s;
@@ -256,7 +254,7 @@ static INLINE i64 sffix(sf a, int q, i64 lim) {
   int sh = a.e + q;
   if (!a.m || sh < -62) return 0;
   if (sh >= 0) return a.m < 0 ? -lim : lim;
-  return cl64(a.m >> -sh, lim);
+  return blr_cl64(a.m >> -sh, lim);
 }
 
 #if S6_AVX2
@@ -652,7 +650,7 @@ static INLINE int lmix(mx * m, lrc * c, const int dec, u32 ** cs, int nc,
   Fi(nc, st[i] = acm_str[(65536 - rc_packed_prob(*cs[i])) >> 4]);
   st[nc] = 256;
   Fi(nc + 1, dot += (i64) w[i] * st[i]);
-  d = (int) cl64(dot >> 16, 2047);
+  d = (int) blr_cl64(dot >> 16, 2047);
   p = acm_squash(d);
   bit = lbp(m, c, dec, (u32) CLAMP(65536 - p * 16, 1, 65535), bit);
   err = ((bit << 12) - p) * 2;
@@ -787,7 +785,7 @@ static INLINE void segx(mx * m, s6 * z, int role, const i16 * src, i16 * dst,
     Fj(xm, { sz t = i + 1 - (sz) j;
              g[j] = t < rn && i + 1 >= (sz) j ? ref[t] : 0; });
     po = o->n ? ols_pred(o, h, g) : (i64) h[0] * 65536;
-    po = cl64(po, (i64) 1 << 36);
+    po = blr_cl64(po, (i64) 1 << 36);
     base = (int) CLAMP((po + 32768) >> 16, -65536, 65535);
     P16 = (int) (po >> 12);
     Fj(3, pn[j] = pr->f[j] ? nl_pred(pr->f[j]) : 0;
@@ -798,7 +796,7 @@ static INLINE void segx(mx * m, s6 * z, int role, const i16 * src, i16 * dst,
       if (op & O_MG)
         gu[4] = op & O_MM && z->ml >= MN
                 ? (z->mb[z->mp] - (dm ? ref[i] : 0)) * 16 : P16;
-      P16 = (int) cl64(gls_pred(&pr->g, gu), (i64) 1 << 22);
+      P16 = (int) blr_cl64(gls_pred(&pr->g, gu), (i64) 1 << 22);
     }
     P16 = CLAMP(P16, -16 * (lim + 1), 16 * lim);
     P = (P16 + 8) >> 4;
