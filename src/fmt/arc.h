@@ -42,14 +42,7 @@
 #define ARC_MP3HDR    (ARC_MAGLEN + 4 + 8)
 #define ARC_MODHDR    ARC_MP3HDR
 
-typedef struct {
-  u8 * data;
-  sz len;
-  int owned;
-  blr_file * file;  sz off;
-} arc_stream;
-
-typedef struct { u32 stream;  sz off, len; } arc_chunk;
+typedef struct { blr_file * file;  sz off, len;  int owned; } arc_stream;
 
 typedef struct {
   u8 gaps, ext;
@@ -59,10 +52,7 @@ typedef struct {
   u8 cfg;
   arc_stream * s;
   sz n, cap;
-  blr_file * backing;
   blr_file * output;
-  arc_chunk * chunks;
-  sz nchunks, cchunks;
 } archive;
 
 void arc_sum_set(u32 crc);
@@ -90,13 +80,7 @@ void arc_begin(archive * a, blr_file * output);
 blr_file * arc_newstream(archive * a);
 void arc_finish(archive * a);
 void arc_free(archive * a);
-void arc_push(archive * a, const u8 * data, sz len);
-void arc_take(archive * a, u8 * data, sz len);
-void arc_parse(archive * a, const u8 * buf, sz len);
-u8 * arc_emit(const archive * a, sz * len);
 sz arc_size(const archive * a);
-void arc_write(const archive * a, const char * path);
 void arc_read(archive * a, blr_file * file);
-void arc_slice(archive * a, blr_file * file, sz off, sz len);
 
 #endif

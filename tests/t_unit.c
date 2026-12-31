@@ -331,12 +331,11 @@ static void t_file_windows(void) {
 }
 
 static void t_chunks(void) {
-  const char * path = xt_tmp("chunks.blr"), * path2 = xt_tmp("chunks-copy.blr");
+  const char * path = xt_tmp("chunks.blr");
   blr_file * output = bf_open(path, 1), * st[3], * input;
-  archive a, b, c;
+  archive a, b;
   u8 * data = xmalloc(BLR_IO_CHUNK + 257), * got = xmalloc(BLR_IO_CHUNK + 257);
-  u8 * img, * re;
-  sz i, n, rn;
+  sz i, n;
   int ok;
   xt_section_begin("interleaved archive chunks");
   Fi(BLR_IO_CHUNK + 257, data[i] = (u8) (i * 71 + i / 113));
@@ -357,13 +356,8 @@ static void t_chunks(void) {
   bf_read(b.s[2].file, BLR_IO_CHUNK + 257, got, BLR_IO_CHUNK);
   CHECK(ok && !memcmp(got, data, BLR_IO_CHUNK),
         "logical reads span physically interleaved chunks");
-  arc_write(&b, path2);
-  CHECK(xt_same_file(path, path2),
-        "chunk file writer preserves physical layout");
-  img = slurp(path, &n);  arc_parse(&c, img, n);  re = arc_emit(&c, &rn);
-  CHECK(n == rn && !memcmp(img, re, n), "chunk layout re-emits byte for byte");
-  xfree(re);  arc_free(&c);  xfree(img);  arc_free(&b);  bf_close(input);
-  xfree(data);  xfree(got);  xt_unlink(path);  xt_unlink(path2);
+  arc_free(&b);  bf_close(input);
+  xfree(data);  xfree(got);  xt_unlink(path);
 }
 
 static void t_ilog(void) {
@@ -519,41 +513,38 @@ static void t_packed(void) {
 }
 
 static void t_container(void) {
-  archive a, b2;
-  u8 * img, * blob;
-  sz i, j, k, len, len2;
+  const char * path = xt_tmp("container.blr");
+  u8 * blob = xmalloc(70000);
+  sz i, j, k;
   int bad = 0;
   xt_section_begin("container");
-  blob = xmalloc(70000);
   Fi(70000, blob[i] = (u8) xt_next(&rng, 256));
   Fi(7,
-    arc_init(&a, i & 1, (int) i * 37);
-    Fj(i, arc_push(&a, blob, j == 0 ? 1 : j * j * 700));
-    img = arc_emit(&a, &len);
-    arc_parse(&b2, img, len);
-    if (b2.n != a.n || b2.opus != a.opus || b2.cfg != a.cfg) bad++;
+    archive a, b;
+    blr_file * out = bf_open(path, 1), * in;
+    arc_init(&a, (int) (i & 1), (int) i * 37);
+    arc_begin(&a, out);
+    Fj(i,
+      blr_file * st = arc_newstream(&a);
+      bf_write(st, 0, blob, j == 0 ? 1 : j * j * 700));
+    arc_finish(&a);
+    if (arc_size(&a) != out->len) bad++;
+    arc_free(&a);  bf_close(out);
+    in = bf_open(path, 0);
+    arc_read(&b, in);
+    if (b.n != i || b.opus != (i & 1) || b.cfg != (u8) (i * 37)) bad++;
     else
-      Fk(a.n,
-        u8 * got = xmalloc(b2.s[k].len);
-        bf_read(b2.s[k].file, 0, got, b2.s[k].len);
-        if (b2.s[k].len != a.s[k].len ||
-            memcmp(got, a.s[k].data, a.s[k].len)) bad++;
+      Fk(b.n,
+        sz want = k == 0 ? 1 : k * k * 700;
+        u8 * got = xmalloc(want);
+        if (b.s[k].len != want) bad++;
+        else {
+          bf_read(b.s[k].file, 0, got, want);
+          if (memcmp(got, blob, want)) bad++;
+        }
         xfree(got));
-    { u8 * img2 = arc_emit(&b2, &len2);
-      if (len2 != len || memcmp(img, img2, len)) bad++;
-      xfree(img2); }
-    { const char * path = xt_tmp("container.blr");
-      blr_file * file;
-      archive streamed;
-      u8 * image;
-      arc_write(&a, path);
-      file = bf_open(path, 0);
-      arc_read(&streamed, file);
-      image = arc_emit(&streamed, &len2);
-      if (len2 != len || memcmp(img, image, len)) bad++;
-      xfree(image);  arc_free(&streamed);  bf_close(file);  xt_unlink(path); }
-    arc_free(&a);  arc_free(&b2);  xfree(img));
-  xfree(blob);
+    arc_free(&b);  bf_close(in));
+  xt_unlink(path);  xfree(blob);
   CHECK(!bad, "%d shapes failed to round-trip", bad);
 }
 

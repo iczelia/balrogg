@@ -29,17 +29,15 @@
 
 static const int VB_ENDS[2] = { 126, 142 };
 
-static void t_reemit(const char * arc) {
+static void t_streams(const char * arc) {
   archive a;
-  sz len, out;
-  u8 * b = slurp(arc, &len), * img;
-  arc_parse(&a, b, len);
-  img = arc_emit(&a, &out);
-  CHECK(out == len && !memcmp(img, b, len), "%s: archive not re-emitted "
-        "byte for byte", xt_basename(arc));
+  sz len;
+  u8 * b = slurp(arc, &len);
+  blr_file * f = bf_memory(b, len);
+  arc_read(&a, f);
   CHECK(a.n >= 1 && a.n % 3 == 1, "%s: %lu streams is not 1 + 3k",
         xt_basename(arc), (unsigned long) a.n);
-  arc_free(&a);  xfree(img);  xfree(b);
+  arc_free(&a);  bf_close(f);  xfree(b);
 }
 
 static void t_vorbis(void) {
@@ -60,7 +58,7 @@ static void t_vorbis(void) {
             xt_basename(*p), VB_ENDS[i]);
       sizes[i] = xt_file_size(arc);
       tot[i] += sizes[i]);
-    t_reemit(arc);
+    t_streams(arc);
     if (!strcmp(xt_basename(*p), "chain3.ogg")) {
       vb_pack(*p, arc2, VB_ENDS[1]);
       CHECK(xt_same_file(arc, arc2),
@@ -186,21 +184,13 @@ static void t_no_eos(void) {
     u8 * joined = xmalloc(3 * n);
     for (copies = 0; copies <= 2; copies += 2) Fj(2,
       sz total = (sz) (copies + 1) * n;
-      archive a;
-      u8 * image;
-      sz len;
       Fk(copies + 1, memcpy(joined + (sz) k * n, b, n));
       clear_eos(joined, total, j);
       spew(in, joined, total);
       vb_pack(in, arc, VB_ENDS[0]);  vb_unpack(arc, out);
       CHECK(xt_same_file(in, out), "%s without %s EOS, %d copies", names[i],
             j ? "any" : "a final", copies);
-      image = slurp(arc, &len);
-      arc_parse(&a, image, len);
-      arc_write(&a, out);
-      CHECK(xt_same_file(arc, out), "page-count archive write is exact");
-      arc_free(&a);  xfree(image);
-      t_reemit(arc));
+      t_streams(arc));
     xfree(joined);  xfree(b));
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);
 }

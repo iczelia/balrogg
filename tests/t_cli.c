@@ -583,19 +583,14 @@ static void t_archive_version(void) {
         CHECK(xt_run(args, log) == BLR_EXIT_REFUSED,
               "codec %d rejects archive kind %d", i, kinds[j]));
       data[ARC_MAGLEN + 1] = (u8) (i ? ARC_KOPUS : 0); }
-    { archive a;
-      arc_parse(&a, data, n);
+    { u8 cfg = data[ARC_MAGLEN + 2];
       Fj(2,
-        sz len;
-        u8 * image;
-        a.cfg = (u8) (j ? 255 : 1);
-        image = arc_emit(&a, &len);  spew(bad, image, len);  xfree(image);
+        data[ARC_MAGLEN + 2] = (u8) (j ? 255 : 1);  spew(bad, data, n);
         sprintf(args, "d \"%s\" \"%s\"", bad, out);
         CHECK(xt_run(args, log) == BLR_EXIT_REFUSED &&
               xt_file_contains(log, "configuration"),
-              "codec %d rejects configuration byte %d", i, a.cfg));
-      arc_free(&a);
-    }
+              "codec %d rejects configuration byte %d", i, data[ARC_MAGLEN + 2]));
+      data[ARC_MAGLEN + 2] = cfg; }
     xfree(data));
   xt_unlink(arc);  xt_unlink(bad);  xt_unlink(out);  xt_unlink(log);
 }

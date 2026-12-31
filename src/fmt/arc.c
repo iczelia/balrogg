@@ -99,42 +99,15 @@ int arc_sum_peek(const u8 * h, sz n, u32 * crc) {
 void arc_init(archive * a, int opus, int cfg) {
   a->gaps = a->ext = 0;  a->size = 0;
   a->crc = arc_sum_get();
-  a->backing = a->output = NULL;
-  a->chunks = NULL;  a->nchunks = a->cchunks = 0;
+  a->output = NULL;
   a->speex = 0;  a->opus = opus != 0;  a->cfg = (u8) cfg;  a->n = 0;  a->cap = 4;
   a->s = xmalloc(a->cap * sizeof *a->s);
 }
 
 void arc_free(archive * a) {
   sz i;
-  Fi(a->n, xfree(a->s[i].data);  if (a->s[i].owned) bf_close(a->s[i].file));
-  xfree(a->chunks);  a->chunks = NULL;
-  bf_close(a->backing);  a->backing = NULL;
+  Fi(a->n, if (a->s[i].owned) bf_close(a->s[i].file));
   xfree(a->s);  a->s = NULL;  a->n = a->cap = 0;
-}
-
-void arc_push(archive * a, const u8 * data, sz len) {
-  u8 * copy;
-  FATAL_UNLESS(len > 0, "invalid stream length %lu",
-               (unsigned long) len);
-  copy = xmalloc(len);
-  memcpy(copy, data, len);
-  arc_take(a, copy, len);
-}
-
-void arc_take(archive * a, u8 * data, sz len) {
-  FATAL_UNLESS(len > 0, "invalid stream length %lu",
-               (unsigned long) len);
-  a->s = xgrow(a->s, &a->cap, a->n + 1, sizeof *a->s, 4);
-  a->s[a->n].data = data;  a->s[a->n].owned = 0;
-  a->s[a->n].file = NULL;  a->s[a->n].off = 0;
-  a->s[a->n].len = len;
-  a->n++;
-}
-
-void arc_parse(archive * a, const u8 * buf, sz len) {
-  blr_file * f = bf_memory(buf, len);
-  arc_read(a, f);  a->backing = f;
 }
 
 sz arc_size(const archive * a) {
@@ -145,23 +118,6 @@ sz arc_size(const archive * a) {
                  len <= SIZE_MAX - n - 8 * chunks, "archive is too large");
     n += len + 8 * chunks);
   return n;
-}
-
-static int chunk_next(const archive * a, sz * index, arc_chunk * q) {
-  sz i, at = *index;
-  if (a->nchunks) {
-    if (at == a->nchunks) return 0;
-    *q = a->chunks[at];  (*index)++;  return 1;
-  }
-  Fi(a->n,
-    sz count = 1 + (a->s[i].len - 1) / BLR_IO_CHUNK;
-    if (at < count) {
-      q->stream = (u32) i + 1;  q->off = at * BLR_IO_CHUNK;
-      q->len = MIN(BLR_IO_CHUNK, a->s[i].len - q->off);
-      (*index)++;  return 1;
-    }
-    at -= count);
-  return 0;
 }
 
 static sz header(const archive * a, u8 * h) {
@@ -176,27 +132,11 @@ static sz header(const archive * a, u8 * h) {
   return ARC_OGGHDR;
 }
 
-u8 * arc_emit(const archive * a, sz * len) {
-  sz n = arc_size(a), at, c = 0;
-  arc_chunk q;
-  u8 * b = xmalloc(n);
-  at = header(a, b);
-  while (chunk_next(a, &c, &q)) {
-    const arc_stream * st = a->s + q.stream - 1;
-    wr32le(b + at, q.stream);  wr32le(b + at + 4, (u32) q.len);
-    at += 8;
-    if (st->file) bf_read(st->file, st->off + q.off, b + at, q.len);
-    else memcpy(b + at, st->data + q.off, q.len);
-    at += q.len;
-  }
-  memset(b + at, 0, 4);  at += 4;
-  FATAL_UNLESS(at == n, "internal: chunk archive size mismatch");
-  *len = n;  return b;
-}
-
-void arc_slice(archive * a, blr_file * file, sz off, sz len) {
-  arc_take(a, NULL, len);
-  a->s[a->n - 1].file = file;  a->s[a->n - 1].off = off;
+static void arc_slice(archive * a, blr_file * file, sz off, sz len) {
+  FATAL_UNLESS(len > 0, "invalid stream length %lu", (unsigned long) len);
+  a->s = xgrow(a->s, &a->cap, a->n + 1, sizeof *a->s, 4);
+  a->s[a->n].owned = 0;  a->s[a->n].file = file;  a->s[a->n].off = off;  a->s[a->n].len = len;
+  a->n++;
 }
 
 void arc_begin(archive * a, blr_file * output) {
@@ -250,32 +190,10 @@ static void chunk_read(archive * a, blr_file * file, sz pos) {
                  "chunk follows a final partial chunk");
     bf_extent_add(a->s[id - 1].file, pos, len);
     a->s[id - 1].len = old + len;
-    a->chunks = xgrow(a->chunks, &a->cchunks, a->nchunks + 1, sizeof *a->chunks, 8);
-    a->chunks[a->nchunks].stream = id;
-    a->chunks[a->nchunks].off = old;
-    a->chunks[a->nchunks++].len = len;
     pos += len;
   }
   FATAL_UNLESS(pos == file->len, "trailing archive bytes");
   Fi(a->n, FATAL_UNLESS(a->s[i].file->len, "missing archive stream"));
-}
-
-void arc_write(const archive * a, const char * path) {
-  u8 h[ARC_OGGHDR], ch[8];
-  sz c = 0;
-  arc_chunk q;
-  blr_file * out;
-  arc_size(a);
-  out = bf_open(path, 1);
-  bf_write(out, 0, h, header(a, h));
-  while (chunk_next(a, &c, &q)) {
-    const arc_stream * st = a->s + q.stream - 1;
-    wr32le(ch, q.stream);  wr32le(ch + 4, (u32) q.len);
-    bf_write(out, out->len, ch, sizeof ch);
-    if (st->file) bf_copy(out, st->file, st->off + q.off, q.len);
-    else bf_write(out, out->len, st->data + q.off, q.len);
-  }
-  memset(ch, 0, 4);  bf_write(out, out->len, ch, 4);  bf_close(out);
 }
 
 void arc_read(archive * a, blr_file * file) {
