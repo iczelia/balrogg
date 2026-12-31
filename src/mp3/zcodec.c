@@ -19,8 +19,7 @@ i32 z_compress_frame(zctx * z) {
   for (;;) {
     if (!code_frame_flag(z, r != 0)) {
       model_code_frame(m);
-      if (z->nframes++) z->lit_mid += z->lit_run;
-      z->lit_run = 0;
+      z->nframes++;
       return 1;
     }
 
@@ -29,7 +28,6 @@ i32 z_compress_frame(zctx * z) {
 
     while (r < 0) {
       code_literal(z, (u32) (r + 0x100));
-      z->lit_run++;
       r = mp3_read_frame(m);
     }
     code_literal(z, LITERAL_END);

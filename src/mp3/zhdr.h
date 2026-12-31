@@ -11,8 +11,6 @@ typedef struct {
   ctr literal[512];
   blr_file * in, * out;
   i32 nframes;
-  i32 lit_run;
-  i64 lit_mid;
   i32 stored_nframes;
   long base;
 } zctx;

@@ -12,8 +12,7 @@ static void zc_setup(zctx * z, unsigned opt) {
   coef_lines_init(z->model);
 }
 
-int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt,
-                     int64_t * junk) {
+int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt) {
   zctx z;
   memset(&z, 0, sizeof z);
   if (z_encoder_init(&z, in, out, at) || z.model->file_size == 0) {
@@ -21,7 +20,6 @@ int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt,
   }
   zc_setup(&z, opt);
   while (z_compress_frame(&z)) {}
-  *junk = z.nframes ? z.lit_mid + z.model->raw_bits / 8 : z.model->file_size;
   return z_encoder_finish(&z) ? 2 : 0;
 }
 

@@ -1581,12 +1581,11 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
                   const char * out, int cfg) {
   u8 h[ARC_HDRMAX];
   sz len = fi->len, hl;
-  i64 junk = 0;
   int rc;
   if (len > INT32_MAX) return pack_sym(fi, fo, in, MP_BIG);
   hl = put_head(h, MPE_Z, cfg - MP_CFG0, (u64) len);
   bf_write(fo, 0, h, hl);
-  rc = mp3z_pack_stream(fi, fo, (long) hl, CFGS[cfg - MP_CFG0].cls, &junk);
+  rc = mp3z_pack_stream(fi, fo, (long) hl, CFGS[cfg - MP_CFG0].cls);
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
   if (rc || fo->len >= hl + len) store(fi, fo);
   return BLR_EXIT_OK;

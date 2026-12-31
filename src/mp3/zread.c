@@ -152,7 +152,6 @@ static i32 read_main_data(model * m, i32 main_bytes) {
   int overlaps = m->main_end >= 0 && main_start > m->main_end;
   if (!missing && !too_long && !overlaps && mp3_code_main_data(m) == 0)
     return main_start;
-  m->raw_bits += part2_3_total(f);
   make_raw(f);
   f->main_data_begin_used =
       m->main_end < 0 ? 0 : reservoir_kept(m, m->main_end - slot_start);
