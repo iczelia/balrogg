@@ -52,12 +52,12 @@ int ogg_probe(blr_file * f, sz * head) {
   int k = 0;
   ogg_page p;
   lim = x < f->len - MIN(f->len, DX_SPAN) ? x + DX_SPAN : f->len;
-  if (!valid_at(f, x, &p, image)) x = resync(f, x, lim, &p, image, blk);
+  if (!ogg_valid(f, x, &p, image)) x = ogg_resync(f, x, lim, &p, image, blk);
   while (x < f->len) {
-    sz n = valid_at(f, x, &p, image);
+    sz n = ogg_valid(f, x, &p, image);
     if (!n) {
       lim = x < f->len - MIN(f->len, DX_SPAN) ? x + DX_SPAN : f->len;
-      x = resync(f, x, lim, &p, image, blk);  continue;
+      x = ogg_resync(f, x, lim, &p, image, blk);  continue;
     }
     if (!(p.type & 2)) break;
     k = dx_head(&p, image + OGG_HDRMIN + p.nseg);
@@ -194,11 +194,11 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead) {
   while (at < raw->len) {
     ogg_page p;
     ogg_dxpage * q;
-    sz n = valid_at(raw, at, &p, image);
+    sz n = ogg_valid(raw, at, &p, image);
     int s = -1, h;
     if (!n) {
       if (!blk) blk = xmalloc(OGG_BLK + 3);
-      at = resync(raw, at, raw->len, &p, image, blk);  continue;
+      at = ogg_resync(raw, at, raw->len, &p, image, blk);  continue;
     }
     FATAL_UNLESS(d->npg < INT_MAX, "too many Ogg pages");
     d->pg = xgrow(d->pg, &cap, (sz) d->npg + 1, sizeof *d->pg, 256);

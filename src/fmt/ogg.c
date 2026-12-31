@@ -139,24 +139,24 @@ void ogg_pack(ogg_page * p) {
   p->nseg = (int) n;
 }
 
-static sz valid_at(blr_file * f, sz at, ogg_page * p, u8 * image) {
-  sz n = ogg_read(f, at, p, image);
+sz ogg_valid(blr_file * file, sz off, ogg_page * p, u8 * image) {
+  sz n = ogg_read(file, off, p, image);
   return n && ogg_crc_ok(image, n) ? n : 0;
 }
 
-static sz resync(blr_file * f, sz at, sz lim, ogg_page * p, u8 * image,
-                 u8 * blk) {
-  sz x = at + 1;
-  while (x < lim && x + OGG_HDRMIN <= f->len) {
-    sz n = MIN((sz) OGG_BLK + 3, f->len - x), i;
-    bf_read(f, x, blk, n);
+sz ogg_resync(blr_file * file, sz off, sz lim, ogg_page * p, u8 * image,
+              u8 * blk) {
+  sz x = off + 1;
+  while (x < lim && x + OGG_HDRMIN <= file->len) {
+    sz n = MIN((sz) OGG_BLK + 3, file->len - x), i;
+    bf_read(file, x, blk, n);
     Fi(n - 3,
-      if (x + i >= lim) return f->len;
+      if (x + i >= lim) return file->len;
       if (blk[i] == 'O' && !memcmp(blk + i, "OggS", 4) &&
-          valid_at(f, x + i, p, image)) return x + i);
+          ogg_valid(file, x + i, p, image)) return x + i);
     x += n - 3;
   }
-  return f->len;
+  return file->len;
 }
 
 static void gap_add(ogg_gaps * gs, sz at, sz src, sz len) {
