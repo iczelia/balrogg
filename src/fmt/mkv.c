@@ -535,7 +535,7 @@ static void og_room(ogw * w, sz len) {
 }
 
 static void og_track(ogw * w, const mkv_track * t, blr_file * f,
-                     const sz * off, const sz * len, sz n) {
+                     const u8 * mem, const sz * off, const sz * len, sz n) {
   sz i, cap = 0;
   uint64_t gran = 0;
   vparse v;
@@ -555,12 +555,17 @@ static void og_track(ogw * w, const mkv_track * t, blr_file * f,
   }
   if (w->nseg) og_page(w, 0);
   for (i = 0; i < n; i++) {
-    buf = xgrow(buf, &cap, len[i] + 1, 1, 1 << 12);
-    bf_read(f, off[i], buf, len[i]);
-    gran += (uint64_t) (t->codec == MKV_OPUS ? opus_samples(buf, len[i])
-                                             : vorbis_samples(&v, buf, len[i]));
+    const u8 * p;
+    if (mem) p = mem + off[i];
+    else {
+      buf = xgrow(buf, &cap, len[i] + 1, 1, 1 << 12);
+      bf_read(f, off[i], buf, len[i]);
+      p = buf;
+    }
+    gran += (uint64_t) (t->codec == MKV_OPUS ? opus_samples(p, len[i])
+                                             : vorbis_samples(&v, p, len[i]));
     og_room(w, len[i]);
-    og_packet(w, buf, len[i], gran);
+    og_packet(w, p, len[i], gran);
   }
   og_page(w, 1);
   xfree(w->body);  xfree(buf);
@@ -570,7 +575,16 @@ u8 * mkv_ogg(const mkv_track * t, blr_file * f, const sz * off,
              const sz * len, sz n, sz * outn) {
   ogw w;
   memset(&w, 0, sizeof w);
-  og_track(&w, t, f, off, len, n);
+  og_track(&w, t, f, NULL, off, len, n);
+  *outn = w.n;
+  return w.b;
+}
+
+u8 * mkv_ogg_mem(const mkv_track * t, const u8 * mem, const sz * off,
+                 const sz * len, sz n, sz * outn) {
+  ogw w;
+  memset(&w, 0, sizeof w);
+  og_track(&w, t, NULL, mem, off, len, n);
   *outn = w.n;
   return w.b;
 }
@@ -580,7 +594,7 @@ int mkv_ogg_same(const mkv_track * t, blr_file * f, const sz * off,
   ogw w;
   memset(&w, 0, sizeof w);
   w.ref = ogg;  w.nref = oggn;
-  og_track(&w, t, f, off, len, n);
+  og_track(&w, t, f, NULL, off, len, n);
   xfree(w.b);
   return !w.bad && !w.nref;
 }
@@ -640,6 +654,7 @@ typedef struct {
   uint64_t prevlen;
   int nfld;  sz fr[SK_FLD];  int fw[SK_FLD];  uint64_t fc[SK_FLD];
   int ncand;  sz cr[SK_FLD];  int cw[SK_FLD];  uint64_t cc[SK_FLD];
+  const u8 * x;  sz hs;
 } skm;
 
 #define SK_LITN ((sz) (SK_K + 256) * 256)
@@ -686,6 +701,7 @@ static void sk_fields(skm * m, uint64_t plen) {
 static int sk_pred(const skm * m, sz t, sz len, int64_t next) {
   sz r = len - t;
   int k;
+  if (m->x && r <= m->hs && len >= m->hs) return m->x[m->hs - r];
   for (k = 0; k < m->nfld && next >= 0; k++) {
     sz s0;
     uint64_t v = (uint64_t) next + m->fc[k];
@@ -749,7 +765,7 @@ static sz lit_ctx(sz r, int prev) {
 static void sk_keep(skm * m, const u8 * g, sz k, uint64_t plen) {
   memcpy(m->g[1], m->g[0], m->gl[0]);  m->gl[1] = m->gl[0];
   memcpy(m->g[0], g, k);  m->gl[0] = k;
-  sk_fields(m, plen);
+  if (!m->hs) sk_fields(m, plen);
 }
 
 static void gap_enc(skm * m, rc_enc * e, const u8 * g, sz k, sz len,
@@ -813,7 +829,8 @@ static u32 pass(blr_file * f, sz at, sz n, blr_file * out, u32 c, u8 * buf) {
 }
 
 u8 * mkv_skel_enc(blr_file * f, sz ps, sz pe, const sz * off, const sz * len,
-                  sz n, blr_file * out, sz * raw, u32 * crc, sz * rcn) {
+                  sz n, blr_file * out, sz * raw, u32 * crc, sz * rcn,
+                  const u8 * hx, sz hs) {
   rc_enc e;
   skm m;
   u8 * g = xmalloc(SK_RAW), * buf = xmalloc(SK_BUF), * rc, * res;
@@ -821,6 +838,7 @@ u8 * mkv_skel_enc(blr_file * f, sz ps, sz pe, const sz * off, const sz * len,
   u32 c = 0;
   rc_enc_init(&e);
   sk_init(&m);
+  m.hs = hx ? hs : 0;
   for (i = 0; i <= n; i++) {
     sz end = i < n ? off[i] : pe, gl = end - at, k = MIN(gl, (sz) SK_RAW),
        mod = gl > SK_RAW ? (sz) SK_TAIL : gl;
@@ -830,6 +848,7 @@ u8 * mkv_skel_enc(blr_file * f, sz ps, sz pe, const sz * off, const sz * len,
     }
     if (k) bf_read(f, end - k, g, k);
     c = crc32c(c, g + k - mod, mod);
+    m.x = m.hs && i < n ? hx + i * hs : NULL;
     gap_enc(&m, &e, g, k, gl, i < n ? (int64_t) len[i] : -1);
     sk_keep(&m, g, k, i < n ? len[i] : 0);
     if (i < n) {
@@ -848,7 +867,7 @@ u8 * mkv_skel_enc(blr_file * f, sz ps, sz pe, const sz * off, const sz * len,
 
 void mkv_skel_dec(blr_file * f, sz raw, sz rawn, const u8 * rc, sz rcn,
                   const u8 * const * pd, const sz * pl, sz np, uint64_t n,
-                  blr_file * out) {
+                  blr_file * out, const u8 * hx, sz hs) {
   rc_dec d;
   skm m;
   u8 * g = xmalloc(SK_RAW), * buf = xmalloc(SK_BUF);
@@ -856,32 +875,34 @@ void mkv_skel_dec(blr_file * f, sz raw, sz rawn, const u8 * rc, sz rcn,
   uint64_t at = 0;
   rc_dec_init(&d, rc, rcn);
   sk_init(&m);
+  m.hs = hx ? hs : 0;
   for (i = 0; i <= np; i++) {
     uint64_t len = num_dec(&m, &d);
     sz k, mod;
     FATAL_UNLESS(len <= n - at && !rc_dec_spent(&d),
-                 "corrupt Matroska archive");
+                 "corrupt archive");
     k = (sz) MIN(len, (uint64_t) SK_RAW);
     mod = len > SK_RAW ? (sz) SK_TAIL : (sz) len;
     if (len > SK_RAW) {
       sz t = (sz) len - SK_TAIL;
-      FATAL_UNLESS(rawn - rawat >= t, "corrupt Matroska archive");
+      FATAL_UNLESS(rawn - rawat >= t, "corrupt archive");
       pass(f, raw + rawat, t, out, 0, buf);
       bf_read(f, raw + rawat + t - (k - mod), g, k - mod);
       rawat += t;
     }
+    m.x = m.hs && i < np ? hx + i * hs : NULL;
     gap_dec(&m, &d, g, k, (sz) len, i < np ? (int64_t) pl[i] : -1);
-    FATAL_UNLESS(!rc_dec_spent(&d), "corrupt Matroska archive");
+    FATAL_UNLESS(!rc_dec_spent(&d), "corrupt archive");
     if (mod) bf_write(out, out->len, g + k - mod, mod);
     at += len;
     sk_keep(&m, g, k, i < np ? pl[i] : 0);
     if (i < np) {
-      FATAL_UNLESS(pl[i] <= n - at, "corrupt Matroska archive");
+      FATAL_UNLESS(pl[i] <= n - at, "corrupt archive");
       if (pl[i]) bf_write(out, out->len, pd[i], pl[i]);
       at += pl[i];
     }
   }
   FATAL_UNLESS(at == n && rawat == rawn && rc_dec_exact(&d),
-               "corrupt Matroska archive");
+               "corrupt archive");
   rc_dec_free(&d);  sk_free(&m);  xfree(g);  xfree(buf);
 }
