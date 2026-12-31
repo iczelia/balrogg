@@ -99,7 +99,6 @@ static void addp(zc * z, u32 v, u32 h) {
   z->pv[z->np] = v;  z->ph[z->np++] = h;
 }
 
-
 static u32 cnote(ix * x, pst * p, u32 c, u32 has, pkc kp, pkc up, pkc lf,
                  u32 v) {
   zc * z = &x->z->z;

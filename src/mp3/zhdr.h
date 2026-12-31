@@ -5,7 +5,6 @@
 #include "mp3/zmodel.h"
 #include "mp3/ztab.h"
 
-
 typedef struct {
   model * model;
   ctr frame_flag;
