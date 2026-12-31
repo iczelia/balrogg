@@ -158,14 +158,14 @@ static int body(void * p) {
     sz cap = 1 << 16, n = 0;
     u8 * b = xmalloc(cap);
     for (;;) {
-      long got;
+      size_t got = 0;
       if (n == cap) b = xgrow(b, &cap, n + 1, 1, 1 << 16);
-      got = j->rd(j->rctx, b + n, MIN(cap - n, (sz) 1 << 24));
-      if (got < 0) FATAL_CODE(BLR_EXIT_IO, "the read callback failed");
-      if (!got) break;
-      FATAL_UNLESS((sz) got <= MIN(cap - n, (sz) 1 << 24),
+      if (j->rd(j->rctx, b + n, MIN(cap - n, (sz) 1 << 24), &got))
+        FATAL_CODE(BLR_EXIT_IO, "the read callback failed");
+      FATAL_UNLESS(got <= MIN(cap - n, (sz) 1 << 24),
                    "the read callback returned too many bytes");
-      n += (sz) got;
+      if (!got) break;
+      n += got;
     }
     in->data = b;  in->len = n;
   }

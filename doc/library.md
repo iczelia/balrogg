@@ -36,6 +36,11 @@ blr_decode_packets(h, arc, n, &kind, &headers, &header_lens, &nheaders,
                    &out, &out_lens, &out_count);
 ```
 
+## Streams
+
+`blr_encode_cb` and `blr_decode_cb` read the input through a callback that sets
+`*got` to the bytes it read, 0 at the end, and returns nonzero on error.
+
 Set `size` with `blr_options_default` before changing fields of
 `blr_options`. Later versions only append fields, and `blr_new` uses the
 defaults for fields past `size`.

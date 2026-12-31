@@ -2,7 +2,8 @@ Release notes for balrogg. See the git log, or ChangeLog in a release package, f
 source-level changes.
 
 v2.0 (unreleased)
-- The library: blr_options starts with a size field.
+- The library: blr_options starts with a size field, and the read callback
+  returns the byte count through a pointer.
 - The shared library is libbalrogg.so.0 (libbalrogg.0.dylib on macOS) and make
   install installs it with a pkg-config file.
 

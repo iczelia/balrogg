@@ -60,8 +60,8 @@ typedef struct {
 /*  Use a handle on one thread at a time.  */
 typedef struct blr blr;
 
-/*  Returns the bytes read, 0 at the end, negative on error.  */
-typedef long (* blr_read_fn)(void * ctx, void * p, size_t n);
+/*  Sets *got to the bytes read, 0 at the end.  Returns nonzero on error.  */
+typedef int (* blr_read_fn)(void * ctx, void * p, size_t n, size_t * got);
 /*  Returns 0, or nonzero to stop.  */
 typedef int (* blr_write_fn)(void * ctx, const void * p, size_t n);
 

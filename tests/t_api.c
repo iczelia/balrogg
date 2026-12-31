@@ -198,15 +198,15 @@ static void t_threads(void) {
 
 typedef struct { const buf * b;  size_t at, step;  int fail_at; } src;
 
-static long rd(void * ctx, void * p, size_t n) {
+static int rd(void * ctx, void * p, size_t n, size_t * got) {
   src * s = ctx;
   size_t k = s->b->n - s->at;
-  if (s->fail_at >= 0 && s->at >= (size_t) s->fail_at) return -1;
+  if (s->fail_at >= 0 && s->at >= (size_t) s->fail_at) return 1;
   if (k > n) k = n;
   if (k > s->step) k = s->step;
   memcpy(p, s->b->b + s->at, k);
-  s->at += k;
-  return (long) k;
+  s->at += k;  *got = k;
+  return 0;
 }
 
 typedef struct { buf b;  size_t cap;  int fail; } sink;
