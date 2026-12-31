@@ -22,6 +22,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
+#if defined(HAVE_UTIMENSAT)
+#elif defined(HAVE_UTIMES) && defined(HAVE_SYS_TIME_H)
+#include <sys/time.h>
+#else
+#include <utime.h>
+#endif
 #ifdef BLR_DOS
 #define fseeko fseek
 #define ftello ftell
@@ -803,3 +809,96 @@ int bf_crc_path(const char * path, u32 * crc) {
   return 1;
 }
 
+#ifdef BLR_WIN32
+#define FT_EPOCH INT64_C(116444736000000000)
+#define FT_TICK  INT64_C(10000000)
+
+int bf_meta_get(const char * path, fmeta * m) {
+  HANDLE h;
+  FILETIME t;
+  int64_t v;
+  int ok;
+  memset(m, 0, sizeof *m);
+  if (is_std(path)) return 0;
+  h = blr_win_open(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                   OPEN_EXISTING, 0);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  ok = GetFileType(h) == FILE_TYPE_DISK && GetFileTime(h, NULL, NULL, &t);
+  CloseHandle(h);
+  if (!ok) return 0;
+  v = (int64_t) (((uint64_t) t.dwHighDateTime << 32) | t.dwLowDateTime) -
+      FT_EPOCH;
+  m->sec = blr_fdiv(v, FT_TICK);
+  m->nsec = (u32) (v - m->sec * FT_TICK) * 100;
+  m->has = FM_TIME;
+  return 1;
+}
+
+int bf_meta_set(const char * path, const fmeta * m) {
+  HANDLE h;
+  FILETIME t;
+  uint64_t v;
+  int ok;
+  if (!(m->has & FM_TIME)) return 0;
+  if (m->sec < -FT_EPOCH / FT_TICK || m->sec > INT64_C(1) << 40) return -1;
+  v = (uint64_t) (m->sec * FT_TICK + m->nsec / 100 + FT_EPOCH);
+  t.dwLowDateTime = (DWORD) v;  t.dwHighDateTime = (DWORD) (v >> 32);
+  h = blr_win_open(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                   OPEN_EXISTING, 0);
+  if (h == INVALID_HANDLE_VALUE) return -1;
+  ok = SetFileTime(h, NULL, NULL, &t);
+  CloseHandle(h);
+  return ok ? 0 : -1;
+}
+#else
+int bf_meta_get(const char * path, fmeta * m) {
+  struct stat st;
+  memset(m, 0, sizeof *m);
+  if (is_std(path) || stat(path, &st) || !S_ISREG(st.st_mode)) return 0;
+  m->has = FM_TIME | FM_MODE;
+  m->sec = (int64_t) st.st_mtime;
+#if defined(HAVE_STRUCT_STAT_ST_MTIM_TV_NSEC)
+  m->nsec = (u32) st.st_mtim.tv_nsec;
+#elif defined(HAVE_STRUCT_STAT_ST_MTIMESPEC_TV_NSEC)
+  m->nsec = (u32) st.st_mtimespec.tv_nsec;
+#endif
+  if (m->nsec >= 1000000000u) m->nsec = 0;
+  m->mode = (u32) st.st_mode & 07777;
+#ifndef BLR_DOS
+  m->has |= FM_OWNER;  m->uid = (u32) st.st_uid;  m->gid = (u32) st.st_gid;
+#endif
+  return 1;
+}
+
+int bf_meta_set(const char * path, const fmeta * m) {
+  u32 mode = m->mode;
+  int bad = 0, own = 0;
+#if defined(HAVE_CHOWN) && !defined(BLR_DOS)
+  if (m->has & FM_OWNER) {
+    own = !chown(path, (uid_t) m->uid, (gid_t) m->gid);
+    if (!own && chown(path, (uid_t) -1, (gid_t) m->gid)) own = 0;
+  }
+#endif
+  if (!own) mode &= 01777;
+  if (m->has & FM_MODE && chmod(path, (mode_t) mode)) bad = -1;
+  if (m->has & FM_TIME) {
+    time_t t = (time_t) m->sec;
+#if defined(HAVE_UTIMENSAT)
+    struct timespec ts[2];
+    ts[0].tv_sec = ts[1].tv_sec = t;
+    ts[0].tv_nsec = ts[1].tv_nsec = (long) m->nsec;
+    if ((int64_t) t != m->sec || utimensat(AT_FDCWD, path, ts, 0)) bad = -1;
+#elif defined(HAVE_UTIMES) && defined(HAVE_SYS_TIME_H)
+    struct timeval tv[2];
+    tv[0].tv_sec = tv[1].tv_sec = t;
+    tv[0].tv_usec = tv[1].tv_usec = (long) (m->nsec / 1000);
+    if ((int64_t) t != m->sec || utimes(path, tv)) bad = -1;
+#else
+    struct utimbuf u;
+    u.actime = u.modtime = t;
+    if ((int64_t) t != m->sec || utime(path, &u)) bad = -1;
+#endif
+  }
+  return bad;
+}
+#endif

@@ -48,6 +48,9 @@ typedef void (* blr_say_fn)(void * ctx, const char * msg);
 
 #define BLR_MSGLEN 4096
 
+enum { FM_TIME = 1, FM_MODE = 2, FM_OWNER = 4, FM_ALL = 7 };
+typedef struct { unsigned has;  int64_t sec;  u32 nsec, mode, uid, gid; } fmeta;
+
 typedef struct blr_vfile {
   const char * name;
   const u8 * data;  sz len;

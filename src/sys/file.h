@@ -16,6 +16,7 @@
 #define BLR_FILE_H
 #include "sys/common.h"
 #include "sys/map.h"
+#include "sys/op.h"
 
 #define BLR_IO_CHUNK ((sz) 1 << 20)
 typedef struct { sz off, len; } bf_extent;
@@ -84,6 +85,8 @@ int bf_peek(const char * path, u8 * b, sz max, uint64_t * size);
 int bf_crc_path(const char * path, u32 * crc);
 int bf_crc_output(u32 * crc);
 const char * bf_tmpdir(sz * n);
+int bf_meta_get(const char * path, fmeta * m);
+int bf_meta_set(const char * path, const fmeta * m);
 
 static INLINE u8 bf_get(blr_file * f, sz at) {
   FATAL_IF_HOT(at >= f->len)("file read beyond end");
