@@ -57,6 +57,17 @@ typedef struct {
   int verify;          /* check each new archive, default 0 */
 } blr_options;
 
+enum { BLR_META_TIME = 1, BLR_META_MODE = 2, BLR_META_OWNER = 4 };
+
+/*  File details kept in an archive; has says which fields are set.  */
+typedef struct {
+  unsigned has;
+  long long sec;       /* modification time, seconds since 1970 */
+  unsigned nsec;       /* below 1000000000 */
+  unsigned mode;       /* permission bits, at most 07777 */
+  unsigned uid, gid;
+} blr_meta;
+
 /*  Use a handle on one thread at a time.  */
 typedef struct blr blr;
 
@@ -95,6 +106,12 @@ BLR_API int blr_encode_cb(blr * h, blr_read_fn rd, void * rctx,
                           blr_write_fn wr, void * wctx);
 BLR_API int blr_decode_cb(blr * h, blr_read_fn rd, void * rctx,
                           blr_write_fn wr, void * wctx);
+
+/*  Details stored by later encodes; NULL stores none.  Returns BLR_E_USAGE
+    for invalid fields.  */
+BLR_API int blr_set_meta(blr * h, const blr_meta * m);
+/*  Details of the last decoded archive; has is 0 if it kept none.  */
+BLR_API void blr_get_meta(const blr * h, blr_meta * m);
 
 /*  Pass at least 4096 bytes, or the whole file.  */
 BLR_API int blr_detect(const void * in, size_t n);

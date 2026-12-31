@@ -324,6 +324,42 @@ static void t_errors(void) {
   CHECK(blr_new(&o) == NULL, "options without a size are refused");
 }
 
+static void t_meta(void) {
+  blr_options o;
+  blr * h;
+  blr_meta m, g;
+  void * out = NULL, * back = NULL;
+  size_t n = 0, bn = 0;
+  blr_options_default(&o);  o.level = 2;
+  h = blr_new(&o);
+  if (!h || !in[0].b) { CHECK(0, "meta set up");  blr_free(h);  return; }
+  memset(&m, 0, sizeof m);
+  m.has = BLR_META_TIME | BLR_META_MODE | BLR_META_OWNER;
+  m.sec = -86401;  m.nsec = 999999999;  m.mode = 04755;  m.uid = 7;  m.gid = 9;
+  CHECK(blr_set_meta(h, &m) == BLR_OK, "valid details are accepted");
+  CHECK(blr_encode(h, in[0].b, in[0].n, &out, &n) == BLR_OK &&
+        blr_decode(h, out, n, &back, &bn) == BLR_OK && same(back, bn, &in[0]),
+        "an archive with details round trips");
+  blr_get_meta(h, &g);
+  CHECK(g.has == m.has && g.sec == m.sec && g.nsec == m.nsec &&
+        g.mode == m.mode && g.uid == m.uid && g.gid == m.gid,
+        "decoding returns the stored details");
+  blr_release(out);  blr_release(back);
+  m.nsec = 1000000000u;
+  CHECK(blr_set_meta(h, &m) == BLR_E_USAGE, "a nanosecond count of 1e9 is refused");
+  m.nsec = 0;  m.mode = 010000;
+  CHECK(blr_set_meta(h, &m) == BLR_E_USAGE, "mode bits above 07777 are refused");
+  CHECK(blr_set_meta(h, NULL) == BLR_OK &&
+        blr_encode(h, in[0].b, in[0].n, &out, &n) == BLR_OK &&
+        same(out, n, &arc[0]), "without details the archive is unchanged");
+  blr_release(out);
+  CHECK(blr_decode(h, arc[0].b, arc[0].n, &back, &bn) == BLR_OK, "plain decode");
+  blr_get_meta(h, &g);
+  CHECK(!g.has, "an archive without details returns none");
+  blr_release(back);
+  blr_free(h);
+}
+
 static void t_verify(void) {
   blr_options o;
   blr * h;
@@ -739,6 +775,7 @@ int main(void) {
   t_callbacks();
   t_errors();
   t_verify();
+  t_meta();
   t_stored(data, bin && *bin ? bin : NULL);
   t_packets(bin && *bin ? bin : NULL);
   for (i = 0; i < N; i++) { free(in[i].b);  blr_release(arc[i].b); }

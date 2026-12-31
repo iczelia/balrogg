@@ -26,6 +26,7 @@ struct blr {
   blr_options o;
   int code;
   sz peak;
+  fmeta put, got;
   char msg[BLR_MSGLEN];
 };
 
@@ -54,6 +55,24 @@ blr * blr_new(const blr_options * opt) {
   if (!(h = calloc(1, sizeof *h))) return NULL;
   h->o = o;
   return h;
+}
+
+int blr_set_meta(blr * h, const blr_meta * m) {
+  if (!h) return BLR_E_USAGE;
+  memset(&h->put, 0, sizeof h->put);
+  if (!m) return BLR_OK;
+  if (m->has & ~(unsigned) FM_ALL || m->nsec >= 1000000000u ||
+      m->mode > 07777) return BLR_E_USAGE;
+  h->put.has = m->has;  h->put.sec = (int64_t) m->sec;  h->put.nsec = m->nsec;
+  h->put.mode = m->mode;  h->put.uid = m->uid;  h->put.gid = m->gid;
+  return BLR_OK;
+}
+
+void blr_get_meta(const blr * h, blr_meta * m) {
+  memset(m, 0, sizeof *m);
+  if (!h) return;
+  m->has = h->got.has;  m->sec = (long long) h->got.sec;  m->nsec = h->got.nsec;
+  m->mode = h->got.mode;  m->uid = h->got.uid;  m->gid = h->got.gid;
 }
 
 void blr_free(blr * h) { free(h); }
@@ -86,6 +105,7 @@ typedef struct {
   int wfail;
   const mkv_track * t;  const mkv_pkt * pk;  size_t np;  uint64_t start;
   const pkt_in * pi;  const pkt_out * po;
+  fmeta got;
 } job;
 
 static void * copy(const void * p, sz n) {
@@ -215,6 +235,7 @@ static int body(void * p) {
   rc = j->t ? blr_code_piece(src, dst, j->level, j->start, j->t, j->pk, j->np)
             : blr_code(j->enc, src, dst, j->level, j->flags);
   if (rc) return rc;
+  if (!j->enc) j->got = o->meta;
   if (j->po) { pkt_split(j->po, out->data, out->len);  return BLR_EXIT_OK; }
   if (j->wr && to) {
     blr_file * f = bf_open(to, 0);
@@ -237,9 +258,11 @@ static int run(blr * h, job * j, const void * in, size_t in_len) {
   vf[1].name = OUT_NAME;  vf[1].out = 1;
   blr_op_init(&o, (sz) h->o.memory_mib << 20);
   o.say = quiet;  o.no_mmap = 0;
-  o.vf = vf;  o.nvf = 2;
+  o.vf = vf;  o.nvf = 2;  o.meta = h->put;
   j->level = h->o.level;  j->flags = h->o.verify ? BLR_VERIFY : 0;
+  memset(&j->got, 0, sizeof j->got);
   rc = blr_op_run(&o, body, j);
+  h->got = j->got;
   h->peak = o.peak;
   h->code = rc;
   if (rc && o.oom) rc = BLR_E_MEMORY;
