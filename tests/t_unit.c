@@ -23,6 +23,7 @@
 #include "mod/mod.h"
 #include "it/it.h"
 #include "flac/fl.h"
+#include "coder/acm.h"
 #include "mp3/zvec.h"
 #include "vorbis/xc.h"
 #include <errno.h>
@@ -792,6 +793,45 @@ static void t_kernels(cm_bit_fn reference, cm_bit_fn kernel,
 }
 #endif
 
+#if defined(HAVE_AVX2)
+static int t_pick(xt_rng * r, const int * edge, int lim) {
+  u32 k = xt_next(r, 8);
+  return k < 4 ? edge[k] : (int) xt_next(r, 2 * (u32) lim + 1) - lim;
+}
+
+static void t_acm_kernels(void) {
+  static const int XE[4] = { -ACM_XMAX, ACM_XMAX, 0, 64 },
+                   HE[4] = { -32768, 32767, -32767, 0 },
+                   WE[4] = { -ACM_WLIM, ACM_WLIM, 1 - ACM_WLIM, ACM_WLIM - 1 },
+                   EE[4] = { -4096 * 1247, 4096 * 1247, -1, 1 },
+                   FE[4] = { -32767, 32767, -1, 1 };
+  i16 a[128], b[128], x16[128];
+  i32 w[136], v[136];
+  int x[136], i, k, n, e, bad = 0;
+  xt_rng r;
+  xt_section_begin("ACM AVX2 kernels at the edges");
+  xt_seed(&r, 7);
+  Fk(4000,
+    Fi(136,
+      x[i] = k < 2 ? XE[k] : t_pick(&r, XE, ACM_XMAX);
+      w[i] = v[i] = k < 2 ? WE[k] : t_pick(&r, WE, ACM_WLIM));
+    Fi(128,
+      x16[i] = (i16) x[i];
+      a[i] = b[i] = (i16) (k < 2 ? HE[k] : t_pick(&r, HE, 32767)));
+    n = k < 2 ? 128 : 16 * (1 + (int) xt_next(&r, 8));
+    bad += acm_dot16_scalar(a, x16, n) != acm_dot16_avx2(a, x16, n);
+    e = t_pick(&r, FE, 32767);
+    acm_train16_scalar(a, x16, n, e);  acm_train16_avx2(b, x16, n, e);
+    bad += memcmp(a, b, sizeof a) != 0;
+    n = k < 2 ? 136 : 1 + (int) xt_next(&r, 136);
+    bad += acm_dot_scalar(w, x, n) != acm_dot_avx2(w, x, n);
+    e = t_pick(&r, EE, 4096 * 1247);
+    acm_train_scalar(w, x, n, e);  acm_train_avx2(v, x, n, e);
+    bad += memcmp(w, v, sizeof w) != 0);
+  CHECK(!bad, "%d ACM AVX2 kernel results differ from scalar", bad);
+}
+#endif
+
 static u32 t_fbits(i32 v) {
   float f = (float) v;
   u32 b;
@@ -1394,6 +1434,9 @@ void xt_run_unit(void) {
   if (blr_cpu_sse2()) t_xl_kernel(&vbx_lkern_sse2, "SSE2 vorbis kernel");
 #endif
 #if defined(HAVE_AVX2)
-  if (blr_cpu_avx2()) t_xl_kernel(&vbx_lkern_avx2, "AVX2 vorbis kernel");
+  if (blr_cpu_avx2()) {
+    t_acm_kernels();
+    t_xl_kernel(&vbx_lkern_avx2, "AVX2 vorbis kernel");
+  }
 #endif
 }
