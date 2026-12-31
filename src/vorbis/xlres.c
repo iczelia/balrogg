@@ -82,7 +82,7 @@ static INLINE void inlow(xin * x, const int * v) {
 static INLINE void inrest(xin * x, const xrow * r, int j, int fl) {
 #if defined(XL_VEC)
   const __m128i t = LX(r->cu + j - 6),
-                f = _mm_min_epi16(_mm_sub_epi16(LQ(r->fx + j - 2),
+                f = _mm_min_epi16(_mm_subs_epi16(LQ(r->fx + j - 2),
                                   _mm_set1_epi16((short) (fl + 192))),
                                   _mm_set1_epi16(2047)),
                 b = _mm_unpacklo_epi64(LQ(r->co + j - 2), f),
@@ -97,7 +97,8 @@ static INLINE void inrest(xin * x, const xrow * r, int j, int fl) {
   int i;
   memcpy(x->x + 8, r->cu + j - 6, 8 * sizeof (i16));
   memcpy(x->x + 16, r->co + j - 2, 4 * sizeof (i16));
-  Fi(4, x->x[20 + i] = (i16) MIN(r->fx[j - 2 + i] - (fl + 192), 2047));
+  Fi(4,
+    x->x[20 + i] = (i16) CLAMP(r->fx[j - 2 + i] - (fl + 192), -32768, 2047));
   memcpy(x->x + 24, r->rm + j - 2, 4 * sizeof (i16));
   memcpy(x->x + 28, r->pq + j - 2, 4 * sizeof (i16));
 #endif
