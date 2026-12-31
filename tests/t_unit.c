@@ -378,6 +378,42 @@ static void t_temps(void) {
         "temporary and scratch files are private");
   blr_op_free(&o);
 }
+
+static int open_body(void * p) {
+  bf_close(bf_open((const char *) p, 1));
+  return 0;
+}
+
+static int kept(const char * path) {
+  struct stat st;
+  return !stat(path, &st) && (st.st_mode & 07777) == 0600 &&
+         xt_file_size(path) == 7 && xt_file_contains(path, "keep me");
+}
+
+static void t_links(void) {
+  const char * v = xt_tmp("victim.bin"), * s = xt_tmp("victim.lnk");
+  const char * h = xt_tmp("victim.hl"), * name[2];
+  fmeta m;
+  blr_op o;
+  int i, rc;
+  xt_section_begin("outputs through links");
+  memset(&m, 0, sizeof m);  m.has = FM_MODE | FM_TIME;  m.mode = 0644;
+  xt_unlink(s);  xt_unlink(h);
+  xt_spew(v, (const u8 *) "keep me", 7);
+  if (chmod(v, 0600) || symlink(v, s) || link(v, h)) {
+    CHECK(0, "make a symbolic and a hard link");  return;
+  }
+  name[0] = s;  name[1] = h;
+  Fi(2,
+    blr_op_init(&o, 0);
+    rc = blr_op_run(&o, open_body, (void *) name[i]);
+    blr_op_free(&o);
+    CHECK(rc && kept(v), "an output through a %s link is refused",
+          i ? "hard" : "symbolic");
+    CHECK(bf_meta_set(name[i], &m) && kept(v),
+          "details are not set through a %s link", i ? "hard" : "symbolic"));
+  xt_unlink(s);  xt_unlink(h);  xt_unlink(v);
+}
 #endif
 
 static void t_chunks(void) {
@@ -1443,6 +1479,7 @@ void xt_run_unit(void) {
   blr_no_mmap = 0;
 #ifdef T_MODES
   t_temps();
+  t_links();
 #endif
   t_region();
 #ifdef T_FORK

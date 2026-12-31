@@ -275,6 +275,25 @@ static blr_file * new_file(void * handle, int write, sz len) {
   return f;
 }
 
+#ifndef BLR_WIN32
+#ifndef O_NOFOLLOW
+#define O_NOFOLLOW 0
+#endif
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
+static int new_out(const char * path) {
+  struct stat st;
+  int fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_BINARY, 0666);
+  if (fd < 0) return -1;
+  if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_nlink < 2 &&
+      !ftruncate(fd, 0)) return fd;
+  close(fd);
+  return -1;
+}
+#endif
+
 blr_file * bf_open(const char * path, int write) {
   blr_file * f;
   blr_vfile * v = blr_vfind(path);
@@ -313,9 +332,11 @@ blr_file * bf_open(const char * path, int write) {
   FATAL_UNLESS(len <= SIZE_MAX, "%s is too large for this build", path);
   f = new_file(h, write, (sz) len);
 #else
-  int alias = write && std_alias(path), fd = alias ? dup(1) : -1;
-  FILE * h = alias ? (fd < 0 ? NULL : fdopen(fd, "wb"))
-           : fopen(path, !write ? "rb" : disk_special(path) ? "wb" : "w+b");
+  int alias = write && std_alias(path),
+      own = write && !alias && !disk_special(path),
+      fd = alias ? dup(1) : own ? new_out(path) : -1;
+  FILE * h = alias || own ? (fd < 0 ? NULL : fdopen(fd, alias ? "wb" : "w+b"))
+           : fopen(path, write ? "wb" : "rb");
   off_t len;
   if (!h) {
     if (fd >= 0) close(fd);
@@ -873,22 +894,33 @@ int bf_meta_get(const char * path, fmeta * m) {
 
 int bf_meta_set(const char * path, const fmeta * m) {
   u32 mode = m->mode;
-  int bad = 0, own = 0;
-#if defined(HAVE_CHOWN) && !defined(BLR_DOS)
+  int bad = 0, fd = -1;
+#ifndef BLR_DOS
+  int own = 0;
+  struct stat st;
+  if ((fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)) < 0) return -1;
+  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink > 1) {
+    close(fd);  return -1;
+  }
+#ifdef HAVE_CHOWN
   if (m->has & FM_OWNER) {
-    own = !chown(path, (uid_t) m->uid, (gid_t) m->gid);
-    if (!own && chown(path, (uid_t) -1, (gid_t) m->gid)) own = 0;
+    own = !fchown(fd, (uid_t) m->uid, (gid_t) m->gid);
+    if (!own && fchown(fd, (uid_t) -1, (gid_t) m->gid)) own = 0;
   }
 #endif
   if (!own) mode &= 01777;
+  if (m->has & FM_MODE && fchmod(fd, (mode_t) mode)) bad = -1;
+#else
+  mode &= 01777;
   if (m->has & FM_MODE && chmod(path, (mode_t) mode)) bad = -1;
+#endif
   if (m->has & FM_TIME) {
     time_t t = (time_t) m->sec;
-#if defined(HAVE_UTIMENSAT)
+#if defined(HAVE_UTIMENSAT) && !defined(BLR_DOS)
     struct timespec ts[2];
     ts[0].tv_sec = ts[1].tv_sec = t;
     ts[0].tv_nsec = ts[1].tv_nsec = (long) m->nsec;
-    if ((int64_t) t != m->sec || utimensat(AT_FDCWD, path, ts, 0)) bad = -1;
+    if ((int64_t) t != m->sec || futimens(fd, ts)) bad = -1;
 #elif defined(HAVE_UTIMES) && defined(HAVE_SYS_TIME_H)
     struct timeval tv[2];
     tv[0].tv_sec = tv[1].tv_sec = t;
@@ -900,6 +932,7 @@ int bf_meta_set(const char * path, const fmeta * m) {
     if ((int64_t) t != m->sec || utime(path, &u)) bad = -1;
 #endif
   }
+  if (fd >= 0) close(fd);
   return bad;
 }
 #endif
