@@ -48,7 +48,7 @@ AC_SYS_LARGEFILE
 
 AC_CHECK_HEADERS([unistd.h dirent.h sys/resource.h sys/wait.h sys/mman.h sys/auxv.h sys/time.h])
 AC_CHECK_FUNCS([fork waitpid sysconf mmap munmap msync fsync madvise sched_getaffinity getauxval
-                posix_fallocate chown utimensat utimes])
+                posix_fallocate chown utimensat utimes umask system])
 AC_CHECK_MEMBERS([struct stat.st_mtim.tv_nsec, struct stat.st_mtimespec.tv_nsec], [], [],
                  [[#include <sys/stat.h>]])
 AC_ARG_ENABLE([mmap],

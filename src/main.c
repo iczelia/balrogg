@@ -492,7 +492,7 @@ static int do_one(int enc, const char * in, const char * out,
 }
 
 static void plain_mode(fmeta * m) {
-#if !defined(BLR_WIN32) && !defined(BLR_DOS)
+#if defined(HAVE_UMASK) && !defined(BLR_WIN32) && !defined(BLR_DOS)
   mode_t u = umask(0);
   umask(u);
   m->mode = (u32) (0666 & ~u);  m->has |= FM_MODE;
