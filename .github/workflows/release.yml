@@ -61,6 +61,12 @@ jobs:
             balrogg-${{ env.BLR_VERSION }}.tar.xz
             balrogg-${{ env.BLR_VERSION }}.zip
 
+  ci:
+    name: CI
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref }}
+
   windows:
     name: Build Windows ${{ matrix.target.name }}
     needs: [ sources ]
@@ -700,12 +706,14 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [ sources, windows-test, linux, linux-libs, linux-cross, macos, dos ]
+    needs: [ ci, sources, windows-test, linux, linux-libs, linux-cross, macos,
+             dos ]
     runs-on: ubuntu-latest
     steps:
       - name: Download all release artifacts
         uses: actions/download-artifact@v7
         with:
+          pattern: balrogg*-${{ env.BLR_VERSION }}
           path: artifacts
 
       - name: Install the zip archiver
@@ -770,10 +778,12 @@ jobs:
           if-no-files-found: error
           path: release
 
-      - name: Publish the release
+      - name: Upload the release as a draft
+        id: draft
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.BLR_VERSION }}
+          draft: true
           overwrite_files: true
           files: release/*
 
@@ -781,9 +791,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RID: ${{ steps.draft.outputs.id }}
         run: |
-          assets=$(gh release view "$BLR_VERSION" --json assets \
-            --jq '.assets[].name')
+          gh api --paginate "repos/$GH_REPO/releases/$RID/assets" \
+            --jq '.[] | "\(.id) \(.name)"' > assets
           for asset in \
             balrogg-x86_64.dbg balrogg-i686.dbg balrogg-i686-win95.dbg \
             balrogg-linux-x86_64.dbg balrogg-linux-aarch64.dbg \
@@ -791,6 +802,13 @@ jobs:
             balrogg-linux-s390x.dbg balrogg-linux-armhf.dbg balrogg-dos.dbg \
             balrogg-macos-arm64.dSYM.zip balrogg-macos-x86_64.dSYM.zip
           do
-            printf '%s\n' "$assets" | grep -Fxq "$asset" || continue
-            gh release delete-asset "$BLR_VERSION" "$asset" --yes
+            id=$(awk -v n="$asset" '$2 == n { print $1 }' assets)
+            test -z "$id" || gh api -X DELETE "repos/$GH_REPO/releases/assets/$id"
           done
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RID: ${{ steps.draft.outputs.id }}
+        run: gh api -X PATCH "repos/$GH_REPO/releases/$RID" -F draft=false
