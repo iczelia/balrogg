@@ -375,6 +375,36 @@ static void t_verify(void) {
   blr_free(h);
 }
 
+static int enc_cap(size_t i, size_t mib, size_t * peak) {
+  blr_options o;
+  blr * h;
+  void * out = NULL;
+  size_t n = 0;
+  int rc;
+  blr_options_default(&o);
+  o.level = 2;  o.memory_mib = mib;  o.verify = 1;
+  if (!(h = blr_new(&o))) return -1;
+  rc = blr_encode(h, in[i].b, in[i].n, &out, &n);
+  if (peak) *peak = blr_peak(h);
+  if (!rc && !same(out, n, &arc[i])) rc = -2;
+  blr_release(out);  blr_free(h);
+  return rc;
+}
+
+static void t_caps(void) {
+  size_t i, peak;
+  int rc;
+  for (i = 0; i < N; i++) {
+    if (!arc[i].b) continue;
+    rc = enc_cap(i, 0, &peak);
+    CHECK(rc == BLR_OK, "%s: a verified encode without a cap (%d)", NAMES[i],
+          rc);
+    rc = enc_cap(i, (peak >> 20) + 1, NULL);
+    CHECK(rc == BLR_OK, "%s: a cap of the reported peak %lu holds a verified "
+          "encode (%d)", NAMES[i], (unsigned long) peak, rc);
+  }
+}
+
 static void t_stored(const char * data, const char * bin) {
   blr_options o;
   blr * h;
@@ -775,6 +805,7 @@ int main(void) {
   t_callbacks();
   t_errors();
   t_verify();
+  t_caps();
   t_meta();
   t_stored(data, bin && *bin ? bin : NULL);
   t_packets(bin && *bin ? bin : NULL);

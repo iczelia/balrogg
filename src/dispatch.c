@@ -281,6 +281,7 @@ static int mem_run(mjob * j) {
   sub.say = j->enc ? mem_quiet : o->say;  sub.sayc = o->sayc;
   sub.no_mmap = o->no_mmap;
   rc = blr_op_run(&sub, mem_body, j);
+  o->peak = MAX(o->peak, o->used + sub.peak);
   if (rc && !j->enc) {
     if (!o->msg[0]) strcpy(o->msg, sub.msg);
     if (sub.oom) o->oom = 1;
@@ -552,8 +553,14 @@ static int verify(const char * in, const char * out) {
   sub.say = o->say;  sub.sayc = o->sayc;  sub.no_mmap = o->no_mmap;
   sub.vf = vf;  sub.nvf = nv + 1;
   rc = blr_op_run(&sub, verify_body, &j);
+  o->peak = MAX(o->peak, o->used + sub.peak);
   blr_op_free(&sub);
   xfree(vf);
+  if (rc && sub.oom) {
+    if (!o->msg[0]) strcpy(o->msg, sub.msg);
+    o->oom = 1;
+    return rc;
+  }
   if (rc || j.crc != arc_sum_get() || (uint64_t) j.n != inlen) {
     blr_say("%s: verification failed: the archive does not decode to %s",
             out, in);
