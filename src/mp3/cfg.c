@@ -12,7 +12,7 @@
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
 
-enum { MP_NONE, MP_SYM, MP_Z };
+enum { MP_NONE, MP_Z = 3, MP_SYM = 5 };
 
 typedef struct { u8 eng;  u32 cls; } mp_cfg;
 

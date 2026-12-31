@@ -18,8 +18,6 @@
 #include "mp3/z.h"
 #include "mp3/l12m.h"
 
-enum { MPE_STORE, MPE_Z = 3, MPE_SYM = 5 };
-
 #define MP_WIN  ((sz) 1 << 21)
 #define MP_LOOK ((sz) 1 << 17)
 sz mp3_window = MP_WIN;
@@ -1511,13 +1509,6 @@ static mseg * segments(const u8 * b, sz n, sz lim, u8 * t, sz * nseg,
 static sz put_head(u8 * h, int eng, int cfg, u64 n) {
   return arc_head_put(h, ARC_KMP3, eng, cfg, n, arc_sum_get());
 }
-static void store(blr_file * fi, blr_file * fo) {
-  u8 h[ARC_HDRMAX];
-  sz hl = put_head(h, MPE_STORE, 0, (u64) fi->len);
-  bf_resize(fo, 0);
-  bf_write(fo, 0, h, hl);
-  bf_copy(fo, fi, 0, fi->len);
-}
 
 static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   sz win = mp3_window && mp3_window < MP_WIN ? mp3_window : MP_WIN;
@@ -1530,7 +1521,7 @@ static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   ci.f = fi;  ci.at = 0;  co.f = fo;  co.at = 0;
   mp_prepare(0);
   fz_init(&z, 0, n0, (int) (CFGS[cfg - MP_CFG0].cls & 1));
-  hl = put_head(h, MPE_SYM, cfg - MP_CFG0, 0);
+  hl = put_head(h, MP_SYM, cfg - MP_CFG0, 0);
   cput(&co, h, hl);
   for (;;) {
     sz ns, used, i, tl, cl, rl;
@@ -1571,10 +1562,9 @@ static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   fz_free(&z);
   xfree(b);  xfree(t);
   FATAL_UNLESS(n == n0, "%s changed while read", in);
-  hl = put_head(h, MPE_SYM, cfg - MP_CFG0, n);
+  hl = put_head(h, MP_SYM, cfg - MP_CFG0, n);
   bf_write(fo, 0, h, hl);
-  if (fo->len >= hl + n) store(fi, fo);
-  return BLR_EXIT_OK;
+  return fo->len >= hl + n;
 }
 
 static int pack_z(blr_file * fi, blr_file * fo, const char * in,
@@ -1583,12 +1573,11 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
   sz len = fi->len, hl;
   int rc;
   if (len > INT32_MAX) return pack_sym(fi, fo, in, MP_BIG);
-  hl = put_head(h, MPE_Z, cfg - MP_CFG0, (u64) len);
+  hl = put_head(h, MP_Z, cfg - MP_CFG0, (u64) len);
   bf_write(fo, 0, h, hl);
   rc = mp3z_pack_stream(fi, fo, (long) hl, CFGS[cfg - MP_CFG0].cls);
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
-  if (rc || fo->len >= hl + len) store(fi, fo);
-  return BLR_EXIT_OK;
+  return rc || fo->len >= hl + len;
 }
 
 int mp3_pack(const char * in, const char * out, int cfg) {
@@ -1598,8 +1587,9 @@ int mp3_pack(const char * in, const char * out, int cfg) {
   fi = bf_open(in, 0);  fo = bf_open(out, 1);
   r = CFGS[cfg - MP_CFG0].eng == MP_Z ? pack_z(fi, fo, in, out, cfg)
                                       : pack_sym(fi, fo, in, cfg);
+  if (r) bf_resize(fo, 0);
   bf_close(fo);  bf_close(fi);
-  return r;
+  return r ? arc_store(in, out) : BLR_EXIT_OK;
 }
 
 static void unpack_z(blr_file * fi, blr_file * fo, const char * in,
@@ -1676,25 +1666,15 @@ int mp3_unpack(const char * in, const char * out) {
   u8 h[ARC_HDRMAX];
   arc_head a;
   bf_read(fi, 0, h, MIN(fi->len, sizeof h));
-  if (arc_head_get(h, MIN(fi->len, sizeof h), &a) || a.kind != ARC_KMP3)
+  if (arc_head_get(h, MIN(fi->len, sizeof h), &a) ||
+      (a.kind != ARC_KMP3 && a.kind != ARC_KSTORE))
     FATAL("%s: not an MP3 archive", in);
-  if (a.a == MPE_STORE) {
-    FATAL_UNLESS(!a.b, "%s: unknown MP3 configuration %d", in, a.b);
-    FATAL_UNLESS((u64) (fi->len - a.len) == a.size,
-                 "%s: stored length mismatch", in);
-    fo = bf_open(out, 1);
-    bf_copy(fo, fi, a.len, (sz) a.size);
-  } else if (a.a == MPE_Z) {
-    FATAL_UNLESS(a.b < NCFG && CFGS[a.b].eng == MP_Z,
-                 "%s: unknown MP3 configuration %d", in, a.b);
-    fo = bf_open(out, 1);
-    unpack_z(fi, fo, in, out, &a);
-  } else {
-    FATAL_UNLESS(a.a == MPE_SYM && a.b < NCFG && CFGS[a.b].eng == MP_SYM,
-                 "%s: unknown MP3 engine %d/%d", in, a.a, a.b);
-    fo = bf_open(out, 1);
-    unpack_sym(fi, fo, in, &a);
-  }
+  if (a.kind == ARC_KSTORE) { bf_close(fi);  return arc_unstore(in, out); }
+  FATAL_UNLESS(a.a && a.b < NCFG && CFGS[a.b].eng == a.a,
+               "%s: unknown MP3 engine %d/%d", in, a.a, a.b);
+  fo = bf_open(out, 1);
+  if (a.a == MP_Z) unpack_z(fi, fo, in, out, &a);
+  else unpack_sym(fi, fo, in, &a);
   bf_close(fo);  bf_close(fi);
   return BLR_EXIT_OK;
 }
