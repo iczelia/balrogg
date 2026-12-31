@@ -277,7 +277,6 @@ enum {
 #define VB_TX_ACM  0x10
 #define VB_TX_H2   0x20
 #define VB_TX_APMS 0x40
-#define VB_TX_ACML 0x80
 
 #define VB_T2_RULE 0x40
 

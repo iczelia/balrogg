@@ -26,8 +26,6 @@
 #define MMS_HB 15
 #define MM_MIN 8
 
-#define VLITE_CX 0x12004028CULL
-
 enum {
   D_MODE, D_WIN, D_USED, D_Y01, D_FCLS, D_FVAL, D_RCLS, D_RZ, D_RSG, D_RMG,
   D_HDR, D_HBIT, D_N
@@ -68,8 +66,6 @@ typedef vba_lsq lsq;
 
 struct vba {
   acm * q;
-  int lite;
-  uint64_t cxm;
   frame f[7];
   int ci, pi[2], p2[2], p3[2], lastbf, bf, pm[2], nch;
   i32 avf[2][NCH][NBIN], avs[2][NCH][NBIN];
@@ -89,8 +85,6 @@ struct vba {
 #define PRV3(m) (&(m)->f[(m)->p3[(m)->bf]])
 #define LST(m) (&(m)->f[(m)->pi[(m)->lastbf < 0 ? 0 : (m)->lastbf]])
 #define CX(h) (d->cx[d->ncx++] = (acm_h) (h))
-#define CXON(k) (m->cxm >> (k) & 1)
-#define CXK(k, h) do { if (cur_ >> (k) & 1) CX(h); } while (0)
 
 static int lq(int64_t x, int64_t del, int lim) {
   static const int K[7] = { 1, 3, 5, 9, 17, 33, 65 };
@@ -112,7 +106,6 @@ static void sel_all(acm_dec * d, acm_h a, acm_h b, acm_h c, acm_h e, acm_h f,
 vba * vba_new(int prof) {
   vba * m = xmalloc(sizeof *m);
   memset(m, 0, sizeof *m);
-  m->lite = prof == ACM_VLITE;  m->cxm = m->lite ? VLITE_CX : ~(uint64_t) 0;
   m->q = acm_new(prof);
   m->mmhb = prof & ACM_SMALL ? MMS_HB : MM_HB;
   m->mmk = (prof & ACM_SMALL ? 1u << MMS_LB : MM_N) - 1;
@@ -773,50 +766,6 @@ static void mm_put(vba * m, int d) {
   }
 }
 
-#define DIGIT_CX(cur) do { \
-  uint64_t cur_ = (cur); \
-  if (!cur_) break; \
-  CXK(0, PH3(0x4000, bs, k));                                                  \
-  CXK(1, PH4(0x4002, bs, d1, d2));                                             \
-  CXK(2, PH3(0x4003, bs, dx));                                                 \
-  CXK(3, PH4(0x4005, bs, qa, dp));                                             \
-  CXK(4, PH5(0x4007, bs, qr, qrl, qrr));                                       \
-  CXK(5, PH3(0x4008, bs, fl >> 2));                                            \
-  CXK(6, PH4(0x400A, bs, cls, jp));                                            \
-  CXK(7, PH3(0x400B, bs, c));                                                  \
-  CXK(8, PH4(0x400C, bs, c, pd));                                              \
-  CXK(9, PH4(0x400D, bs, en, MIN(*nnz, 7)));                                   \
-  CXK(10, PH4(0x400E, bs, k, pre));                                            \
-  CXK(11, PH4(0x4012, bs, mexp, mlq));                                         \
-  CXK(12, PH5(0x4013, bs, qa, qr, fl >> 4));                                   \
-  CXK(13, PH6(0x4014, bs, d1, d2, d3, d4));                                    \
-  CXK(14, PH4(0x4015, bs, qr, dx));                                            \
-  CXK(15, PH4(0x4016, bs, qx, d1));                                            \
-  CXK(16, PH4(0x4018, bs, qr, q2));                                            \
-  CXK(17, PH5(0x4019, bs, qa, qp1, qn1));                                      \
-  CXK(18, PH4(0x401A, bs, pe, qx));                                            \
-  CXK(19, PH4(0x401B, bs, c, qs));                                             \
-  if (m->cxm >> 20 & 3) {                                                      \
-    int qvs = lq(m->avs[m->bf][ch][c], del, 6),                                \
-        qvf = lq(m->avf[m->bf][ch][c], del, 6);                                \
-    CXK(20, PH4(0x401C, bs, qvs, qvf));                                        \
-    CXK(21, PH5(0x401D, bs, qvs, qr, d1));                                     \
-  }                                                                            \
-  CXK(22, PH4(0x401E, bs, cls, nbc));                                          \
-  CXK(23, PH3(0x401F, bs, qt));                                                \
-  CXK(24, PH4(0x4020, bs, qt, qr));                                            \
-  CXK(25, PH5(0x4021, bs, c & 1, qr, q2));                                     \
-  CXK(26, PH5(0x4022, bs, c, s1, s2));                                         \
-  CXK(27, PH4(0x4023, bs, qtr, g));                                            \
-  CXK(28, PH5(0x4024, bs, ql1, qt, qr1));                                      \
-  CXK(29, PH4(0x4025, bs, qtr, e1));                                           \
-  CXK(30, PH4(0x4028, bs, qf, g));                                             \
-  CXK(31, PH5(0x4029, bs, qf, k, pre));                                        \
-  CXK(32, PH4(0x402A, bs, qf, ex));                                            \
-} while (0)
-
-#define RULE_CX() CX(PH4(0x4031, bs, cls, rs))
-
 u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
               u32 pass, int cls, int rch, u32 c, u32 jp, u32 * nnz, int nbc,
               vb_rule * rp) {
@@ -828,7 +777,7 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
   int dd[VB_MAXNV], pidx = pass < 2 ? (int) pass : 2, och = rch ^ 1,
       ch = rch < NCH ? rch : NCH - 1;
   int d1, d2, d3, d4, dx, dp, pd, qa, qr, qrl, qrr, fl, en, mexp, mlq, qx, qs,
-      q2, qp1, qn1, pe;
+      q2, qp1, qn1, pe, qvs, qvf;
   int qt = 9, qtr = 9, qf = 99, g = 9, ql1 = 9, qr1 = 9, e1 = 9, ex = 9, s1, s2,
       gok = 0, target = -999, dv, mag, sgn, nz;
   int64_t del = B->del, acc, gmu = 0, gsd = 1, xh;
@@ -843,8 +792,8 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
     if (enc && i == idx) target = dd[i]);
   d1 = c >= 1 ? F->dg[pidx][ch][c - 1] : 0;
   d2 = c >= 2 ? F->dg[pidx][ch][c - 2] : 0;
-  d3 = c >= 3 && CXON(13) ? F->dg[pidx][ch][c - 3] : 0;
-  d4 = c >= 4 && CXON(13) ? F->dg[pidx][ch][c - 4] : 0;
+  d3 = c >= 3 ? F->dg[pidx][ch][c - 3] : 0;
+  d4 = c >= 4 ? F->dg[pidx][ch][c - 4] : 0;
   dx = F->dg[pidx][och][c];
   dp = pass > 0 ? F->dg[MIN(pass - 1, 2)][ch][c] : 9;
   acc = F->rec[ch][c];
@@ -852,22 +801,20 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
   qa = pass > 0 ? lq(acc, del, 6) : 9;
   pd = P->valid && (int) c < P->n ? P->dg[pidx][ch][c] : 9;
   qr = P->valid && (int) c < P->n ? lq(P->rec[ch][c], del, 6) : 9;
-  qrl = CXON(4) && P->valid && c >= 1 && (int) c - 1 < P->n
+  qrl = P->valid && c >= 1 && (int) c - 1 < P->n
       ? lq(P->rec[ch][c - 1], del, 4) : 9;
-  qrr = CXON(4) && P->valid && (int) c + 1 < P->n
-      ? lq(P->rec[ch][c + 1], del, 4) : 9;
+  qrr = P->valid && (int) c + 1 < P->n ? lq(P->rec[ch][c + 1], del, 4) : 9;
   fl = F->flo[ch][c];
   en = ABS(d1) + ABS(d2) + ABS(dx);
   en = MIN(en, 7);
   mexp = m->mml ? m->mmb[m->mmp & m->mmk] : 99;
   mlq = m->mml == 0 ? 0 : m->mml < 16 ? 1 : m->mml < 32 ? 2 : 3;
   qx = lq(F->rec[och][c], del, 6);
-  qs = m->cxm >> 19 & 1 && P->valid && (int) c < P->n
+  qs = P->valid && (int) c < P->n
      ? lq(vb_rat(P->rec[ch][c], P->flo[ch][c] - fl), del, 6) : 9;
-  q2 = (CXON(16) || CXON(25) || CXON(26)) && P2->valid && (int) c < P2->n
-     ? lq(P2->rec[ch][c], del, 6) : 9;
-  qp1 = CXON(17) && c >= 1 ? lq(F->rec[ch][c - 1], del, 4) : 9;
-  qn1 = CXON(17) && (int) c + 1 < F->n ? lq(F->rec[ch][c + 1], del, 4) : 9;
+  q2 = P2->valid && (int) c < P2->n ? lq(P2->rec[ch][c], del, 6) : 9;
+  qp1 = c >= 1 ? lq(F->rec[ch][c - 1], del, 4) : 9;
+  qn1 = (int) c + 1 < F->n ? lq(F->rec[ch][c + 1], del, 4) : 9;
   if (P->valid) {
     int lo = c >= 2 ? (int) c - 2 : 0, hi = (int) c + 2, j;
     int64_t se = 0;
@@ -893,26 +840,37 @@ u32 vba_digit(vba * m, vb_book * b, u32 k, u32 pre, u32 idx, int enc,
     if (predr(m, ch, (int) c - 1, &xh)) {
       ql1 = lq(xh, del, 4);  e1 = lq(F->rec[ch][c - 1] - xh, del, 4);
     }
-    if (m->cxm >> 28 & 1 && predr(m, ch, (int) c + 1, &xh))
-      qr1 = lq(xh, del, 4);
+    if (predr(m, ch, (int) c + 1, &xh)) qr1 = lq(xh, del, 4);
   }
   if (predr(m, och, (int) c, &xh)) ex = lq(F->rec[och][c] - xh, del, 4);
+  qvs = lq(m->avs[m->bf][ch][c], del, 6);
+  qvf = lq(m->avf[m->bf][ch][c], del, 6);
   d->ncx = 0;
-  DIGIT_CX(m->cxm);
-  if (rs) RULE_CX();
+  CX(PH3(0x4000, bs, k));  CX(PH4(0x4002, bs, d1, d2));
+  CX(PH3(0x4003, bs, dx));  CX(PH4(0x4005, bs, qa, dp));
+  CX(PH5(0x4007, bs, qr, qrl, qrr));  CX(PH3(0x4008, bs, fl >> 2));
+  CX(PH4(0x400A, bs, cls, jp));  CX(PH3(0x400B, bs, c));
+  CX(PH4(0x400C, bs, c, pd));  CX(PH4(0x400D, bs, en, MIN(*nnz, 7)));
+  CX(PH4(0x400E, bs, k, pre));  CX(PH4(0x4012, bs, mexp, mlq));
+  CX(PH5(0x4013, bs, qa, qr, fl >> 4));  CX(PH6(0x4014, bs, d1, d2, d3, d4));
+  CX(PH4(0x4015, bs, qr, dx));  CX(PH4(0x4016, bs, qx, d1));
+  CX(PH4(0x4018, bs, qr, q2));  CX(PH5(0x4019, bs, qa, qp1, qn1));
+  CX(PH4(0x401A, bs, pe, qx));  CX(PH4(0x401B, bs, c, qs));
+  CX(PH4(0x401C, bs, qvs, qvf));  CX(PH5(0x401D, bs, qvs, qr, d1));
+  CX(PH4(0x401E, bs, cls, nbc));  CX(PH3(0x401F, bs, qt));
+  CX(PH4(0x4020, bs, qt, qr));  CX(PH5(0x4021, bs, c & 1, qr, q2));
+  CX(PH5(0x4022, bs, c, s1, s2));  CX(PH4(0x4023, bs, qtr, g));
+  CX(PH5(0x4024, bs, ql1, qt, qr1));  CX(PH4(0x4025, bs, qtr, e1));
+  CX(PH4(0x4028, bs, qf, g));  CX(PH5(0x4029, bs, qf, k, pre));
+  CX(PH4(0x402A, bs, qf, ex));
+  if (rs) CX(PH4(0x4031, bs, cls, rs));
   nzc = d->ncx;
-  if (m->lite) {
-    d->sel[0] = PH2(1, bs);  d->sel[1] = d->sel[7] = PH3(9, qf, g);
-    d->xon = 0;
-  } else {
-    sel_all(d, PH2(1, bs), PH3(2, pass, cls), PH2(3, qr),
-            PH3(4, vb_sq(d1, 3), vb_sq(dx, 3)), PH2(5, fl >> 4),
-            PH3(6, qa, vb_sq(dp, 3)), PH3(7, mexp, mlq));
-    d->sel[7] = PH3(9, qf, g);
-    if (rs) { d->sel[0] = PH3(1, bs, rs);  d->sel[1] = PH4(2, pass, cls, rs); }
-  }
-  d->apm[0] = rs && !m->lite ? PH5(0x44, bs, pd, d1, rs)
-                             : PH4(0x40, bs, pd, d1);
+  sel_all(d, PH2(1, bs), PH3(2, pass, cls), PH2(3, qr),
+          PH3(4, vb_sq(d1, 3), vb_sq(dx, 3)), PH2(5, fl >> 4),
+          PH3(6, qa, vb_sq(dp, 3)), PH3(7, mexp, mlq));
+  d->sel[7] = PH3(9, qf, g);
+  if (rs) { d->sel[0] = PH3(1, bs, rs);  d->sel[1] = PH4(2, pass, cls, rs); }
+  d->apm[0] = rs ? PH5(0x44, bs, pd, d1, rs) : PH4(0x40, bs, pd, d1);
   d->apm[1] = PH3(0x41, qa, qr);  d->apm[2] = PH3(0x42, bs, c);
   ms[0] = ms[1] = ms[2] = 0;
   Fi(nv, ms[dd[i] < 0 ? 0 : dd[i] > 0 ? 2 : 1] += wm[i]);
