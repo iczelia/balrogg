@@ -21,6 +21,7 @@
 int opus_nconfig(void);
 int opus_config_id(int i);
 int opus_config_acm(int n);
+int opus_config_arcs(int n);
 enum { OC_SILK, OC_LM0, OC_NARROW, OC_MONO, OC_LOW, OC_HIGH, OC_LM0H, OC_N };
 int opus_level_cfg(int level, int cls, sz len);
 int opus_classify(const char * in);

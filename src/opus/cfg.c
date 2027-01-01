@@ -104,6 +104,11 @@ static const ocfg * om_cfg(int n) {
 
 int opus_config_acm(int n) { const ocfg * c = om_cfg(n);  return c && c->acm == OA_ACM; }
 
+int opus_config_arcs(int n) {
+  const ocfg * c = om_cfg(n);
+  return c ? 1 + (c->oz != 0) : 0;
+}
+
 #define OM_SMALL 65536
 
 static const short OLEV[2][BLR_NLEV][OC_N] = { {
