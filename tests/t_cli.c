@@ -2883,14 +2883,14 @@ static void t_matroska_long(void) {
 void xt_run_cli(void) {
   static const xt_unit T[] = {
     { t_options, 1 }, { t_verbs, 1 }, { t_batch, 1 }, { t_safe_output, 1 },
-    { t_damaged, 1 }, { t_mp3_damaged, 5 }, { t_checksum, 2 },
+    { t_damaged, 1 }, { t_mp3_damaged, 10 }, { t_checksum, 3 },
     { t_mp3_leftovers, 1 }, { t_constructed, 1 }, { t_recorded_length, 1 },
-    { t_cut_links, 1 }, { t_odd_pages, 2 }, { t_leading, 2 },
-    { t_cut_packets, 8 }, { t_mux, 1 }, { t_mixed, 33 }, { t_special, 1 },
-    { t_stored, 1 }, { t_details, 1 }, { t_packet_edges, 3 }, { t_progress, 1 },
-    { t_archive_version, 1 }, { t_codec_choices, 4 }, { t_opus_lengths, 27 },
-    { t_repeat, 3 }, { t_levels, 29 }, { t_verify, 1 }, { t_matroska, 3 },
-    { t_matroska_long, 2 }, { t_wwise, 20 }
+    { t_cut_links, 1 }, { t_odd_pages, 1 }, { t_leading, 1 },
+    { t_cut_packets, 8 }, { t_mux, 2 }, { t_mixed, 38 }, { t_special, 1 },
+    { t_stored, 1 }, { t_details, 1 }, { t_packet_edges, 5 }, { t_progress, 1 },
+    { t_archive_version, 1 }, { t_codec_choices, 5 }, { t_opus_lengths, 8 },
+    { t_repeat, 33 }, { t_levels, 30 }, { t_verify, 1 }, { t_matroska, 3 },
+    { t_matroska_long, 2 }, { t_wwise, 19 }
   };
   if (!xt_can_run("cli")) return;
   if (!xt_binary || !xt_data) {

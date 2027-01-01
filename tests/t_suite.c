@@ -56,9 +56,9 @@ int main(int argc, char ** argv) {
   }
   if (xt_mine(2)) xt_run_comments();
   if (xt_mine(5)) xt_run_unit();
-  if (xt_mine(34)) xt_run_layers();
+  if (xt_mine(36)) xt_run_layers();
   xt_run_files();
-  if (xt_mine(19)) xt_run_setups();
+  if (xt_mine(22)) xt_run_setups();
   xt_run_cli();
   if (xt_mine(3)) xt_run_regress();
   if (xt_mine(14)) xt_run_golden();

@@ -1152,13 +1152,13 @@ static void t_l12_cmd(void) {
 
 void xt_run_files(void) {
   static const xt_unit T[] = {
-    { t_vorbis, 1 }, { t_opus, 2 }, { t_opus_chain, 1 }, { t_no_eos, 1 },
-    { t_acm, 3 }, { t_configs, 17 }, { t_smaller, 8 }, { t_classes, 1 },
+    { t_vorbis, 1 }, { t_opus, 1 }, { t_opus_chain, 1 }, { t_no_eos, 1 },
+    { t_acm, 2 }, { t_configs, 12 }, { t_smaller, 11 }, { t_classes, 1 },
     { t_mp3, 5 }, { t_mp3_damage, 2 }, { t_mp3_short_frames, 1 },
     { t_mp3_reservoir, 1 }, { t_mp3_cut_start, 1 }, { t_mp3_windows, 1 },
-    { t_l12, 16 }, { t_l12_state, 1 }, { t_l12_damage, 4 }, { t_l12_cmd, 1 },
-    { t_flac, 4 }, { t_flac_damage, 1 }, { t_speex, 4 }, { t_speex_same, 1 },
-    { t_speex_packets, 1 }, { t_theora, 8 }, { t_theora_damage, 7 },
+    { t_l12, 17 }, { t_l12_state, 1 }, { t_l12_damage, 4 }, { t_l12_cmd, 1 },
+    { t_flac, 5 }, { t_flac_damage, 1 }, { t_speex, 5 }, { t_speex_same, 1 },
+    { t_speex_packets, 1 }, { t_theora, 7 }, { t_theora_damage, 7 },
     { t_theora_archives, 3 }, { t_theora_splits, 1 }, { t_theora_nested, 1 }
   };
   xt_run_units(T, ARRAY_LEN(T));
