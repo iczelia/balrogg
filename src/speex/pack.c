@@ -14,6 +14,7 @@
 
 #include "speex/sx.h"
 #include "fmt/cmt.h"
+#include "fmt/rep.h"
 #include "sys/file.h"
 
 #define SP_HEAD    80
@@ -38,6 +39,7 @@ typedef struct {
   rc_enc * e;
   rc_dec * d;
   sx_ctx sx;
+  rep_ctx * rp;
   ogg_hdr h;
   u16 p[SC_N];
   int kind, nhdr, w;
@@ -132,13 +134,17 @@ static void sp_comment(sp_ctx * c, u8 * b, sz n) {
 static sz sp_packet(sp_ctx * c, u8 * b, sz n, int free_len) {
   sz i;
   if (c->w >= c->nhdr) {
-    if (!c->d) sx_enc(&c->sx, c->e, b, n);
-    else {
-      sz got = sx_dec(&c->sx, c->d, b, n);
-      FATAL_UNLESS(free_len || got == n, "%s: invalid Speex packet length", c->in);
-      n = got;
+    sz got = n;
+    if (!c->d) {
+      if (!c->rp || !rep_enc(c->rp, b, n)) sx_enc(&c->sx, c->e, b, n);
+      return n;
     }
-    return n;
+    if (!c->rp || !rep_dec(c->rp, b, n, &got)) {
+      got = sx_dec(&c->sx, c->d, b, n);
+      if (c->rp) rep_put(c->rp, b, got);
+    }
+    FATAL_UNLESS(free_len || got == n, "%s: invalid Speex packet length", c->in);
+    return got;
   }
   if (!c->w) sp_head(c, b, n);
   else if (c->w == 1) sp_comment(c, b, n);
@@ -154,7 +160,7 @@ static void sp_link(sp_ctx * c) {
 
 static void sp_open(sp_ctx * c, rc_enc * e, rc_dec * d, int cfg,
                     const char * in) {
-  c->e = e;  c->d = d;  c->kind = 0;  c->in = in;
+  c->e = e;  c->d = d;  c->kind = 0;  c->in = in;  c->rp = NULL;
   mdl_adapt();
   FATAL_UNLESS(sx_init(&c->sx, cfg), "%s: no Speex configuration %d", in, cfg);
   ogg_hdr_init(&c->h);
@@ -162,17 +168,22 @@ static void sp_open(sp_ctx * c, rc_enc * e, rc_dec * d, int cfg,
   sp_link(c);  sp_params(c, NULL, 0);
 }
 
-static void sp_close(sp_ctx * c) { sx_free(&c->sx);  ogg_hdr_free(&c->h); }
+static void sp_close(sp_ctx * c) {
+  sx_free(&c->sx);  ogg_hdr_free(&c->h);  rep_free(c->rp);
+}
 
-static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
+static int enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
   sp_ctx * c = xmalloc(sizeof *c);
-  rc_enc e;
+  rc_enc e, er;
   u8 * page = xmalloc(OGG_MAXPAGE), * next = xmalloc(OGG_MAXPAGE), * jb = NULL,
      df[OGG_MAXSEG];
   sz at = 0, jc = 0;
-  int cont = 0, j;
+  int cont = 0, j, ns;
   rc_enc_file(&e, arc_newstream(a));
   sp_open(c, &e, NULL, cfg, in);
+  if (rep_worth(f, 2, NULL)) {
+    rc_enc_file(&er, arc_newstream(a));  c->rp = rep_new(&er, NULL);
+  }
   while (at < f->len) {
     ogg_page p;
     const sz got = ogg_read(f, at, &p, page);
@@ -222,20 +233,28 @@ static void enc_pages(blr_file * f, archive * a, int cfg, const char * in) {
   sp_page(c, SP_STOP);
   rc_enc_finish(&e);
   bf_dropcache(e.file);
-  rc_enc_free(&e);  sp_close(c);
+  rc_enc_free(&e);
+  ns = SP_STREAMS + (c->rp != NULL);
+  if (c->rp) { rc_enc_finish(&er);  bf_dropcache(er.file);  rc_enc_free(&er); }
+  sp_close(c);
   xfree(c);  xfree(page);  xfree(next);  xfree(jb);
+  return ns;
 }
 
-static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
+static void dec_pages(archive * a, sz s0, sz ns, int cfg, blr_file * o,
                       const char * in) {
   sp_ctx * c = xmalloc(sizeof *c);
-  rc_dec d;
+  rc_dec d, dr;
   u8 * page = xcalloc(OGG_MAXPAGE, 1), * body = page + OGG_HDRMIN + OGG_MAXSEG,
      * jb = NULL, df[OGG_MAXSEG];
   sz jc = 0, jn = 0, left = 0, dirty = 0;
   int cont = 0, j, k;
   rc_dec_file(&d, a->s[s0].file, a->s[s0].off, a->s[s0].len);
   sp_open(c, NULL, &d, cfg, in);
+  if (ns > SP_STREAMS) {
+    rc_dec_file(&dr, a->s[s0 + 1].file, a->s[s0 + 1].off, a->s[s0 + 1].len);
+    c->rp = rep_new(NULL, &dr);
+  }
   while ((k = sp_page(c, 0)) != SP_STOP) {
     ogg_page q;
     sz at = 0, n;
@@ -295,7 +314,12 @@ static void dec_pages(archive * a, sz s0, int cfg, blr_file * o,
   FATAL_UNLESS(!cont, "%s: a link ends inside a packet", in);
   FATAL_UNLESS(rc_dec_exact(&d), "%s: corrupt Speex archive", in);
   bf_dropcache(d.file);
-  rc_dec_free(&d);  sp_close(c);
+  rc_dec_free(&d);
+  if (c->rp) {
+    FATAL_UNLESS(rc_dec_exact(&dr), "%s: corrupt Speex archive", in);
+    rc_dec_free(&dr);
+  }
+  sp_close(c);
   xfree(c);  xfree(page);  xfree(jb);
 }
 
@@ -316,14 +340,14 @@ int spx_level_cfg(int level, sz len) {
 void spx_sec_enc(ogg_demux * d, int i, archive * a, int cfg, const char * in) {
   ogg_sec * q = d->sec + i;
   q->cfg = cfg - SPX_CFG0;
-  enc_pages(q->view, a, cfg, in);
-  q->narc = SP_STREAMS;
+  q->narc = (sz) enc_pages(q->view, a, cfg, in);
 }
 
 void spx_sec_dec(const ogg_sec * q, archive * a, sz first, blr_file * out,
                  const char * in) {
-  FATAL_UNLESS(q->narc == SP_STREAMS, "%s: invalid Speex section", in);
-  dec_pages(a, first, SPX_CFG0 + q->cfg, out, in);
+  FATAL_UNLESS(q->narc == SP_STREAMS || q->narc == SP_STREAMS + 1,
+               "%s: invalid Speex section", in);
+  dec_pages(a, first, q->narc, SPX_CFG0 + q->cfg, out, in);
 }
 
 void spx_pack(const char * in, const char * out, const ogg_cfgs * c) {
@@ -366,14 +390,15 @@ int spx_unpack(const char * in, const char * out) {
                  (sz) a.size);
   else ogg_ext_none(&x);
   own = a.n - gap - ext - ogg_sec_arcs(&x, a.n - gap - ext - SP_STREAMS);
-  FATAL_UNLESS(own == SP_STREAMS, "%s: invalid Speex archive", in);
+  FATAL_UNLESS(own == SP_STREAMS || own == SP_STREAMS + 1,
+               "%s: invalid Speex archive", in);
   o = bf_open(out, 1);
   dst = ogg_ext_place(&x, o, out, (sz) a.size,
                       gap ? a.s[a.n - 1 - ext].file : NULL,
                       gap ? a.s[a.n - 1 - ext].off : 0,
                       gap ? a.s[a.n - 1 - ext].len : 0);
   ogg_sec_run(&x, &a, own, 0, x.lead, dst, in);
-  dec_pages(&a, 0, SPX_CFG0 + a.cfg, dst, in);
+  dec_pages(&a, 0, own, SPX_CFG0 + a.cfg, dst, in);
   ogg_sec_run(&x, &a, own, x.lead + 1, x.nsec, dst, in);
   ogg_ext_finish(&x, o);
   FATAL_UNLESS(o->len == a.size, "%s: %lu bytes decoded, expected %lu", in,
