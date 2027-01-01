@@ -18,6 +18,7 @@
 #define CSMALL 3
 #define CSHORT 7
 #define SHORT 65536
+#define MID 131072
 
 static const u8 LEVELS[BLR_NLEV] = {
   0, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6
@@ -26,7 +27,7 @@ static const u8 LEVELS[BLR_NLEV] = {
 int flac_config(int cfg) { return fl_cfg_of(cfg - FLAC_CFG0) != NULL; }
 
 int flac_level_cfg(int level, sz len, sz top) {
-  int c = LEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
-  int k = top <= SHORT ? CSMALL : CTOP;
-  return FLAC_CFG0 + (c >= k && len <= SHORT ? CSHORT : c);
+  int c = LEVELS[CLAMP(level, 1, BLR_NLEV) - 1], s = top <= MID;
+  int k = s ? CSMALL : CTOP;
+  return FLAC_CFG0 + (c >= k && len <= (s ? MID : SHORT) ? CSHORT : c);
 }
