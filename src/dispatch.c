@@ -160,11 +160,6 @@ static int nest(int enc, const char * a, const char * b, const u8 * in, sz n,
   return r;
 }
 
-#define MKVP_EXT_LEN 17
-#define MKVP_MAX (ARC_HDRMAX + MKVP_EXT_LEN)
-#define MKVP_INNER 1
-#define MKVP_EXT 2
-
 static int piece_enc(blr_file * f, sz ps, sz pe, uint64_t delta,
                      const mkv_track * t, const mkv_pkt * pk, sz np,
                      int level, blr_file * out) {

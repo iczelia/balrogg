@@ -37,6 +37,19 @@ int blr_encode_piece(struct blr * h, const void * in, size_t n, uint64_t start,
 #define BLR_VERIFY 1
 #define BLR_OWNOUT 2
 
+#define MKVP_EXT_LEN 17
+#define MKVP_MAX (ARC_HDRMAX + MKVP_EXT_LEN)
+#define MKVP_INNER 1
+#define MKVP_EXT 2
+
+typedef struct {
+  int fmt, cfg, stored, scanned;
+  uint64_t in, out, enc, dec, pk, pg, room, frag, pmax;
+} blr_plan;
+const char * blr_fmt_name(int fmt);
+void blr_plan_enc(const char * in, int level, unsigned flags, blr_plan * p);
+int blr_plan_arc(const char * arc, const blr_plan * from, blr_plan * p);
+
 int blr_mem_enc(const u8 * in, sz n, int level, u8 * out, sz cap, sz * len);
 int blr_mem_dec(const u8 * in, sz n, u8 ** out, sz * len);
 int blr_code(int enc, const char * in, const char * out, int level,

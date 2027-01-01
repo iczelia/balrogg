@@ -65,7 +65,7 @@ BLR_FLAC = src/flac/flac.c src/flac/frame.c src/flac/side.c src/flac/model.c src
 BLR_THEORA = src/theora/theora.c src/theora/frame.c src/theora/pic.c \
   src/theora/model.c src/theora/code.c src/theora/known.c
 BLR_SPEEX = src/speex/frame.c src/speex/net.c src/speex/pack.c src/speex/tab.c src/speex/weight.c
-BLR_SOURCES = src/dispatch.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) \
+BLR_SOURCES = src/dispatch.c src/need.c $(BLR_SYS) $(BLR_CODER) $(BLR_FMT) $(BLR_VORBIS) $(BLR_OPUS) $(BLR_MP3) $(BLR_MOD) $(BLR_IT) \
   $(BLR_FLAC) $(BLR_THEORA) $(BLR_SPEEX) $(BLR_OPUS_PARSE)
 if BLR_IS_WINDOWS
 BLR_SOURCES += src/sys/win32.c
