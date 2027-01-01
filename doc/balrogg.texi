@@ -314,6 +314,10 @@ Opus mode supports channel mapping families 0, 1 and 255, with packets
 (including headers) up to 61,440 bytes.  Chained Opus, Vorbis and Speex
 files are supported.  Their links share the adaptive models.
 
+Vorbis, Opus and Speex packets that repeat an earlier packet of the same
+stream exactly are coded as references, if the stream has enough of them.
+This needs up to 6 MiB more memory.
+
 @section FLAC
 @cindex FLAC
 
