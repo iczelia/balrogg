@@ -822,18 +822,26 @@ static int verify(const char * in, const char * out) {
   return BLR_EXIT_OK;
 }
 
-static void spill(const char * t, const char * out) {
-  blr_file * f = bf_open(t, 0), * o = bf_open(out, 1);
-  bf_copy(o, f, 0, f->len);
-  bf_close(o);  bf_close(f);
+#define BLR_PIPE_NAME "(pipe output)"
+
+static void spill(const blr_vfile * v, const char * out) {
+  blr_file * o = bf_open(out, 1);
+  if (v->len) bf_write(o, 0, v->data, v->len);
+  bf_close(o);
 }
 
 int blr_code(int enc, const char * in, const char * out, int level,
              unsigned flags) {
-  const char * to = enc && bf_special(out) ? bf_temp() : out;
-  int rc;
-  if (!to)
-    FATAL_CODE(BLR_EXIT_IO, "cannot create a temporary file for %s", out);
+  blr_op * o = blr_cur_op;
+  blr_vfile * vf0 = o->vf;
+  int nv = o->nvf, pipe = enc && bf_special(out), rc;
+  const char * to = pipe ? BLR_PIPE_NAME : out;
+  if (pipe) {
+    blr_vfile * vf = xcalloc((sz) nv + 1, sizeof *vf);
+    if (nv) memcpy(vf, vf0, (sz) nv * sizeof *vf);
+    vf[nv].name = BLR_PIPE_NAME;  vf[nv].out = 1;
+    o->vf = vf;  o->nvf = nv + 1;
+  }
   bf_doom(out);
   if (flags & BLR_OWNOUT) bf_doom_made();
   arc_sum_set(0);
@@ -841,7 +849,11 @@ int blr_code(int enc, const char * in, const char * out, int level,
   if (!rc && enc) rc = store_larger(in, to);
   if (!rc && !enc) rc = check_sum(in, out);
   if (!rc && enc && flags & BLR_VERIFY) rc = verify(in, to);
-  if (!rc && to != out) spill(to, out);
+  if (!rc && pipe) spill(o->vf + nv, out);
+  if (pipe) {
+    xfree(o->vf[nv].buf);  xfree(o->vf);
+    o->vf = vf0;  o->nvf = nv;
+  }
   if (!rc && !enc) {
     arc_head h;
     arc_peek(in, &h);
