@@ -2,6 +2,8 @@ Release notes for balrogg. See the git log, or ChangeLog in a release package, f
 source-level changes.
 
 v1.10 (unreleased)
+- Chained Ogg files of over 64 Opus or Speex links, or of over 64 links cut
+  before their end, code every link. Links past the 64th were stored.
 
 v1.9 (01-01-2027)
 - Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
