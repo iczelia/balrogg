@@ -822,16 +822,26 @@ static int verify(const char * in, const char * out) {
   return BLR_EXIT_OK;
 }
 
+static void spill(const char * t, const char * out) {
+  blr_file * f = bf_open(t, 0), * o = bf_open(out, 1);
+  bf_copy(o, f, 0, f->len);
+  bf_close(o);  bf_close(f);
+}
+
 int blr_code(int enc, const char * in, const char * out, int level,
              unsigned flags) {
+  const char * to = enc && bf_special(out) ? bf_temp() : out;
   int rc;
+  if (!to)
+    FATAL_CODE(BLR_EXIT_IO, "cannot create a temporary file for %s", out);
   bf_doom(out);
   if (flags & BLR_OWNOUT) bf_doom_made();
   arc_sum_set(0);
-  rc = enc ? pack(in, out, level) : unpack(in, out);
-  if (!rc && enc) rc = store_larger(in, out);
+  rc = enc ? pack(in, to, level) : unpack(in, out);
+  if (!rc && enc) rc = store_larger(in, to);
   if (!rc && !enc) rc = check_sum(in, out);
-  if (!rc && enc && flags & BLR_VERIFY) rc = verify(in, out);
+  if (!rc && enc && flags & BLR_VERIFY) rc = verify(in, to);
+  if (!rc && to != out) spill(to, out);
   if (!rc && !enc) {
     arc_head h;
     arc_peek(in, &h);
