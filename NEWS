@@ -12,6 +12,8 @@ v1.10 (unreleased)
   loops and digital silence, are coded as short references.
 - --verbose prints the memory estimates, the peak memory, the time, the speed
   and the time left for each file.
+- Vorbis, Opus, Speex and FLAC files of 64 KiB and up, and MOD files at -9,
+  have new level choices. Many levels give smaller files, -16 above all.
 
 v1.9 (31-12-2026)
 - Archives of v1.8 cannot be read.
