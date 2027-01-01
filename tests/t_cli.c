@@ -66,6 +66,10 @@ static const struct regression {
   { "o05-one-stream-three-channels.opus", "-1", BLR_EXIT_OK, NULL },
   { "o05-one-stream-three-channels.opus", "-17", BLR_EXIT_OK, NULL },
   { "o06-ambisonics-family-3.opus", "-8", BLR_EXIT_OK, NULL },
+  { "o07-chain-of-66-links.opus", "-1", BLR_EXIT_OK, NULL },
+  { "o07-chain-of-66-links.opus", "-17", BLR_EXIT_OK, NULL },
+  { "o08-mixed-chain.ogg", "-1", BLR_EXIT_OK, NULL },
+  { "o08-mixed-chain.ogg", "-17", BLR_EXIT_OK, NULL },
   { "m01-raw-lsf-preflag.mp3", "-4", BLR_EXIT_OK, NULL },
   { "m01-raw-lsf-preflag.mp3", "-10", BLR_EXIT_OK, NULL },
   { "m01-raw-lsf-preflag.mp3", "-3", BLR_EXIT_OK, NULL },
@@ -2313,6 +2317,84 @@ static void t_mixed(void) {
   xt_unlink(in);
 }
 
+static void clear_eos(u8 * b, sz n) {
+  sz at = 0, got;
+  ogg_page p;
+  while (at < n && (got = ogg_parse(&p, b + at, n - at)) != 0) {
+    b[at + 5] = (u8) (b[at + 5] & ~4);  ogg_crc_set(b + at, got);  at += got;
+  }
+}
+
+static void by_seq(obuf * o, const u8 * b, sz n) {
+  sz at, got;
+  u32 s;
+  int more = 1;
+  ogg_page p;
+  for (s = 0; more; s++)
+    for (more = 0, at = 0; at < n && (got = ogg_parse(&p, b + at, n - at));
+         at += got) {
+      if (p.seq == s) ob_put(o, b + at, got);
+      more |= p.seq > s;
+    }
+}
+
+static void t_chains(void) {
+  const char * in = xt_tmp("chain.ogg");
+  const char * lf = "o07-chain-of-66-links.opus", * mf = "o08-mixed-chain.ogg";
+  sz nl, nm, nf;
+  u8 * l, * m, * f;
+  obuf o;
+  int k;
+  xt_section_begin("cli long and mixed chains");
+  if (!xt_regress) {
+    CHECK(0, "BLR_TEST_REGRESS must be set");  return;
+  }
+  l = slurp(xt_fixture(xt_regress, lf), &nl);
+  m = slurp(xt_fixture(xt_regress, mf), &nm);
+  f = slurp(xt_fixture(xt_data, "mono_ff.oga"), &nf);
+  k = rt_kind(xt_fixture(xt_regress, lf), "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_FOPUS && !(k & (ARC_FGAPS | ARC_FEXT)),
+        "a chain of 66 Opus links codes every link: kind %d", k);
+  k = rt_kind(xt_fixture(xt_regress, mf), "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && !(k & ARC_FGAPS),
+        "a chain of Vorbis, Opus and Speex links codes every link: kind %d",
+        k);
+
+  o.b = NULL;  o.n = o.cap = 0;
+  ob_put(&o, l, nl);  ob_put(&o, m, nm);
+  xt_spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && !(k & ARC_FGAPS),
+        "a chain of 72 links of three codecs codes every link: kind %d", k);
+  ob_put(&o, f, nf);
+  xt_spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FGAPS,
+        "a FLAC link after them is stored: kind %d", k);
+  o.n = 0;
+  ob_put(&o, f, nf);  ob_put(&o, m, nm);
+  xt_spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(k >= 0 && k >> 8 == ARC_KFLAC,
+        "a mixed chain after a FLAC link round-trips: kind %d", k);
+
+  o.n = 0;
+  by_seq(&o, l, nl);
+  xt_spew(in, o.b, o.n);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_FOPUS && k & ARC_FEXT && k & ARC_FGAPS,
+        "66 Opus streams at once round-trip with the excess stored: kind %d",
+        k);
+  clear_eos(l, nl);
+  xt_spew(in, l, nl);
+  k = rt_kind(in, "-4", NULL);
+  CHECK(K_OGG(k) && k & ARC_FOPUS && !(k & ARC_FGAPS),
+        "a chain of 66 Opus links without end pages codes every link: "
+        "kind %d", k);
+  xfree(o.b);  xfree(l);  xfree(m);  xfree(f);
+  xt_unlink(in);
+}
+
 static void t_mux(void) {
   const char * in = xt_tmp("mux.ogg");
   sz na, nb, nt, nx, ny, at[257];
@@ -2931,11 +3013,12 @@ void xt_run_cli(void) {
     { t_damaged, 1 }, { t_mp3_damaged, 10 }, { t_checksum, 3 },
     { t_mp3_leftovers, 1 }, { t_constructed, 1 }, { t_recorded_length, 1 },
     { t_cut_links, 1 }, { t_odd_pages, 1 }, { t_leading, 1 },
-    { t_cut_packets, 8 }, { t_mux, 2 }, { t_mixed, 38 }, { t_special, 1 },
-    { t_stored, 1 }, { t_details, 1 }, { t_packet_edges, 5 }, { t_progress, 1 },
-    { t_archive_version, 1 }, { t_codec_choices, 5 }, { t_opus_lengths, 8 },
-    { t_repeat, 33 }, { t_levels, 30 }, { t_verify, 1 }, { t_verbose, 5 },
-    { t_matroska, 3 }, { t_matroska_long, 2 }, { t_wwise, 19 }
+    { t_cut_packets, 8 }, { t_mux, 2 }, { t_mixed, 38 }, { t_chains, 3 },
+    { t_special, 1 }, { t_stored, 1 }, { t_details, 1 }, { t_packet_edges, 5 },
+    { t_progress, 1 }, { t_archive_version, 1 }, { t_codec_choices, 5 },
+    { t_opus_lengths, 8 }, { t_repeat, 33 }, { t_levels, 30 }, { t_verify, 1 },
+    { t_verbose, 5 }, { t_matroska, 3 }, { t_matroska_long, 2 },
+    { t_wwise, 19 }
   };
   if (!xt_can_run("cli")) return;
   if (!xt_binary || !xt_data) {
