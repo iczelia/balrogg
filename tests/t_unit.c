@@ -1060,7 +1060,9 @@ static void t_mod(void) {
       int pc = cfg < MOD_SCFG0 ? cfg : MOD_CFG0 + 1,
           sc = cfg < MOD_SCFG0 ? MOD_SCFG0 : cfg;
       if (!mod_config(pc) || !mod_sconfig(sc)) continue;
-      al = mod_code(b, n, pc, sc, &a);
+      al = mod_code(b, n, pc, sc, MOD_SCFG0 + (cfg % 2 ? 41 : 2), &a);
+      CHECK(a[0] == sc - MOD_SCFG0,
+            "synthetic module %d keeps its sample coder", v);
       memset(o, 0xA5, n);
       CHECK(!mod_decode(a, al, n, pc, o) && !memcmp(o, b, n),
             "synthetic module %d round-trips with configuration %d", v, cfg);

@@ -27,10 +27,16 @@ static const u8 LEVELS[BLR_NLEV] = {
   1, 1, 1, 1, 1, 25, 25, 25, 25, 25, 25, 25, 25, 23, 23, 23, 23, 23, 23, 23
 }, SLEVELS[BLR_NLEV] = {
   2, 4, 6, 7, 9, 10, 11, 12, 31, 31, 33, 34, 34, 36, 37, 38, 40, 41, 41, 41
+}, ALEVELS[BLR_NLEV] = {
+  0, 0, 0, 0, 0, 0, 0, 0, 12, 12, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0
 };
 
 int mod_level_scfg(int level) {
   return MOD_SCFG0 + SLEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
+}
+
+int mod_level_alt(int level) {
+  return MOD_SCFG0 + ALEVELS[CLAMP(level, 1, BLR_NLEV) - 1];
 }
 
 int mod_level_cfg(int level) {
@@ -46,12 +52,12 @@ int mod_put(const char * in, const char * out, u8 * c, sz cl, sz n, int kind,
   return BLR_EXIT_OK;
 }
 
-int mod_pack(const char * in, const char * out, int cfg, int scfg) {
+int mod_pack(const char * in, const char * out, int cfg, int scfg, int alt) {
   sz n, cl = 0;
   u8 * b = slurp(in, &n), * c = NULL;
   if (n <= MOD_MAXN && mod_kind(b, n, n) && mod_config(cfg) &&
       mod_sconfig(scfg))
-    cl = mod_code(b, n, cfg, scfg, &c);
+    cl = mod_code(b, n, cfg, scfg, alt, &c);
   xfree(b);
   return mod_put(in, out, c, cl, n, ARC_KMOD, cfg - MOD_CFG0);
 }

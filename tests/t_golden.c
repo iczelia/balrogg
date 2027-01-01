@@ -638,8 +638,8 @@ static int fill_body(void * p) {
   case GT_MP3: return mp3_pack(j->in, j->out, j->id);
   case GT_MP2: return l12_pack(j->in, j->out, j->id);
   case GT_FLAC: return flac_pack(j->in, j->out, j->id);
-  case GT_MOD: return mod_pack(j->in, j->out, j->id, mod_level_scfg(1));
-  case GT_SMP: return mod_pack(j->in, j->out, mod_level_cfg(1), j->id);
+  case GT_MOD: return mod_pack(j->in, j->out, j->id, mod_level_scfg(1), 0);
+  case GT_SMP: return mod_pack(j->in, j->out, mod_level_cfg(1), j->id, 0);
   case GT_S16: case GT_ST:
     it_level(1, IT_FIT, &ic);
     if (j->tag == GT_S16) ic.s16 = j->id;

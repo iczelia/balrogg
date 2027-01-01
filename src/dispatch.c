@@ -742,7 +742,8 @@ static int pack(const char * in, const char * out, int level) {
   case F_MP2:
     return l12_pack(in, out, l12_level_cfg(level, top_len(in)));
   case F_MOD:
-    return mod_pack(in, out, mod_level_cfg(level), mod_level_scfg(level));
+    return mod_pack(in, out, mod_level_cfg(level), mod_level_scfg(level),
+                    mod_level_alt(level));
   case F_IT:
   case F_S3M:
   case F_XM:

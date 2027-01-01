@@ -264,6 +264,35 @@ void smp_free(const mx * m, void * st) {
   else smp_fast_free(st);
 }
 
+#define SMP_BUDGET ((sz) 1 << 16)
+#define SMP_MIN ((sz) 1 << 20)
+
+static sz strial(int scfg, const u8 * const * s, const sz * n, int k, sz cap) {
+  mx * t = xcalloc(1, sizeof *t);
+  void * st;
+  sz len;
+  int i;
+  t->sc = &SCFG[scfg - MOD_SCFG0];
+  rc_enc_init(&t->e);
+  st = smp_new(t);
+  Fi(k, if (n[i]) smp_one(t, st, s[i], NULL, MIN(n[i], cap)));
+  smp_free(t, st);
+  len = t->e.len + t->e.pending;
+  rc_enc_free(&t->e);
+  xfree(t);
+  return len;
+}
+
+static int smp_pick(int a, int b, const u8 * const * s, const sz * n, int k) {
+  sz tot = 0, cap;
+  int i, j = 0;
+  if (b == a || !mod_sconfig(b)) return a;
+  Fi(k, tot += n[i];  j += n[i] > 0);
+  if (tot < SMP_MIN) return a;
+  cap = MAX(SMP_BUDGET / (sz) j, 512);
+  return strial(b, s, n, k, cap) < strial(a, s, n, k, cap) ? b : a;
+}
+
 static void samples(mx * m) {
   const mod_lay * L = &m->L;
   void * st = smp_new(m);
@@ -285,10 +314,11 @@ static void body(mx * m) {
   samples(m);
 }
 
-sz mod_code(const u8 * b, sz n, int cfg, int scfg, u8 ** out) {
+sz mod_code(const u8 * b, sz n, int cfg, int scfg, int alt, u8 ** out) {
   mx * m = xmalloc(sizeof *m);
   u8 h[MOD_HDR31];
-  int ns = mod_kind(b, n, n);
+  const u8 * s[31];
+  int ns = mod_kind(b, n, n), i;
   sz len;
   FATAL_UNLESS(ns && mod_config(cfg) && mod_sconfig(scfg),
                "internal: not a MOD");
@@ -301,6 +331,9 @@ sz mod_code(const u8 * b, sz n, int cfg, int scfg, u8 ** out) {
   FATAL_UNLESS(!frame(m, n), "internal: MOD framing");
   FATAL_UNLESS(!memcmp(h, b, m->L.hdr), "internal: MOD header transform");
   FATAL_UNLESS(!alphabet(m), "internal: MOD period alphabet");
+  Fi(m->L.ns, s[i] = b + m->L.sat[i]);
+  scfg = smp_pick(scfg, alt, s, m->L.slen, m->L.ns);
+  m->sc = &SCFG[scfg - MOD_SCFG0];
   body(m);
   len = rc_enc_finish(&m->e);
   *out = xmalloc(5 + len);
