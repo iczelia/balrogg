@@ -32,7 +32,7 @@
 #define XT_SPAWN 1
 #endif
 
-int xt_level = 1;
+int xt_level = 1, xt_part, xt_parts = 1;
 int xt_tracing;
 unsigned long xt_checks, xt_failures;
 const char * xt_section = "";
@@ -432,6 +432,16 @@ int xt_can_run(const char * section) {
           section);
   return 0;
 #endif
+}
+
+int xt_mine(void) {
+  static unsigned long u;
+  return u++ % (unsigned long) xt_parts == (unsigned long) xt_part;
+}
+
+void xt_run_list(void (* const * t)(void), sz n) {
+  sz i;
+  Fi(n, if (xt_mine()) t[i]());
 }
 
 int xt_run_safe(const char * args, const char * out) {

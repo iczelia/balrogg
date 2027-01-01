@@ -19,7 +19,7 @@
 #include "sys/op.h"
 #include "fmt/ogg.h"
 
-extern int xt_level;
+extern int xt_level, xt_part, xt_parts;
 extern int xt_tracing;
 extern unsigned long xt_checks, xt_failures;
 extern const char * xt_section;
@@ -61,6 +61,8 @@ int xt_same_file(const char * a, const char * b);
 long xt_file_size(const char * path);
 
 int xt_can_run(const char * section);
+int xt_mine(void);
+void xt_run_list(void (* const * t)(void), sz n);
 int xt_run(const char * args, const char * out);
 int xt_run_safe(const char * args, const char * out);
 

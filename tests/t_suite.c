@@ -23,6 +23,14 @@ int main(int argc, char ** argv) {
   if (argc > 1) {
     int picked = 0;
     for (i = 1; i < argc; i++) {
+      if (!strncmp(argv[i], "--part=", 7)) {
+        if (sscanf(argv[i] + 7, "%d/%d", &xt_part, &xt_parts) != 2 ||
+            xt_parts < 1 || xt_part < 0 || xt_part >= xt_parts) {
+          fprintf(stderr, "t_suite: invalid part '%s'\n", argv[i] + 7);
+          return 2;
+        }
+        continue;
+      }
       if (!strncmp(argv[i], "--report=", 9)) {
         if (!xt_open_report(argv[i] + 9)) {
           fprintf(stderr, "t_suite: cannot open report '%s'\n", argv[i] + 9);
@@ -45,13 +53,13 @@ int main(int argc, char ** argv) {
     }
     if (picked) return xt_finish("t_suite");
   }
-  xt_run_comments();
-  xt_run_unit();
-  xt_run_layers();
+  if (xt_mine()) xt_run_comments();
+  if (xt_mine()) xt_run_unit();
+  if (xt_mine()) xt_run_layers();
   xt_run_files();
-  xt_run_setups();
+  if (xt_mine()) xt_run_setups();
   xt_run_cli();
-  xt_run_regress();
-  xt_run_golden();
+  if (xt_mine()) xt_run_regress();
+  if (xt_mine()) xt_run_golden();
   return xt_finish("t_suite");
 }

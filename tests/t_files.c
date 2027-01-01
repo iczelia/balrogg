@@ -1146,33 +1146,18 @@ static void t_speex_packets(void) {
   xfree(c);
 }
 
-void xt_run_files(void) {
-  t_vorbis();
-  t_opus();
-  t_opus_chain();
-  t_no_eos();
-  t_acm();
-  t_configs();
-  t_smaller();
-  t_classes();
-  t_mp3();
-  t_mp3_damage();
-  t_mp3_short_frames();
-  t_mp3_reservoir();
-  t_mp3_cut_start();
-  t_mp3_windows();
-  t_l12();
-  t_l12_state();
-  t_l12_damage();
+static void t_l12_cmd(void) {
   if (xt_can_run("mpeg audio layer I and II command line")) t_l12_cli();
-  t_flac();
-  t_flac_damage();
-  t_speex();
-  t_speex_same();
-  t_speex_packets();
-  t_theora();
-  t_theora_damage();
-  t_theora_archives();
-  t_theora_splits();
-  t_theora_nested();
+}
+
+void xt_run_files(void) {
+  static void (* const T[])(void) = {
+    t_vorbis, t_opus, t_opus_chain, t_no_eos, t_acm, t_configs, t_smaller,
+    t_classes, t_mp3, t_mp3_damage, t_mp3_short_frames, t_mp3_reservoir,
+    t_mp3_cut_start, t_mp3_windows, t_l12, t_l12_state, t_l12_damage,
+    t_l12_cmd, t_flac, t_flac_damage, t_speex, t_speex_same, t_speex_packets,
+    t_theora, t_theora_damage, t_theora_archives, t_theora_splits,
+    t_theora_nested
+  };
+  xt_run_list(T, ARRAY_LEN(T));
 }

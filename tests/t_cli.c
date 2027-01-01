@@ -2881,40 +2881,19 @@ static void t_matroska_long(void) {
 }
 
 void xt_run_cli(void) {
+  static void (* const T[])(void) = {
+    t_options, t_verbs, t_batch, t_safe_output, t_damaged, t_mp3_damaged,
+    t_checksum, t_mp3_leftovers, t_constructed, t_recorded_length,
+    t_cut_links, t_odd_pages, t_leading, t_cut_packets, t_mux, t_mixed,
+    t_special, t_stored, t_details, t_packet_edges, t_progress,
+    t_archive_version, t_codec_choices, t_opus_lengths, t_repeat,
+    t_levels, t_verify, t_matroska, t_matroska_long, t_wwise
+  };
   if (!xt_can_run("cli")) return;
   if (!xt_binary || !xt_data) {
     xt_section_begin("cli");
     CHECK(0, "BLR and BLR_TEST_DATA must be set");
     return;
   }
-  t_options();
-  t_verbs();
-  t_batch();
-  t_safe_output();
-  t_damaged();
-  t_mp3_damaged();
-  t_checksum();
-  t_mp3_leftovers();
-  t_constructed();
-  t_recorded_length();
-  t_cut_links();
-  t_odd_pages();
-  t_leading();
-  t_cut_packets();
-  t_mux();
-  t_mixed();
-  t_special();
-  t_stored();
-  t_details();
-  t_packet_edges();
-  t_progress();
-  t_archive_version();
-  t_codec_choices();
-  t_opus_lengths();
-  t_repeat();
-  t_levels();
-  t_verify();
-  t_matroska();
-  t_matroska_long();
-  t_wwise();
+  xt_run_list(T, ARRAY_LEN(T));
 }
