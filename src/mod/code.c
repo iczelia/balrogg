@@ -250,19 +250,29 @@ static void rest(mx * m) {
   }
 }
 
+void * smp_new(mx * m) {
+  return m->sc->se == SE_LS ? smp_ls_new(m) : smp_fast_new(m);
+}
+
+void smp_one(mx * m, void * st, const u8 * src, u8 * dst, sz n) {
+  if (m->sc->se == SE_LS) smp_ls_one(m, st, 0, src, dst, n);
+  else smp_fast_one(m, st, 0, src, dst, n);
+}
+
+void smp_free(const mx * m, void * st) {
+  if (m->sc->se == SE_LS) smp_ls_free(st);
+  else smp_fast_free(st);
+}
+
 static void samples(mx * m) {
   const mod_lay * L = &m->L;
-  const int ls = m->sc->se == SE_LS;
-  void * st = ls ? smp_ls_new(m) : smp_fast_new(m);
+  void * st = smp_new(m);
   int i;
   Fi(L->ns,
     const u8 * src = m->in ? m->in + L->sat[i] : NULL;
     u8 * dst = m->out ? m->out + L->sat[i] : NULL;
-    if (!L->slen[i]) continue;
-    if (ls) smp_ls_one(m, st, i, src, dst, L->slen[i]);
-    else smp_fast_one(m, st, i, src, dst, L->slen[i]));
-  if (ls) smp_ls_free(st);
-  else smp_fast_free(st);
+    if (L->slen[i]) smp_one(m, st, src, dst, L->slen[i]));
+  smp_free(m, st);
 }
 
 static void body(mx * m) {

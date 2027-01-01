@@ -202,5 +202,8 @@ void smp_fast_free(void * st);
 void * smp_ls_new(mx * m);
 void smp_ls_one(mx * m, void * st, int si, const u8 * src, u8 * dst, sz n);
 void smp_ls_free(void * st);
+void * smp_new(mx * m);
+void smp_one(mx * m, void * st, const u8 * src, u8 * dst, sz n);
+void smp_free(const mx * m, void * st);
 
 #endif

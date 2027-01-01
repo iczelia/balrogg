@@ -277,10 +277,9 @@ static void pcm(ix * x, const i16 * src, i16 * dst, sz n) {
   sz i;
   if (!n) return;
   a = xmalloc(n + 1);  b = m->dec ? xmalloc(n + 1) : NULL;  c = src ? a : NULL;
-  if (!x->s8) x->s8 = m->sc->se == SE_LS ? smp_ls_new(m) : smp_fast_new(m);
+  if (!x->s8) x->s8 = smp_new(m);
   if (src) Fi(n, a[i] = (u8) src[i]);
-  if (m->sc->se == SE_LS) smp_ls_one(m, x->s8, 0, c, b, n);
-  else smp_fast_one(m, x->s8, 0, c, b, n);
+  smp_one(m, x->s8, c, b, n);
   if (dst) Fi(n, dst[i] = (i8) (b ? b[i] : a[i]));
   xfree(a);  xfree(b);
 }
@@ -468,10 +467,7 @@ static void init(ix * x, int dec, const it_cfg * c, int f) {
 static void finish(ix * x) {
   acm_free(x->b.q);
   ist_free(x->z);
-  if (x->s8) {
-    if (x->b.sc->se == SE_LS) smp_ls_free(x->s8);
-    else smp_fast_free(x->s8);
-  }
+  if (x->s8) smp_free(&x->b, x->s8);
   if (x->s16) s16_free(x->s16);
   it_lay_free(&x->L);
   xfree(x->h);  xfree(x->gap);  xfree(x->gl);
