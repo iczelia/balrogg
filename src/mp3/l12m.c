@@ -242,18 +242,44 @@ static INLINE i32 dot(const wset * w, const i16 * in) {
 #endif
 }
 
+#define WLIM ((1 << 30) - 1)
+
+static INLINE i32 wup(i32 w, i32 t) { return CLAMP(w + t, -WLIM, WLIM); }
+
+#if LM_SSE2
+static INLINE __m128i wup4(__m128i w, __m128i t) {
+  __m128i s = _mm_add_epi32(w, t), l = _mm_set1_epi32(WLIM);
+#if LM_AVX2
+  return _mm_max_epi32(_mm_min_epi32(s, l), _mm_set1_epi32(-WLIM));
+#else
+  __m128i o = _mm_cmpgt_epi32(s, l);
+  s = _mm_or_si128(_mm_and_si128(o, l), _mm_andnot_si128(o, s));
+  l = _mm_set1_epi32(-WLIM);
+  o = _mm_cmpgt_epi32(l, s);
+  return _mm_or_si128(_mm_and_si128(o, l), _mm_andnot_si128(o, s));
+#endif
+}
+#endif
+
+#if LM_AVX2
+static INLINE __m256i wup8(__m256i w, __m256i t) {
+  __m256i s = _mm256_min_epi32(_mm256_add_epi32(w, t), _mm256_set1_epi32(WLIM));
+  return _mm256_max_epi32(s, _mm256_set1_epi32(-WLIM));
+}
+#endif
+
 static INLINE void train(wset * w, const i16 * in, int e) {
 #if LM_SSE2
   __m128i x = load8(in), k = _mm_set1_epi16((i16) e);
   __m128i lo = _mm_mullo_epi16(x, k), hi = _mm_mulhi_epi16(x, k);
-  _mm_storeu_si128((void *) w->w, _mm_add_epi32(_mm_loadu_si128((const void *) w->w),
-                                                _mm_unpacklo_epi16(lo, hi)));
+  _mm_storeu_si128((void *) w->w, wup4(_mm_loadu_si128((const void *) w->w),
+                                       _mm_unpacklo_epi16(lo, hi)));
   _mm_storeu_si128((void *) (w->w + 4),
-                   _mm_add_epi32(_mm_loadu_si128((const void *) (w->w + 4)),
-                                 _mm_unpackhi_epi16(lo, hi)));
+                   wup4(_mm_loadu_si128((const void *) (w->w + 4)),
+                        _mm_unpackhi_epi16(lo, hi)));
 #else
   int i;
-  Fi(NIN, w->w[i] = (i32) ((u32) w->w[i] + (u32) (in[i] * e)));
+  Fi(NIN, w->w[i] = wup(w->w[i], in[i] * e));
 #endif
 }
 
@@ -287,8 +313,8 @@ static INLINE int mixs(l12_mdl * m, const i16 * in, wset * a, wset * b, int bit)
   bit = code_p(m, (u32) p, bit);
   e = err_of(m, bit, p);
   t = _mm256_madd_epi16(x, _mm256_set1_epi32(e & 0xFFFF));
-  _mm256_storeu_si256((void *) a->w, _mm256_add_epi32(wa, t));
-  _mm256_storeu_si256((void *) b->w, _mm256_add_epi32(wb, t));
+  _mm256_storeu_si256((void *) a->w, wup8(wa, t));
+  _mm256_storeu_si256((void *) b->w, wup8(wb, t));
 #elif LM_SSE2
   __m128i a0 = _mm_loadu_si128((const void *) a->w), b0 = _mm_loadu_si128((const void *) b->w);
   __m128i a1 = _mm_loadu_si128((const void *) (a->w + 4));
@@ -305,14 +331,14 @@ static INLINE int mixs(l12_mdl * m, const i16 * in, wset * a, wset * b, int bit)
   k = _mm_set1_epi16((i16) e);
   lo = _mm_mullo_epi16(x, k);  hi = _mm_mulhi_epi16(x, k);
   k = _mm_unpacklo_epi16(lo, hi);  hi = _mm_unpackhi_epi16(lo, hi);
-  _mm_storeu_si128((void *) a->w, _mm_add_epi32(a0, k));
-  _mm_storeu_si128((void *) b->w, _mm_add_epi32(b0, k));
-  _mm_storeu_si128((void *) (a->w + 4), _mm_add_epi32(a1, hi));
-  _mm_storeu_si128((void *) (b->w + 4), _mm_add_epi32(b1, hi));
+  _mm_storeu_si128((void *) a->w, wup4(a0, k));
+  _mm_storeu_si128((void *) b->w, wup4(b0, k));
+  _mm_storeu_si128((void *) (a->w + 4), wup4(a1, hi));
+  _mm_storeu_si128((void *) (b->w + 4), wup4(b1, hi));
 #else
   i32 d = 0;
   int i;
-  Fi(NIN, d += ((i32) ((u32) a->w[i] + (u32) b->w[i]) >> 16) * in[i]);
+  Fi(NIN, d += ((a->w[i] + b->w[i]) >> 16) * in[i]);
   p = squash(d >> 13);
   bit = code_p(m, (u32) p, bit);
   e = err_of(m, bit, p);
