@@ -627,8 +627,8 @@ jobs:
 
       - name: Run the full C suite in FreeDOS
         run: |
-          sh contrib/dos/run-suite.sh build-dos "$FREEDOS_ROOT" \
-             "$RUNNER_TEMP/dos-suite"
+          BLR_DOS_JOBS=`nproc` sh contrib/dos/run-suite.sh build-dos \
+             "$FREEDOS_ROOT" "$RUNNER_TEMP/dos-suite"
 
       - name: Show the test logs
         if: failure()
