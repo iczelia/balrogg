@@ -4,6 +4,9 @@ source-level changes.
 v1.10 (unreleased)
 - Chained Ogg files of over 64 Opus or Speex links, or of over 64 links cut
   before their end, code every link. Links past the 64th were stored.
+- Encoding to stdout or a pipe gives the same archive as encoding to a file.
+  MP3 files and Matroska files over 16 MiB no longer fail with "cannot seek
+  file".
 
 v1.9 (01-01-2027)
 - Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
