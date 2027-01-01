@@ -40,7 +40,9 @@ as the input is copied to a temporary file first.
 
 `-p` or `--progress` displays a progress bar on stderr for encoding and
 decoding. Use `--progress-lines` for logs. Batch progress uses separate lines
-labeled with the input filename.
+labeled with the input filename. `--verbose` also prints the format, the
+estimated and the peak memory, the time, the speed, the ratio and the time
+left.
 
 ## Installation
 

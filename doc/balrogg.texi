@@ -98,6 +98,7 @@ balrogg [@var{option}]@dots{} -b e|d @var{file}@dots{}
 * Options::             Command-line options.
 * Batch Mode::          Processing many files at once.
 * Environment::         Environment variables.
+* Memory Use::          How much memory each format needs.
 * Exit Status::         What the exit status means.
 * Examples::            Examples of use.
 @end menu
@@ -174,6 +175,13 @@ Decode each new archive in memory and check the length and CRC-32C@.  If
 the check fails, the archive is deleted and the exit status is 4.  This
 takes the time of a decode and memory for the decoded file.
 
+@item --verbose
+@cindex memory estimate
+Print on standard error, for each file, the format, the level or the
+configuration, the estimated memory to encode and to decode, the peak
+memory, the time, the speed and the ratio.  Progress lines show the time
+left.  The output files do not change.  @xref{Memory Use}.
+
 @item -b
 @itemx --batch
 Treat every remaining argument as an input.  @xref{Batch Mode}.
@@ -205,10 +213,10 @@ source libopus release, and exit.
 With @option{-b}, encoding writes @file{@var{file}.blr} beside each
 input, and decoding strips the suffix, or appends @file{.out} when there
 is none.  Files are processed in parallel, largest first, as processors
-and memory allow.  A refused file does not stop the others.  Nothing is
-written if two outputs have the same name or if an output would replace
-an input.  Batch progress uses separate lines labeled with the input file
-name.
+and memory allow (@pxref{Memory Use}).  A refused file does not stop the
+others.  Nothing is written if two outputs have the same name or if an
+output would replace an input.  Batch progress uses separate lines
+labeled with the input file name.
 
 On Windows, balrogg expands unquoted @samp{*} and @samp{?} in file
 arguments itself.  On MS-DOS, batch mode replaces the extension and runs
@@ -246,6 +254,112 @@ require the requested kernel to be built and supported by the processor.
 AVX2 also requires operating system support for saving XMM and YMM state.
 The default prefers AVX2, then SSE2, then the scalar kernel.
 @end table
+
+@node Memory Use
+@section Memory Use
+@cindex memory use
+
+balrogg counts the memory it allocates for each file: heap blocks,
+region blocks and anonymous maps.  Mapped input files are not counted.
+If the count for a file would pass the cap of @env{BLR_MEMCAP}, 2048 MiB
+by default, the file is refused with exit status 1.  The resident size
+can be lower than the count, because large tables are touched sparsely,
+and higher by the mapped input and about 10 MiB for the program.
+
+With @option{--verbose}, balrogg prints an estimate before each file.
+For encoding it covers every configuration the level can choose; after
+encoding it prints the decoding estimate for the configuration that was
+chosen.  Batch mode uses the same estimates to choose the number of
+jobs.  The estimates are upper bounds of the count.  They are built from
+the tables below, which give the largest count measured for each level
+plus 5 MiB, and from these terms for the structure of the input, read
+from the Ogg pages before coding:
+
+@itemize @bullet
+@item
+Vorbis: every chained link keeps its setup, with up to 65536 codebook
+entries plus 16 per setup byte.  Each entry takes 25 bytes when encoding
+and 15 when decoding.  Encoding also takes 1/32 of the input.
+
+@item
+Opus: 1/8 of the input, for the contexts of long streams of varied
+content.  Encoding also takes 48 bytes per packet and per page, decoding
+48 bytes per page.
+
+@item
+Speex: 1/64 of the input.
+
+@item
+Vorbis, Opus and Speex: repeated packets take 4 MiB, which the table
+includes, plus twice the input up to 4 MiB more.
+
+@item
+MP3, MP1, MP2 and FLAC: nothing more.
+
+@item
+Modules: 4 times the input for MOD, 8 times for S3M and XM, and 18
+times for IT, whose packed samples can grow 16 times when unpacked.
+
+@item
+Theora: 160 bytes per fragment at @option{-1} to @option{-9} and 450
+bytes at @option{-10} and above, for up to 4 streams at once, and 28
+bytes per byte of the largest video packet.  Audio streams are coded
+one at a time and held in memory, twice the input at most.
+
+@item
+Matroska and WebM: the codec on a piece of 16 MiB, plus 40 MiB.
+
+@item
+Wwise: the larger of the Vorbis and the Opus estimate, plus 3 times the
+length of the file.  Banks and packages are coded one embedded file at
+a time, so the largest embedded file sets the count; the estimate uses
+the whole length.
+
+@item
+@option{--verify} adds the decoding estimate and the length of the file.
+@option{--no-mmap} and pipes add up to 4 MiB.  A batch job is a process
+with its own count.  32-bit builds count up to 7% less.
+@end itemize
+
+An archive does not record the packets and setups of its file, so the
+decoding estimate that @option{--verbose} prints for an archive assumes
+one Vorbis setup and Ogg pages of 2 KiB.
+
+Count in MiB, to encode and to decode, without the terms above:
+
+@multitable {Level} {122/116} {222/225} {36/17} {Theora video}
+@headitem Level @tab Vorbis @tab Opus @tab MP3 @tab Theora video
+@item 1 @tab 122/116 @tab 49/51 @tab 36/17 @tab 18/18
+@item 2 @tab 60/54 @tab 49/51 @tab 55/17 @tab 18/18
+@item 3 @tab 122/118 @tab 49/51 @tab 11/11 @tab 18/18
+@item 4 @tab 125/120 @tab 49/51 @tab 11/11 @tab 18/18
+@item 5 @tab 125/120 @tab 49/51 @tab 11/11 @tab 23/23
+@item 6 @tab 68/63 @tab 47/50 @tab 11/11 @tab 23/23
+@item 7 @tab 68/63 @tab 97/100 @tab 11/11 @tab 23/23
+@item 8 @tab 122/118 @tab 57/59 @tab 11/11 @tab 23/23
+@item 9 @tab 122/118 @tab 97/100 @tab 11/11 @tab 23/23
+@item 10 @tab 122/118 @tab 97/100 @tab 11/11 @tab 24/24
+@item 11 @tab 122/118 @tab 97/100 @tab 11/11 @tab 24/24
+@item 12 @tab 71/65 @tab 97/100 @tab 11/11 @tab 24/24
+@item 13 @tab 74/69 @tab 97/100 @tab 11/11 @tab 24/24
+@item 14 @tab 124/120 @tab 102/104 @tab 11/11 @tab 24/24
+@item 15 @tab 124/120 @tab 102/104 @tab 11/11 @tab 24/24
+@item 16 @tab 139/133 @tab 102/104 @tab 11/11 @tab 24/24
+@item 17 @tab 138/133 @tab 71/67 @tab 11/11 @tab 24/24
+@item 18 @tab 138/133 @tab 136/138 @tab 11/11 @tab 24/24
+@item 19 @tab 138/133 @tab 222/225 @tab 11/11 @tab 24/24
+@item 20 @tab 138/133 @tab 221/224 @tab 11/11 @tab 24/24
+@end multitable
+
+The count does not depend on the level for the other formats: Speex
+13/12, MP1 and MP2 11/12, FLAC 19/20, MOD 12/13, S3M 15/15, XM 27/26
+and IT 18/18.
+
+Inputs built to need the most memory for their size come close to the
+cap: 1000 chained Vorbis links of 206 bytes each with a codebook of
+65536 entries need 1622 MiB to encode and 888 MiB to decode; 4 Theora
+streams of 2@sup{20} fragments in 529 KB need 1239 MiB at @option{-10}
+and above; 10 million Opus packets of one byte in 21 MB need 393 MiB.
 
 @node Exit Status
 @section Exit Status
@@ -517,17 +631,8 @@ The decoder also runs fewer jobs when the budget is short.  It never
 refuses a record because of the budget.  @samp{7z t} always uses the
 default budget.
 
-Peak memory for one file of a few MB:
-
-@multitable {8 (default)} {249 MB} {151 MB} {35 MB} {under 160 MB}
-@headitem Effort @tab Vorbis @tab Opus @tab MP3 @tab Modules
-@item 1 @tab 110 MB @tab 18 MB @tab 35 MB @tab under 100 MB
-@item 8 (default) @tab 55 MB @tab 19 MB @tab 10 MB @tab under 100 MB
-@item 12 @tab 57 MB @tab 61 MB @tab 10 MB @tab under 100 MB
-@item 20 @tab 249 MB @tab 151 MB @tab 10 MB @tab under 160 MB
-@end multitable
-
-A Matroska piece needs up to 32 MiB more than its codec.
+Each file needs the memory given in @ref{Memory Use}.  A Matroska piece
+needs up to 40 MiB more than its codec.
 
 Peak memory of the 7z process, with 7-Zip 26.06 on GNU/Linux and
 @option{-m1=Copy}, as pack / test:

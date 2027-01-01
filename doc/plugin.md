@@ -90,16 +90,8 @@ The budget covers all threads. Fewer files are encoded at once when it is short.
 The decoder also runs fewer jobs when the budget is short. It never refuses a
 record because of the budget.
 
-Peak memory for one file of a few MB:
-
-| Effort | Vorbis | Opus | MP3 | Modules |
-| --- | --- | --- | --- | --- |
-| 1 | 110 MB | 18 MB | 35 MB | under 100 MB |
-| 8 (default) | 55 MB | 19 MB | 10 MB | under 100 MB |
-| 12 | 57 MB | 61 MB | 10 MB | under 100 MB |
-| 20 | 249 MB | 151 MB | 10 MB | under 160 MB |
-
-A Matroska piece needs up to 32 MiB more than its codec.
+Each file needs the memory given under Memory Use in the manual
+(`doc/balrogg.texi`). A Matroska piece needs up to 40 MiB more than its codec.
 
 Peak memory of the 7z process, with 7-Zip 26.06 on GNU/Linux and `-m1=Copy`:
 

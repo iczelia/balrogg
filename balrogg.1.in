@@ -114,6 +114,11 @@ Decode each new archive in memory and check the length and CRC-32C. If the
 check fails, the archive is deleted and the exit status is 4. This takes the
 time of a decode and memory for the decoded file.
 .TP
+.B \-\-verbose
+Print on stderr, for each file, the format, the level or the configuration,
+the estimated memory to encode and to decode, the peak memory, the time, the
+speed and the ratio. Progress lines show the time left.
+.TP
 .BR \-b ", " \-\-batch
 Every remaining argument is an input. Encoding writes
 .IR file .blr
