@@ -936,6 +936,25 @@ static int dir_files(const char * dir) {
   return n;
 }
 
+static void pipe_encode(const char * in, const char * what) {
+  char cmd[8192];
+  const char * arc = xt_tmp("pe.blr"), * arc2 = xt_tmp("pe2.blr");
+  const char * log = xt_tmp("pe.log"), * td = xt_tmp("pe.dir");
+  snprintf(cmd, sizeof cmd, "\"%s\" -n -2 e \"%s\" \"%s\" 2> \"%s\"",
+           xt_binary, in, arc, log);
+  if (shell_rc(cmd)) { CHECK(0, "%s: encodes to a file", what);  return; }
+  xt_mkdir(td);
+  snprintf(cmd, sizeof cmd,
+           "TMPDIR=\"%s\" \"%s\" -n -2 e \"%s\" - 2> \"%s\" | cat > \"%s\"",
+           td, xt_binary, in, log, arc2);
+  CHECK(shell_rc(cmd) == 0 && xt_same_file(arc, arc2),
+        "%s: an encode through a pipe gives the archive of a file", what);
+  CHECK(!dir_files(td), "%s: an encode through a pipe leaves no temporary "
+        "file", what);
+  xt_rmdir(td);
+  xt_unlink(arc);  xt_unlink(arc2);  xt_unlink(log);
+}
+
 static void std_paths(const char * in) {
   char cmd[8192];
   const char * arc = xt_tmp("sd.blr"), * arc2 = xt_tmp("sd2.blr");
@@ -2553,6 +2572,12 @@ static void t_special(void) {
   if (!xt_wasi) stdout_alias(xt_fixture(xt_data, "chain3.ogg"));
   std_paths(xt_fixture(xt_data, "chain3.ogg"));
   stdin_private(xt_fixture(xt_data, "chain3.ogg"));
+  xfree(a);
+  a = slurp(xt_fixture(xt_data, "crc_lr48k.mp3"), &na);
+  o.n = 0;
+  Fi(48, ob_put(&o, a, na));
+  xt_spew(in, o.b, o.n);
+  pipe_encode(in, "an MP3 file with an archive over 1 MiB");
   xfree(o.b);  xfree(a);  xfree(b);  xt_unlink(in);
 #endif
 }
@@ -2673,6 +2698,7 @@ static void t_stored(void) {
         "a stored file expands");
 #ifdef XT_POSIX
   special_ok(in, "a stored file", 0);
+  pipe_encode(in, "a stored file");
 #endif
   a = slurp(arc, &m);
   a[m - 7] ^= 4;  xt_spew(arc, a, m);
@@ -2987,6 +3013,9 @@ static void t_matroska_long(void) {
   snprintf(args, sizeof args, "--verify -1 e \"%s\" \"%s\"", big, arc2);
   CHECK(xt_run(args, log) == 0 && xt_same_file(arc, arc2),
         "--verify passes and the archive is the same");
+#ifdef XT_POSIX
+  pipe_encode(big, "a long Matroska file");
+#endif
   {
     sz cuts[3];
     cuts[0] = k - (end - c0) / 2;
