@@ -1502,6 +1502,7 @@ static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
   fz_init(&z, 0, n0, (int) (CFGS[cfg - MP_CFG0].cls & 1));
   hl = put_head(h, MP_SYM, cfg - MP_CFG0, 0);
   cput(&co, h, hl);
+  blr_progress_begin(in, "encoding", (sz) n0);
   for (;;) {
     sz ns, used, i, tl, cl, rl;
     mseg * s;
@@ -1537,7 +1538,9 @@ static int pack_sym(blr_file * fi, blr_file * fo, const char * in, int cfg) {
     xfree(rs);  xfree(tab);  xfree(s);
     n += used;  fill -= used;
     memmove(b, b + used, fill);
+    blr_progress_update((sz) n);
   }
+  blr_progress_end();
   fz_free(&z);
   xfree(b);  xfree(t);
   FATAL_UNLESS(n == n0, "%s changed while read", in);
@@ -1554,7 +1557,9 @@ static int pack_z(blr_file * fi, blr_file * fo, const char * in,
   if (len > INT32_MAX) return pack_sym(fi, fo, in, MP_BIG);
   hl = put_head(h, MP_Z, cfg - MP_CFG0, (u64) len);
   bf_write(fo, 0, h, hl);
+  blr_progress_begin(in, "encoding", len);
   rc = mp3z_pack_stream(fi, fo, (long) hl, CFGS[cfg - MP_CFG0].cls);
+  blr_progress_end();
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "write error on %s", out);
   return rc || fo->len >= hl + len;
 }
@@ -1576,7 +1581,9 @@ static void unpack_z(blr_file * fi, blr_file * fo, const char * in,
   int rc;
   FATAL_UNLESS(fi->len >= a->len + 8, "%s: truncated archive", in);
   FATAL_UNLESS(a->size && a->size <= INT32_MAX, "%s: corrupt MP3 run", in);
+  blr_progress_begin(in, "decoding", (sz) a->size);
   rc = mp3z_unpack_stream(fi, (long) a->len, fo, CFGS[a->b].cls, (u32) a->size);
+  blr_progress_end();
   if (rc == 2) FATAL_CODE(BLR_EXIT_IO, "I/O error on %s", out);
   FATAL_UNLESS(!rc && (u64) fo->len == a->size, "%s: corrupt MP3 run", in);
 }
@@ -1592,6 +1599,7 @@ static void unpack_sym(blr_file * fi, blr_file * fo, const char * in,
   fz z;
   ci.f = fi;  ci.at = a->len;  co.f = fo;  co.at = 0;
   fz_init(&z, 1, n, (int) (CFGS[a->b].cls & 1));
+  blr_progress_begin(in, "decoding", (sz) n);
   while (pos < n) {
     sz ns = (sz) fget_var(&ci, in), wl = 0, i;
     u64 cl, rl;
@@ -1633,7 +1641,9 @@ static void unpack_sym(blr_file * fi, blr_file * fo, const char * in,
     FATAL_UNLESS(z.rbits <= 8 * (u64) z.rlen, "%s: truncated archive", in);
     cput(&co, o, wl);
     pos += wl;
+    blr_progress_update((sz) pos);
   }
+  blr_progress_end();
   FATAL_UNLESS(mread(&ci, &x, 1) == 0, "%s: trailing bytes", in);
   fz_free(&z);
   xfree(s);  xfree(o);  xfree(t);  xfree(cd);

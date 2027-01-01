@@ -32,7 +32,7 @@ int mp3z_pack_stream(blr_file * in, blr_file * out, long at, unsigned opt) {
   z_encoder_init(&z, in, out, at);
   if (!z.model->file_size) { z_free(&z);  return 1; }
   zc_setup(&z, opt);
-  while (z_compress_frame(&z)) {}
+  while (z_compress_frame(&z)) blr_progress_update((sz) z.model->in_pos);
   return z_encoder_finish(&z) ? 2 : 0;
 }
 
@@ -42,7 +42,8 @@ int mp3z_unpack_stream(blr_file * in, long at, blr_file * out, unsigned opt,
   memset(&z, 0, sizeof z);
   if (z_decoder_init(&z, in, at, out, size)) { z_free(&z);  return 1; }
   zc_setup(&z, opt);
-  while (z_decompress_frame(&z)) {}
+  while (z_decompress_frame(&z))
+    blr_progress_update((sz) (size - (u32) MAX(z.model->out_remaining, 0)));
   if (z.model->bad || z.nframes != z.stored_nframes) {
     z_free(&z);  return 1;
   }
