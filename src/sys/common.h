@@ -171,7 +171,9 @@ void spew(const char * path, const u8 * data, sz len);
 int blr_fseek(FILE * f, int64_t at, int whence);
 int64_t blr_ftell(FILE * f);
 
-extern int blr_progress_enabled;
+extern int blr_progress_enabled, blr_progress_eta;
+u32 blr_msec(void);
+char * blr_hms(char * b, sz n, uint64_t ms);
 void blr_progress_begin(const char * path, const char * phase, sz total);
 void blr_progress_update(sz done);
 void blr_progress_end(void);

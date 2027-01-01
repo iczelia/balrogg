@@ -19,17 +19,69 @@
 
 #include <errno.h>
 #include <stdarg.h>
+#include <time.h>
 #if !defined(BLR_WIN32) && !defined(BLR_DOS)
 #include <sys/types.h>
 #endif
+#ifdef BLR_WIN32
+#include "sys/win32.h"
+#elif defined(HAVE_SYS_TIME_H)
+#include <sys/time.h>
+#endif
 
-int blr_progress_enabled;
+int blr_progress_enabled, blr_progress_eta;
 static BLR_TLS const char * progress_path, * progress_phase;
-static BLR_TLS sz progress_total;
+static BLR_TLS sz progress_total, progress_done;
 static BLR_TLS int progress_last = -1, progress_live;
+static BLR_TLS u32 progress_t0;
+
+u32 blr_msec(void) {
+#if defined(BLR_WIN32)
+  return (u32) GetTickCount();
+#elif defined(HAVE_CLOCK_GETTIME) && defined(CLOCK_MONOTONIC)
+  struct timespec t;
+  if (clock_gettime(CLOCK_MONOTONIC, &t)) return 0;
+  return (u32) t.tv_sec * 1000u + (u32) (t.tv_nsec / 1000000);
+#elif defined(HAVE_GETTIMEOFDAY) && defined(HAVE_SYS_TIME_H)
+  struct timeval t;
+  if (gettimeofday(&t, NULL)) return 0;
+  return (u32) t.tv_sec * 1000u + (u32) (t.tv_usec / 1000);
+#else
+  return (u32) ((uint64_t) clock() * 1000 / CLOCKS_PER_SEC);
+#endif
+}
+
+char * blr_hms(char * b, sz n, uint64_t ms) {
+  uint64_t s = ms / 1000;
+  if (s < 60)
+    snprintf(b, n, "%u.%u s", (unsigned) s, (unsigned) (ms % 1000 / 100));
+  else if (s < 3600)
+    snprintf(b, n, "%u:%02u", (unsigned) (s / 60), (unsigned) (s % 60));
+  else
+    snprintf(b, n, "%llu:%02u:%02u", (unsigned long long) (s / 3600),
+             (unsigned) (s / 60 % 60), (unsigned) (s % 60));
+  return b;
+}
+
+static void progress_left(char * b, sz n, int percent) {
+  uint64_t ms = (u32) (blr_msec() - progress_t0), r, d, s;
+  *b = 0;
+  if (!blr_progress_eta || percent < 1 || percent > 99 || !progress_done ||
+      progress_done >= progress_total || ms < 1000)
+    return;
+  r = progress_total - progress_done;  d = progress_done;
+  while (r >> 31) { r >>= 1;  d >>= 1; }
+  if (!d) return;
+  s = (ms * r / d + 999) / 1000;
+  if (s < 3600)
+    snprintf(b, n, " %u:%02u left", (unsigned) (s / 60), (unsigned) (s % 60));
+  else
+    snprintf(b, n, " %llu:%02u:%02u left", (unsigned long long) (s / 3600),
+             (unsigned) (s / 60 % 60), (unsigned) (s % 60));
+}
 
 static void progress_draw(int percent) {
-  char bar[21];
+  char bar[21], left[48];
   int i;
   if (!blr_progress_enabled || !progress_live || percent == progress_last)
     return;
@@ -37,9 +89,11 @@ static void progress_draw(int percent) {
       percent / 5 == progress_last / 5 && progress_last >= 0) return;
   Fi(20, bar[i] = i < percent / 5 ? '#' : '-');
   bar[20] = 0;
-  fprintf(stderr, "%sbalrogg: %s: %s [%s] %3d%%%s",
+  progress_left(left, sizeof left, percent);
+  fprintf(stderr, "%sbalrogg: %s: %s [%s] %3d%%%-*s%s",
           blr_progress_enabled == 1 ? "\r" : "", progress_path, progress_phase,
-          bar, percent,
+          bar, percent, blr_progress_eta && blr_progress_enabled == 1 ? 16 : 0,
+          left,
           blr_progress_enabled == 2 || percent == 100 ? "\n" : "");
   fflush(stderr);
   progress_last = percent;
@@ -54,13 +108,15 @@ void blr_progress_begin(const char * path, const char * phase, sz total) {
   blr_progress_cancel();
   if (!blr_progress_enabled) return;
   progress_path = path;  progress_phase = phase;  progress_total = total;
-  progress_last = -1;  progress_live = 1;
+  progress_last = -1;  progress_live = 1;  progress_done = 0;
+  progress_t0 = blr_msec();
   progress_draw(0);
 }
 
 void blr_progress_update(sz done) {
   int percent;
   if (!blr_progress_enabled || !progress_live) return;
+  progress_done = done;
   percent = !progress_total || done >= progress_total ? 99
           : (int) (progress_total <= (sz) -1 / 100
                      ? done * 100 / progress_total
