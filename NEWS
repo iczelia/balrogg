@@ -1,12 +1,18 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
+v1.10 (unreleased)
+- Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
+  and file packages (.pck).
+- Vorbis, Opus, Speex, MP2, FLAC and Wwise files under 64 KiB have their own
+  level choices. They are smaller at many levels, and on average a higher level
+  no longer gives a larger file.
+- A WebAssembly build for WASI, and the library as a module for browsers.
+
 v1.9 (31-12-2026)
 - Archives of v1.8 cannot be read.
 - MPEG audio Layer I and II (MP1 and MP2), Ogg Speex, and Theora video in Ogg
   files, alone or with audio tracks.
-- Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
-  and file packages (.pck).
 - Archives keep the modification time, permissions and owner of the file, and
   decoding restores them.
 - The path - reads stdin or writes stdout. Input from a pipe is copied to a
@@ -19,9 +25,6 @@ v1.9 (31-12-2026)
   start cut off or damaged frames.
 - Smaller and faster FLAC recompression.
 - Smaller and faster Vorbis recompression at -17 to -20, in much less memory.
-- Vorbis, Opus, Speex, MP2, FLAC and Wwise files under 64 KiB have their own
-  level choices. They are smaller at many levels, and on average a higher level
-  no longer gives a larger file.
 - Accept Ogg Vorbis files with floor type 0, codebook lookup type 2 and other
   unusual setups, and Ogg Opus files with channel mapping family 2 or 3 or one
   stream of over 2 channels.
@@ -31,7 +34,6 @@ v1.9 (31-12-2026)
   libbalrogg.dylib on macOS, and make shared also writes an import library on
   Windows.
 - The 7-Zip codec is now reproducible.
-- A WebAssembly build for WASI, and the library as a module for browsers.
 - On Windows, wildcards in paths are expanded, decoding to NUL works, and
   progress lines of parallel batch jobs no longer mix.
 - Files with names of over 239 bytes can be coded.
