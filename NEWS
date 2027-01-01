@@ -10,6 +10,8 @@ v1.10 (unreleased)
 - A WebAssembly build for WASI, and the library as a module for browsers.
 - Vorbis, Opus and Speex packets that repeat an earlier packet exactly, as in
   loops and digital silence, are coded as short references.
+- --verbose prints the memory estimates, the peak memory, the time, the speed
+  and the time left for each file.
 
 v1.9 (31-12-2026)
 - Archives of v1.8 cannot be read.
