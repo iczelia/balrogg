@@ -10,6 +10,10 @@ v1.10 (unreleased)
 - Stereo MP1 and MP2 files with the same sound in both channels no longer
   grow or end up stored. Such MP2 files now shrink to about 42% at every level.
 - Some MP1 and MP2 archives of v1.9 cannot be read.
+- At levels 9 to 13, MOD files with 1 MiB of samples or more try a second
+  sample coder on part of the samples and keep the better one. Such files are
+  up to 1% smaller there, and on average level 9 no longer makes them larger
+  than level 8 does.
 
 v1.9 (01-01-2027)
 - Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
