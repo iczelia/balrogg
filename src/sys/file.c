@@ -308,6 +308,7 @@ blr_file * bf_open(const char * path, int write) {
   if (v) {
     if (!write) return bf_memory(v->data, v->len);
     FATAL_UNLESS(v->out, "cannot create %s", path);
+    blr_vset(v, NULL, 0);
     f = bf_heap();  f->vf = v;
     return f;
   }
