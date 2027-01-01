@@ -35,7 +35,7 @@ static void t_streams(const char * arc) {
   u8 * b = slurp(arc, &len);
   blr_file * f = bf_memory(b, len);
   arc_read(&a, f);
-  CHECK(a.n >= 1 && a.n % 3 == 1, "%s: %lu streams is not 1 + 3k",
+  CHECK(a.n >= 1 && a.n % 3 != 0, "%s: %lu streams is not 1 + 3k or 2 + 3k",
         xt_basename(arc), (unsigned long) a.n);
   arc_free(&a);  bf_close(f);  xfree(b);
 }

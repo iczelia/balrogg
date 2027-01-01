@@ -36,14 +36,14 @@
 enum {
   GT_KIND, GT_VORBIS, GT_OPUS, GT_SPEEX, GT_MP3, GT_MP3E, GT_MP2, GT_FLAC,
   GT_FLACK, GT_MOD, GT_SMP, GT_S16, GT_ST, GT_THEORA, GT_MKV, GT_OGG,
-  GT_SEC, GT_MP3Z, GT_OPT, GT_VBT, GT_WEM, GT_N
+  GT_SEC, GT_MP3Z, GT_OPT, GT_VBT, GT_WEM, GT_REP, GT_N
 };
 
 static const char * const GT_NAME[GT_N] = {
   "kind", "vorbis", "opus", "speex", "mp3", "mp3-engine", "mp2", "flac",
   "flac-container", "mod", "sample", "sample16", "it-header", "theora",
   "matroska", "ogg", "ogg-section", "mp3-size", "opus-size", "vorbis-size",
-  "wwise"
+  "wwise", "repeat"
 };
 
 enum { GM_Z = 3, GM_SYM = 5 };
@@ -82,7 +82,7 @@ static const struct { const char * name;  int level; } COVER[] = {
   { "fl_id3.flac", 10 }, { "fl_192.flac", 10 }, { "mp_crc.mp3", 3 },
   { "ww34.wem", 8 }, { "ww38.wem", 8 }, { "ww44.wem", 8 }, { "ww48x.wem", 8 },
   { "ww56.wem", 8 }, { "ww62.wem", 8 }, { "wwogg.wem", 8 }, { "wwop6.wem", 8 },
-  { "wwbank.bnk", 8 }, { "wwpack.pck", 8 }
+  { "wwbank.bnk", 8 }, { "wwpack.pck", 8 }, { "sx_rep.spx", 8 }
 };
 
 static const struct {
@@ -98,7 +98,8 @@ static const struct {
   { "op_cut.opus", "opus_cut.opus", NULL, GG_HEAD, 12000 },
   { "fl_id3.flac", "id3_tags_st.flac", NULL, GG_CUT, 12000 },
   { "fl_192.flac", "b192_lpc32.flac", NULL, GG_CUT, 12000 },
-  { "mp_crc.mp3", "crc_lr48k.mp3", NULL, GG_CUT, 8000 }
+  { "mp_crc.mp3", "crc_lr48k.mp3", NULL, GG_CUT, 8000 },
+  { "sx_rep.spx", "sp_nb.spx", "sp_nb.spx", GG_EXTEND, 12000 }
 };
 
 static const struct { int tag;  const char * in, * pre; } FILL[] = {
@@ -148,29 +149,41 @@ static int vb_family(int id) {
        : t.x3 & VB_T3_ZC ? VF_ZC : VF_CM;
 }
 
+static int rep_arcs(int c, int id, sz n) {
+  return c == OGG_VORBIS ? n % 3 == 2
+       : c == OGG_SPEEX ? n == 2 : (int) n == opus_config_arcs(id) + 1;
+}
+
 static void ids_ogg(const u8 * b, sz n, const arc_head * h, gids * s) {
   int t = h->b & ARC_FSPEEX ? GT_SPEEX : h->b & ARC_FOPUS ? GT_OPUS : GT_VORBIS;
   int id = h->a + (t == GT_SPEEX ? SPX_CFG0 : t == GT_OPUS ? OM_CFG0 : VB_CFG0);
+  int c = t == GT_SPEEX ? OGG_SPEEX : t == GT_OPUS ? OGG_OPUS : OGG_VORBIS;
   blr_file * f;
   archive a;
   ogg_ext x;
+  sz own;
   int i;
   gid_add(s, t, id);
   if (t == GT_OPUS) gid_add(s, GT_OPT, tier4(h->size));
   if (t == GT_VORBIS) gid_add(s, GT_VBT, vb_family(id) << 2 | tier4(h->size));
   if (h->b & ARC_FGAPS) gid_add(s, GT_OGG, 4);
-  if (!(h->b & ARC_FEXT)) return;
   f = bf_memory(b, n);
   arc_read(&a, f);
-  ogg_ext_load(&x, a.s[a.n - 1].file, a.s[a.n - 1].off, a.s[a.n - 1].len,
-               (sz) a.size);
+  own = a.n - (h->b & ARC_FGAPS ? 1 : 0) - (h->b & ARC_FEXT ? 1 : 0);
+  if (h->b & ARC_FEXT)
+    ogg_ext_load(&x, a.s[a.n - 1].file, a.s[a.n - 1].off, a.s[a.n - 1].len,
+                 (sz) a.size);
+  else ogg_ext_none(&x);
   Fi(2, if (x.flags >> i & 1) gid_add(s, GT_OGG, 1 << i));
   for (i = 1; i < x.nsec; i++) {
-    int c = x.sec[i].codec;
-    gid_add(s, GT_SEC, c);
-    if (c == OGG_SPEEX) gid_add(s, GT_SPEEX, SPX_CFG0 + x.sec[i].cfg);
+    int k = x.sec[i].codec;
+    own -= x.sec[i].narc;
+    gid_add(s, GT_SEC, k);
+    if (k == OGG_SPEEX) gid_add(s, GT_SPEEX, SPX_CFG0 + x.sec[i].cfg);
     else gid_add(s, GT_VORBIS, VB_CFG0 + x.sec[i].cfg);
+    if (rep_arcs(k, 0, x.sec[i].narc)) gid_add(s, GT_REP, k << 4);
   }
+  if (rep_arcs(c, id, own)) gid_add(s, GT_REP, c);
   ogg_ext_free(&x);  arc_free(&a);  bf_close(f);
 }
 
@@ -314,6 +327,8 @@ static void ids_expected(gids * s) {
   gid_add(s, GT_WEM, WEM_VORBIS << 4 | WEM_FMOD | WS_STD);
   gid_add(s, GT_WEM, WEM_VORBIS << 4 | WEM_FMOD | WS_AOTUV);
   gid_add(s, GT_SEC, OGG_VORBIS);  gid_add(s, GT_SEC, OGG_SPEEX);
+  gid_add(s, GT_REP, OGG_VORBIS);  gid_add(s, GT_REP, OGG_OPUS);
+  gid_add(s, GT_REP, OGG_SPEEX);
   gid_add(s, GT_OGG, 1);  gid_add(s, GT_OGG, 2);  gid_add(s, GT_OGG, 4);
   Fi(2, gid_add(s, GT_MP3Z, i));
   Fi(4, gid_add(s, GT_OPT, i);  gid_add(s, GT_VBT, VF_CM << 2 | i));

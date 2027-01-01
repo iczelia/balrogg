@@ -298,7 +298,7 @@ static void t_wwise(const char * data) {
   e = code(1, &in, &a, 1, 2, 65536, msg);
   CHECK(e == BLRF_OK && a.n < in.n, "a stream with Wwise files encodes: %s",
         msg);
-  CHECK(n_coded == 4, "the Wwise files in a package are coded (%lu)", n_coded);
+  CHECK(n_coded == 5, "the Wwise files in a package are coded (%lu)", n_coded);
   e = code(1, &in, &b, 4, 2, 999, msg);
   CHECK(e == BLRF_OK && b.n == a.n && !memcmp(a.b, b.b, a.n),
         "four threads and small inputs give the same Wwise frame");

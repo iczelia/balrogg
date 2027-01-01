@@ -1808,15 +1808,20 @@ static void t_opus_lengths(void) {
   xt_unlink(in);  xt_unlink(arc);  xt_unlink(out);  xt_unlink(log);
 }
 
-static void t_opus_repeat(void) {
-  static const char * const NAMES[] = { "celt_st_128k.opus", "surround51.opus" };
-  const char * in = xt_tmp("rep.opus"), * arc = xt_tmp("rep.blr");
+static void t_repeat(void) {
+  static const struct { const char * name;  int flip, lev[4]; } R[] = {
+    { "celt_st_128k.opus", 1, { 2, 12, 17, 20 } },
+    { "surround51.opus", 1, { 2, 17, 20, 0 } },
+    { "tone_stereo.ogg", 0, { 2, 12, 0, 0 } },
+    { "sp_wb.spx", 0, { 2, 12, 0, 0 } }
+  };
+  const char * in = xt_tmp("rep.ogg"), * arc = xt_tmp("rep.blr");
   const char * out = xt_tmp("rep.out"), * log = xt_tmp("rep.log");
   char args[8192];
-  int f, lev;
-  xt_section_begin("cli Opus repeated packets");
-  for (f = 0; f < 2; f++) {
-    const char * one = xt_fixture(xt_data, NAMES[f]);
+  int f, j, lev;
+  xt_section_begin("cli repeated packets");
+  for (f = 0; f < (int) ARRAY_LEN(R); f++) {
+    const char * one = xt_fixture(xt_data, R[f].name);
     sz n, at, got, single;
     u8 * b = slurp(one, &n);
     u8 * body = xcalloc(1, 2 * 65025);
@@ -1831,33 +1836,35 @@ static void t_opus_repeat(void) {
         if (p.seq < 2 && pass) continue;
         memcpy(body, b + at + OGG_HDRMIN + p.nseg, p.blen);
         Fi(p.np,
-          if (pass == 2 && p.seq >= 2 && k++ % 3 == 1 && p.plen[i] > 32)
+          if (pass == 2 && p.seq >= 2 && k++ % 3 == 1 && p.plen[i] > 32 &&
+              R[f].flip)
             body[to + p.plen[i] / 2] ^= 0x10;
           to += p.plen[i]);
         p.seq = seq++;  p.type = (u8) (p.type & ~4);
         ob_page(&o, &p, body);
       }
-    CHECK(k > 16, "%s: %d packets", NAMES[f], k);
+    CHECK(k > 16, "%s: %d packets", R[f].name, k);
     xt_spew(in, o.b, o.n);  xfree(o.b);  xfree(body);  xfree(b);
-    for (lev = 17; lev <= 20; lev += 3) {
-      snprintf(args, sizeof args, "-%d e \"%s\" \"%s\"", lev, one, arc);
-      CHECK(xt_run(args, log) == 0, "%s encodes at -%d", NAMES[f], lev);
+    for (j = 0; j < 4 && (lev = R[f].lev[j]) != 0; j++) {
+      snprintf(args, sizeof args, "-%d -f e \"%s\" \"%s\"", lev, one, arc);
+      CHECK(xt_run(args, log) == 0, "%s encodes at -%d", R[f].name, lev);
       xfree(slurp(arc, &single));
       snprintf(args, sizeof args, "-%d -f e \"%s\" \"%s\"", lev, in, arc);
-      CHECK(xt_run(args, log) == 0, "repeated %s encodes at -%d", NAMES[f], lev);
+      CHECK(xt_run(args, log) == 0, "repeated %s encodes at -%d", R[f].name,
+            lev);
       snprintf(args, sizeof args, "-f d \"%s\" \"%s\"", arc, out);
       CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
-            "repeated %s is lossless at -%d", NAMES[f], lev);
+            "repeated %s is lossless at -%d", R[f].name, lev);
       b = slurp(arc, &n);
-      CHECK(n < 2 * single, "repeated %s at -%d: %lu bytes, once %lu", NAMES[f],
-            lev, (unsigned long) n, (unsigned long) single);
+      CHECK(n < 2 * single, "repeated %s at -%d: %lu bytes, once %lu",
+            R[f].name, lev, (unsigned long) n, (unsigned long) single);
       for (at = 64; at < n; at += n / 48 + 1) {
         int rc;
         b[at] ^= 0x55;
         xt_spew(arc, b, n);
         rc = xt_run(args, log);
         CHECK(rc == BLR_EXIT_OK || rc == BLR_EXIT_REFUSED,
-              "%s archive at -%d, byte %lu flipped: exit %d", NAMES[f], lev,
+              "%s archive at -%d, byte %lu flipped: exit %d", R[f].name, lev,
               (unsigned long) at, rc);
         b[at] ^= 0x55;
       }
@@ -2904,7 +2911,7 @@ void xt_run_cli(void) {
   t_archive_version();
   t_codec_choices();
   t_opus_lengths();
-  t_opus_repeat();
+  t_repeat();
   t_levels();
   t_verify();
   t_matroska();
