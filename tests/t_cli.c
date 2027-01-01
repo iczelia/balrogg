@@ -2634,6 +2634,51 @@ static void t_verify(void) {
   xt_unlink(arc);  xt_unlink(ref);  xt_unlink(log);
 }
 
+static void t_verbose(void) {
+  static const char * const NAMES[] = {
+    "tiny.ogg", "silence_st_64k.opus", "sp_nb.spx", "th_vorbis.ogv",
+    "mono8_ff12.flac", "cbr128_tags.mp3", "gold.mp2", "gold.mod", "gold.it",
+    "mkv_vorbis.mka", "short.ogg", "ww62.wem", "wwbank.bnk"
+  };
+  const char * arc = xt_tmp("vbs.blr"), * ref = xt_tmp("vbs0.blr");
+  const char * out = xt_tmp("vbs.out"), * log = xt_tmp("vbs.log");
+  char args[8192], copy[2][128], blr[2][128];
+  int i;
+  xt_section_begin("cli verbose");
+  Fi((int) ARRAY_LEN(NAMES),
+    const char * in = xt_fixture(xt_data, NAMES[i]);
+    xt_unlink(ref);  xt_unlink(arc);  xt_unlink(out);
+    snprintf(args, sizeof args, "-3 e \"%s\" \"%s\"", in, ref);
+    CHECK(xt_run(args, log) == 0, "%s encodes", NAMES[i]);
+    snprintf(args, sizeof args, "--verbose -3 e \"%s\" \"%s\"", in, arc);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(arc, ref),
+          "%s: --verbose writes the same archive", NAMES[i]);
+    snprintf(args, sizeof args, "--verbose -p --verify -3 -f e \"%s\" \"%s\"",
+             in, arc);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(arc, ref),
+          "%s: --verbose with -p and --verify writes the same archive",
+          NAMES[i]);
+    snprintf(args, sizeof args, "--verbose d \"%s\" \"%s\"", ref, out);
+    CHECK(xt_run(args, log) == 0 && xt_same_file(in, out),
+          "%s: --verbose decodes to the input", NAMES[i]));
+  Fi(2,
+    sz n;
+    u8 * b = slurp(xt_fixture(xt_data, NAMES[i]), &n);
+    snprintf(copy[i], sizeof copy[i], "%s", xt_tmp(i ? "vbs1.opus" : "vbs0.ogg"));
+    snprintf(blr[i], sizeof blr[i], "%s", xt_batch_name(1, copy[i]));
+    xt_spew(copy[i], b, n);  xfree(b);  xt_unlink(blr[i]));
+  snprintf(args, sizeof args, "-b -3 e %s %s", copy[0], copy[1]);
+  CHECK(xt_run(args, log) == 0, "batch encode for the verbose check");
+  Fi(2, xt_unlink(i ? out : ref);  rename(blr[i], i ? out : ref));
+  snprintf(args, sizeof args, "--verbose -b -3 --jobs=2 e %s %s", copy[0],
+           copy[1]);
+  CHECK(xt_run(args, log) == 0 && xt_same_file(blr[0], ref) &&
+        xt_same_file(blr[1], out),
+        "--verbose batch encoding writes the same archives");
+  Fi(2, xt_unlink(copy[i]);  xt_unlink(blr[i]));
+  xt_unlink(arc);  xt_unlink(ref);  xt_unlink(out);  xt_unlink(log);
+}
+
 static void t_matroska(void) {
   static const char * const NAMES[] = {
     "mkv_vorbis.mka", "opus_speech.webm", "opus_live51.webm", "av_ffv1.mkv"
@@ -2889,8 +2934,8 @@ void xt_run_cli(void) {
     { t_cut_packets, 8 }, { t_mux, 2 }, { t_mixed, 38 }, { t_special, 1 },
     { t_stored, 1 }, { t_details, 1 }, { t_packet_edges, 5 }, { t_progress, 1 },
     { t_archive_version, 1 }, { t_codec_choices, 5 }, { t_opus_lengths, 8 },
-    { t_repeat, 33 }, { t_levels, 30 }, { t_verify, 1 }, { t_matroska, 3 },
-    { t_matroska_long, 2 }, { t_wwise, 19 }
+    { t_repeat, 33 }, { t_levels, 30 }, { t_verify, 1 }, { t_verbose, 5 },
+    { t_matroska, 3 }, { t_matroska_long, 2 }, { t_wwise, 19 }
   };
   if (!xt_can_run("cli")) return;
   if (!xt_binary || !xt_data) {
