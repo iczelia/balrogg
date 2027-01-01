@@ -47,6 +47,11 @@
 #ifdef HAVE_SCHED_GETAFFINITY
 #include <sched.h>
 #endif
+#if defined(HAVE_GETRUSAGE) && defined(HAVE_SYS_RESOURCE_H) && \
+    !defined(BLR_WIN32)
+#include <sys/resource.h>
+#define BLR_RUSAGE 1
+#endif
 
 #if defined(BLR_WIN_CRT)
 int blr_main(int argc, char ** argv);
@@ -76,6 +81,7 @@ static void usage(FILE * to) {
     "  --progress-lines write progress as log lines\n"
     "  --no-mmap     do not use memory mappings\n"
     "  --verify      decode each new archive to check it\n"
+    "  --verbose     print memory estimates, peak memory and times\n"
     "  -h, --help    show help        -v, --version   show version\n"
     "\n"
     "Exit codes  0 success, 1 refused input, 2 usage, 3 I/O error,\n"
@@ -214,15 +220,6 @@ static int same_file(const char * a, const char * b) {
   fid x, y;
   if (!strcmp(a, b)) return 1;
   return file_id(a, &x) && file_id(b, &y) && !fid_cmp(&x, &y);
-}
-
-static int level_acm(int level) {
-  int i, j, acm = 0;
-  Fj(2,
-    sz n = j ? SIZE_MAX : 0;
-    Fi(VC_N, acm |= vb_config_acm(vb_level_cfg(level, i, n)));
-    Fi(OC_N, acm |= opus_config_acm(opus_level_cfg(level, i, n))));
-  return acm;
 }
 
 static int blr_force;
@@ -389,18 +386,113 @@ static int tmp_commit(const char * t, const char * out) {
 #endif
 }
 
-typedef struct { int enc, level, own;  const char * in, * out;  fmeta m; } one_job;
+typedef struct {
+  int enc, level, own;
+  const char * in, * out;
+  fmeta m;
+  blr_plan pre, post;
+} one_job;
 
 static unsigned blr_flags;
-static int blr_nometa;
+static int blr_nometa, blr_verbose;
+static const char * blr_shown;
+
+static char * mib(char * b, uint64_t n) {
+  if (n < 10240)
+    snprintf(b, 24, "%u B", (unsigned) n);
+  else if (n < (uint64_t) 10 << 20)
+    snprintf(b, 24, "%u KiB", (unsigned) ((n + 512) >> 10));
+  else
+    snprintf(b, 24, "%llu.%u MiB", (unsigned long long) (n >> 20),
+             (unsigned) ((n & 0xFFFFF) * 10 >> 20));
+  return b;
+}
+
+static char * mib_up(char * b, uint64_t n) {
+  snprintf(b, 24, "%llu MiB", (unsigned long long) ((n + 0xFFFFF) >> 20));
+  return b;
+}
+
+static void say_pre(one_job * j) {
+  blr_plan * p = &j->pre;
+  char a[24], b[24], c[24];
+  if (j->enc) {
+    blr_plan_enc(j->in, j->level, blr_flags, p);
+    if (p->fmt <= 0) return;
+    fprintf(stderr, "balrogg: %s: %s, %s, level %d\n"
+            "balrogg: %s: estimated memory %s to encode, %s to decode\n",
+            blr_shown, blr_fmt_name(p->fmt), mib(a, p->in), j->level,
+            blr_shown, mib_up(b, p->enc), mib_up(c, p->dec));
+    return;
+  }
+  if (!blr_plan_arc(j->in, NULL, p)) return;
+  if (p->stored)
+    fprintf(stderr, "balrogg: %s: stored archive, %s\n", blr_shown,
+            mib(a, p->out));
+  else
+    fprintf(stderr, "balrogg: %s: %s archive, configuration %d, %s to %s\n"
+            "balrogg: %s: estimated memory %s to decode\n", blr_shown,
+            blr_fmt_name(p->fmt), p->cfg, mib(a, p->in), mib(b, p->out),
+            blr_shown, mib_up(c, p->dec));
+}
+
+static void say_post(one_job * j) {
+  blr_plan * q = &j->post;
+  char a[24], b[24];
+  uint64_t n = j->pre.in, m;
+  if (!j->enc || !blr_plan_arc(j->out, &j->pre, q)) return;
+  m = q->in;
+  fprintf(stderr, "balrogg: %s: archive %s, %u.%02u%% of the input\n",
+          blr_shown, mib(a, m),
+          n ? (unsigned) (m * 100 / n) : 0,
+          n ? (unsigned) (m * 10000 / n % 100) : 0);
+  if (q->stored)
+    fprintf(stderr, "balrogg: %s: kept raw in a stored archive\n",
+            blr_shown);
+  else
+    fprintf(stderr, "balrogg: %s: %s configuration %d, estimated memory "
+            "%s to decode\n", blr_shown, blr_fmt_name(q->fmt), q->cfg,
+            mib_up(b, q->dec));
+}
+
+static uint64_t resident(void) {
+#if defined(BLR_RUSAGE)
+  struct rusage u;
+  if (getrusage(RUSAGE_SELF, &u)) return 0;
+#if defined(__APPLE__)
+  return (uint64_t) u.ru_maxrss;
+#else
+  return (uint64_t) u.ru_maxrss << 10;
+#endif
+#else
+  return 0;
+#endif
+}
+
+static void say_done(const one_job * j, sz peak, u32 ms) {
+  char a[24], b[24], c[24];
+  uint64_t n = j->enc ? j->pre.in : j->pre.out, r = resident(),
+           t = ms ? n * 100000 / ms >> 20 : 0;
+  if (r)
+    fprintf(stderr, "balrogg: %s: peak memory %s counted, %s resident\n",
+            blr_shown, mib(a, peak), mib(b, r));
+  else
+    fprintf(stderr, "balrogg: %s: peak memory %s counted\n", blr_shown,
+            mib(a, peak));
+  fprintf(stderr, "balrogg: %s: %s, %llu.%02u MiB/s\n", blr_shown,
+          blr_hms(c, sizeof c, ms), (unsigned long long) (t / 100),
+          (unsigned) (t % 100));
+}
 
 static int one_body(void * p) {
   one_job * j = p;
   int rc;
   if (j->enc) blr_cur_op->meta = j->m;
+  if (blr_verbose) say_pre(j);
   rc = blr_code(j->enc, j->in, j->out, j->level,
                 blr_flags | (j->own ? BLR_OWNOUT : 0));
   if (!rc && !j->enc && blr_cur_op->meta.has) j->m = blr_cur_op->meta;
+  if (!rc && blr_verbose) say_post(j);
   return rc;
 }
 
@@ -415,10 +507,13 @@ static int run_one(int enc, const char * in, const char * to,
   blr_op o;
   one_job j;
   int rc;
+  u32 t0 = blr_msec();
+  memset(&j, 0, sizeof j);
   j.enc = enc;  j.level = level;  j.own = own;  j.in = in;  j.out = to;
   j.m = *m;
   blr_op_init(&o, blr_op0.cap);  o.say = cli_say;
   rc = blr_op_run(&o, one_body, &j);
+  if (!rc && blr_verbose) say_done(&j, o.peak, (u32) (blr_msec() - t0));
   blr_op_free(&o);
   *m = blr_nometa ? *m : j.m;
   return rc;
@@ -479,6 +574,7 @@ static int do_one(int enc, const char * in, const char * out,
   fmeta m;
   int rc;
   memset(&m, 0, sizeof m);
+  blr_shown = in;
   if (strcmp(in, "-") && !bf_special(in)) {
     if (strcmp(out, "-") && same_file(in, out)) {
       fprintf(stderr, "balrogg: %s is both input and output\n", in);
@@ -543,9 +639,7 @@ static int do_out(int enc, const char * in, const char * out, int level,
   return rc;
 }
 
-#define BLR_JOB_FIXED (72UL << 20)
-#define BLR_JOB_ACM   (512UL << 20)
-static int blr_acm;
+#define BLR_JOB_BASE (16UL << 20)
 
 static long blr_cores(void) {
 #if defined(BLR_WIN32)
@@ -771,8 +865,9 @@ static void pool_spawn(pool * p, const char * in, const char * out,
   BOOL ok;
   if (p->jobs > MAXIMUM_WAIT_OBJECTS) p->jobs = MAXIMUM_WAIT_OBJECTS;
   while (p->live >= p->jobs) pool_reap(p);
-  snprintf(cmd, cn, "%s %s %s %s %s %s %s -- %s %s %s", qself, p->lev,
+  snprintf(cmd, cn, "%s %s %s %s %s %s %s %s -- %s %s %s", qself, p->lev,
            blr_progress_enabled ? "--progress-lines" : "",
+           blr_verbose ? "--verbose" : "",
            blr_no_mmap ? "--no-mmap" : "", blr_force ? "-f" : "",
            blr_flags & BLR_VERIFY ? "--verify" : "", blr_nometa ? "-n" : "",
            p->enc ? "e" : "d", qin, qout);
@@ -821,10 +916,17 @@ static void pool_spawn(pool * p, const char * in, const char * out,
 
 #endif
 
-static long jobs_for(bytes_t big) {
-  bytes_t fixed = BLR_JOB_FIXED + (blr_acm ? BLR_JOB_ACM : 0);
-  bytes_t per = big > (ULLONG_MAX - fixed) / 3
-                  ? ULLONG_MAX : fixed + 3 * big;
+static bytes_t job_need(int enc, const char * in, int level) {
+  blr_plan p;
+  bytes_t c;
+  if (enc) blr_plan_enc(in, level, blr_flags, &p);
+  else if (!blr_plan_arc(in, NULL, &p)) return 0;
+  c = enc ? p.enc : p.dec;
+  return blr_op0.cap && c > blr_op0.cap ? blr_op0.cap : c;
+}
+
+static long jobs_for(bytes_t need) {
+  bytes_t per = BLR_JOB_BASE + need;
   long n = blr_cores();
   bytes_t avail = blr_avail();
   if (avail && avail / per < (bytes_t) n) n = (long) (avail / per);
@@ -835,7 +937,7 @@ static int do_batch(int enc, const char * self, const char * lev,
                     yarg_result * r, int level,
                     int jobs, const char * dir) {
   int n = r->pos_argc - 1, i;
-  bytes_t big = 0;
+  bytes_t need = 0;
   job * q;
   pool p;
   Fi(n, if (!strcmp(r->pos_args[i + 1], "-")) {
@@ -846,15 +948,17 @@ static int do_batch(int enc, const char * self, const char * lev,
   Fi(n,
     q[i].name = r->pos_args[i + 1];  q[i].out = out_name(enc, q[i].name);
     if (dir) q[i].out = in_dir(dir, q[i].out);
-    q[i].order = i;  q[i].size = file_size(q[i].name);
-    if (q[i].size > big) big = q[i].size);
+    q[i].order = i;  q[i].size = file_size(q[i].name));
   if (batch_clash(q, n)) {
     fprintf(stderr, "balrogg: nothing was written\n");
     Fi(n, xfree(q[i].out));  xfree(q);
     return BLR_EXIT_USAGE;
   }
   qsort(q, (sz) n, sizeof *q, by_size_desc);
-  if (!jobs) jobs = (int) jobs_for(big);
+  if (!jobs) {
+    Fi(n, need = MAX(need, job_need(enc, q[i].name, level)));
+    jobs = (int) jobs_for(need);
+  }
   if (jobs < 1) jobs = 1;
   if (jobs > n) jobs = n;
   fprintf(stderr, "balrogg: %d file%s, %d job%s\n",
@@ -901,6 +1005,7 @@ int main(int argc, char ** argv) {
     { 256, no_argument, "progress-lines" },
     { 257, no_argument, "no-mmap" },
     { 258, no_argument, "verify" },
+    { 259, no_argument, "verbose" },
     { '1', no_argument, NULL }, { '2', no_argument, NULL },
     { '3', no_argument, NULL }, { '4', no_argument, NULL },
     { '5', no_argument, NULL }, { '6', no_argument, NULL },
@@ -961,6 +1066,7 @@ int main(int argc, char ** argv) {
     if (c == 256) blr_progress_enabled = 2;
     if (c == 257) blr_no_mmap = 1;
     if (c == 258) blr_flags |= BLR_VERIFY;
+    if (c == 259) blr_verbose = 1;
     if (c == 'j') {
       if (!parse_jobs(r->args[i].arg, &jobs)) {
         fprintf(stderr, "balrogg: --jobs requires a positive count\n");
@@ -985,8 +1091,11 @@ int main(int argc, char ** argv) {
     yarg_destroy(r);  return BLR_EXIT_IO;
   }
   snprintf(lev, sizeof lev, "-%d", level);
+  if (blr_verbose) {
+    blr_progress_eta = 1;
+    if (!blr_progress_enabled) blr_progress_enabled = 2;
+  }
   simd_check();
-  blr_acm = level_acm(level);
 
   if (batch) {
     if (blr_progress_enabled) blr_progress_enabled = 2;
