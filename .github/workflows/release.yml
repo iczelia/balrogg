@@ -157,7 +157,7 @@ jobs:
               exit 1
             fi
             ${{ matrix.target.host }}-objcopy --only-keep-debug "output/$dll" "output/$dbg"
-            ${{ matrix.target.host }}-strip --strip-debug "output/$dll"
+            ${{ matrix.target.host }}-strip --strip-all "output/$dll"
             ( cd output && ${{ matrix.target.host }}-objcopy \
                 --add-gnu-debuglink="$dbg" "$dll" )
           done

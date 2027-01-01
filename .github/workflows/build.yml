@@ -454,6 +454,11 @@ jobs:
           "$objcopy" --only-keep-debug balrogg.exe balrogg.dbg
           "$strip" --strip-all balrogg.exe
           "$objcopy" --add-gnu-debuglink=balrogg.dbg balrogg.exe
+          if test -f balrogg.dll; then
+            "$objcopy" --only-keep-debug balrogg.dll balrogg-7z.dbg
+            "$strip" --strip-all balrogg.dll
+            "$objcopy" --add-gnu-debuglink=balrogg-7z.dbg balrogg.dll
+          fi
           OBJDUMP=${{ matrix.target.host }}-objdump \
           NM=${{ matrix.target.host }}-nm \
             /bin/bash contrib/check-win-pe.sh \
@@ -467,6 +472,7 @@ jobs:
             balrogg.exe
             balrogg.dbg
             balrogg.dll
+            balrogg-7z.dbg
             config.h
 
   windows-cross-test:
