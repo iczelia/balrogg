@@ -758,7 +758,8 @@ static INLINE int before(const sfband * b, const l12_frame * f, int i) {
 
 static int code_sf(l12_mdl * m, const l12_frame * f, int ch, int sb, int i, int mi, int v) {
   sfband * b = &m->sb[ch][sb], * o = sb ? b - 1 : NULL;
-  int near = b->v[0], mu[NIN], sx[NIN], j, c0, sg, ne = 0, rn, trend;
+  int near = b->v[0], sx[NIN], j, c0, sg, ne = 0, rn, trend;
+  i32 mu[NIN];
   int have = ch && f->al[0][sb], other = have ? f->sf[0][sb][i] : near;
   int below = o && f->al[ch][sb - 1] ? f->sf[ch][sb - 1][i] : -1;
   pred * p[2];

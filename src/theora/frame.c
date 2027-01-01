@@ -285,7 +285,8 @@ int th_size(th_setup * s, sz most) {
 int th_geom(th_setup * s, sz most) {
   static const u8 HX[16] = { 0, 1, 1, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 2, 2, 3 },
                   HY[16] = { 0, 0, 1, 1, 2, 3, 3, 2, 2, 3, 3, 2, 1, 1, 0, 0 };
-  int p, x, y, k, sb = 0, mb = 0, * o;
+  int p, x, y, k, sb = 0, mb = 0;
+  i32 * o;
   if (!th_size(s, most)) return 0;
   s->hil = xmalloc((sz) s->nsb * 16 * sizeof *s->hil);
   s->mbseq = xmalloc((sz) s->nmb * sizeof *s->mbseq);
