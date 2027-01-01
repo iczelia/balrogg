@@ -25,7 +25,8 @@ int main(int argc, char ** argv) {
     for (i = 1; i < argc; i++) {
       if (!strncmp(argv[i], "--part=", 7)) {
         if (sscanf(argv[i] + 7, "%d/%d", &xt_part, &xt_parts) != 2 ||
-            xt_parts < 1 || xt_part < 0 || xt_part >= xt_parts) {
+            xt_parts < 1 || xt_parts > XT_MAXPARTS || xt_part < 0 ||
+            xt_part >= xt_parts) {
           fprintf(stderr, "t_suite: invalid part '%s'\n", argv[i] + 7);
           return 2;
         }
@@ -53,13 +54,13 @@ int main(int argc, char ** argv) {
     }
     if (picked) return xt_finish("t_suite");
   }
-  if (xt_mine()) xt_run_comments();
-  if (xt_mine()) xt_run_unit();
-  if (xt_mine()) xt_run_layers();
+  if (xt_mine(2)) xt_run_comments();
+  if (xt_mine(5)) xt_run_unit();
+  if (xt_mine(34)) xt_run_layers();
   xt_run_files();
-  if (xt_mine()) xt_run_setups();
+  if (xt_mine(19)) xt_run_setups();
   xt_run_cli();
-  if (xt_mine()) xt_run_regress();
-  if (xt_mine()) xt_run_golden();
+  if (xt_mine(3)) xt_run_regress();
+  if (xt_mine(14)) xt_run_golden();
   return xt_finish("t_suite");
 }

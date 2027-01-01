@@ -434,14 +434,17 @@ int xt_can_run(const char * section) {
 #endif
 }
 
-int xt_mine(void) {
-  static unsigned long u;
-  return u++ % (unsigned long) xt_parts == (unsigned long) xt_part;
+int xt_mine(int cost) {
+  static long load[XT_MAXPARTS];
+  int i, k = 0;
+  Fi(xt_parts, if (load[i] < load[k]) k = i);
+  load[k] += cost;
+  return k == xt_part;
 }
 
-void xt_run_list(void (* const * t)(void), sz n) {
+void xt_run_units(const xt_unit * u, sz n) {
   sz i;
-  Fi(n, if (xt_mine()) t[i]());
+  Fi(n, if (xt_mine(u[i].cost)) u[i].run());
 }
 
 int xt_run_safe(const char * args, const char * out) {
