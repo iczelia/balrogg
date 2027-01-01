@@ -1,7 +1,7 @@
 Release notes for balrogg. See the git log, or ChangeLog in a release package, for
 source-level changes.
 
-v1.10 (unreleased)
+v1.9 (01-01-2027)
 - Wwise .wem files with Vorbis or Opus audio, alone or in sound banks (.bnk)
   and file packages (.pck).
 - Vorbis, Opus, Speex, MP2, FLAC and Wwise files under 64 KiB have their own
@@ -14,8 +14,6 @@ v1.10 (unreleased)
   and the time left for each file.
 - Vorbis, Opus, Speex and FLAC files of 64 KiB and up, and MOD files at -9,
   have new level choices. Many levels give smaller files, -16 above all.
-
-v1.9 (31-12-2026)
 - Archives of v1.8 cannot be read.
 - MPEG audio Layer I and II (MP1 and MP2), Ogg Speex, and Theora video in Ogg
   files, alone or with audio tracks.
