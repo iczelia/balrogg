@@ -24,7 +24,7 @@ struct ogg_dxpage {
   u8 type, nseg, lead, trail, ends, x, pre, suf;
 };
 
-typedef struct { u32 serial;  int first, last, codec; } dx_stream;
+typedef struct { u32 serial;  int first, last, codec, eos; } dx_stream;
 
 static int dx_head(const ogg_page * p, const u8 * body) {
   if (!(p->type & 2) || p->type & 1 || !p->np) return 0;
@@ -168,6 +168,14 @@ static blr_file * dx_view(ogg_demux * d, int k0, int k1) {
   return v;
 }
 
+static int dx_evict(const dx_stream * st, const int * live, int nlive) {
+  int j, k = 0;
+  Fj(nlive,
+    const dx_stream * a = st + live[j], * b = st + live[k];
+    if (a->eos > b->eos || (a->eos == b->eos && a->last < b->last)) k = j);
+  return k;
+}
+
 static int dx_active(const ogg_demux * d) {
   int * left = xcalloc((sz) d->nstream, sizeof *left), * seen,
       i, open = 0, most = 0;
@@ -208,10 +216,14 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead) {
     Fj(nlive, if (st[live[j]].serial == p.serial) break);
     if (p.type & 2 && h) {
       if (j < nlive) live[j] = live[--nlive];
-      if (h & codecs && nlive < DX_LIVE) {
+      if (h & codecs) {
+        if (nlive == DX_LIVE) {
+          k = dx_evict(st, live, nlive);
+          live[k] = live[--nlive];  foreign = 1;
+        }
         st = xgrow(st, &scap, (sz) nst + 1, sizeof *st, 8);
         st[nst].serial = p.serial;  st[nst].first = st[nst].last = -1;
-        st[nst].codec = h;
+        st[nst].codec = h;  st[nst].eos = 0;
         live[nlive++] = s = nst++;
       } else foreign = 1;
     } else if (j < nlive) s = live[j];
@@ -223,6 +235,7 @@ int ogg_demux_open(ogg_demux * d, blr_file * raw, int codecs, int lead) {
       if (st[s].last >= 0) d->pg[st[s].last].next = d->npg;
       else st[s].first = d->npg;
       st[s].last = d->npg;
+      if (p.type & 4) st[s].eos = 1;
       if (p.type & 4 && st[s].codec == OGG_VORBIS)
         Fj(nlive, if (live[j] == s) { live[j] = live[--nlive];  break; });
     }
