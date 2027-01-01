@@ -663,6 +663,34 @@ static void t_l12_state(void) {
   xfree(t);
 }
 
+#define L12_TILES 64
+
+static void t_l12_twin(void) {
+  u8 * s, * t;
+  sz n, k;
+  long na;
+  l12_job j;
+  blr_op o;
+  int rc;
+  xt_section_begin("mpeg audio layer I and II identical channels");
+  if (!xt_regress) { CHECK(0, "BLR_TEST_REGRESS must be set");  return; }
+  s = slurp(xt_fixture(xt_regress, "p01-same-channels.mp2"), &n);
+  t = xmalloc(n * L12_TILES);
+  Fk(L12_TILES, memcpy(t + k * n, s, n));
+  j.in = xt_tmp("l12.mp2");  j.arc = xt_tmp("l.blr");  j.out = xt_tmp("l.out");
+  j.cfg = l12_level_cfg(1, SIZE_MAX);
+  xt_spew(j.in, t, n * L12_TILES);
+  blr_op_init(&o, 0);
+  rc = blr_op_run(&o, l12_body, &j);
+  blr_op_free(&o);
+  na = xt_file_size(j.arc);
+  CHECK(!rc && xt_same_file(j.in, j.out), "identical channels: not lossless");
+  CHECK(na < (long) (n * L12_TILES / 20 * 9), "identical channels: %ld of %lu bytes",
+        na, (unsigned long) (n * L12_TILES));
+  xfree(s);  xfree(t);
+  xt_unlink(j.in);  xt_unlink(j.arc);  xt_unlink(j.out);
+}
+
 static void t_l12_damage(void) {
   static const char * const NAME[] = {
     "a cut stream", "junk before frames", "joined streams", "flipped bytes",
@@ -1156,7 +1184,8 @@ void xt_run_files(void) {
     { t_acm, 2 }, { t_configs, 12 }, { t_smaller, 11 }, { t_classes, 1 },
     { t_mp3, 5 }, { t_mp3_damage, 2 }, { t_mp3_short_frames, 1 },
     { t_mp3_reservoir, 1 }, { t_mp3_cut_start, 1 }, { t_mp3_windows, 1 },
-    { t_l12, 17 }, { t_l12_state, 1 }, { t_l12_damage, 4 }, { t_l12_cmd, 1 },
+    { t_l12, 17 }, { t_l12_state, 1 }, { t_l12_twin, 3 }, { t_l12_damage, 4 },
+    { t_l12_cmd, 1 },
     { t_flac, 5 }, { t_flac_damage, 1 }, { t_speex, 5 }, { t_speex_same, 1 },
     { t_speex_packets, 1 }, { t_theora, 7 }, { t_theora_damage, 7 },
     { t_theora_archives, 3 }, { t_theora_splits, 1 }, { t_theora_nested, 1 }
