@@ -80,8 +80,9 @@ time is stored. The set-user-ID and set-group-ID bits are restored only when the
 owner is. An archive without these takes the time and mode of the archive file.
 .PP
 The output is written to a temporary file in the same directory and renamed
-when it is complete. The temporary file is removed on failure. Pipes and
-devices are written directly. The output cannot be the input file.
+when it is complete. The temporary file is removed on failure. A decoded file
+goes to a pipe or device directly; an archive is built in a temporary file and
+then copied to it. The output cannot be the input file.
 .B \-
 as the input reads stdin, and as the output writes stdout. A pipe or device
 given as the input is first copied to a temporary file.
@@ -184,7 +185,7 @@ separate region.
 does the same.
 .TP
 .BR TMPDIR ", " TEMP ", " TMP
-Directory for temporary files when reading from a pipe or a device or decoding
+Directory for temporary files when reading from a pipe or a device or writing
 to one. The first
 of these that is set is used. The default is
 .IR /tmp ,
@@ -201,7 +202,7 @@ require the requested kernel to be built and supported by the CPU.
 AVX2 also requires OS support for saving XMM and YMM state.
 The default prefers AVX2, then SSE2, then the scalar kernel.
 .SH LIMITS
-Inputs and archives must be seekable. Decoded output can also go to a pipe or a
+Inputs and archives must be seekable. Output can also go to a pipe or a
 device. MOD, IT, S3M and XM modules larger than 1 GiB are stored. Output to a
 pipe or a device is checked while it is written. After a checksum mismatch, the
 exit status is 1 but the wrong data is already written.

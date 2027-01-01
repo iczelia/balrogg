@@ -1,7 +1,7 @@
 # Performance and portability
 
-Each file uses one thread. Inputs and archives must be seekable files. Decoded
-output can also go to a pipe or a device. Memory is capped at 2 GiB per file to
+Each file uses one thread. Inputs and archives must be seekable files. Output
+can also go to a pipe or a device. Memory is capped at 2 GiB per file to
 reject unreasonable inputs. Set `BLR_MEMCAP` to another size in MiB, or to `0`
 to disable the cap.
 
