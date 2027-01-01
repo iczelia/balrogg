@@ -81,8 +81,8 @@ owner is. An archive without these takes the time and mode of the archive file.
 .PP
 The output is written to a temporary file in the same directory and renamed
 when it is complete. The temporary file is removed on failure. A decoded file
-goes to a pipe or device directly; an archive is built in a temporary file and
-then copied to it. The output cannot be the input file.
+goes to a pipe or device directly; an archive is built in memory and then
+written to it. The output cannot be the input file.
 .B \-
 as the input reads stdin, and as the output writes stdout. A pipe or device
 given as the input is first copied to a temporary file.
@@ -185,7 +185,7 @@ separate region.
 does the same.
 .TP
 .BR TMPDIR ", " TEMP ", " TMP
-Directory for temporary files when reading from a pipe or a device or writing
+Directory for temporary files when reading from a pipe or a device or decoding
 to one. The first
 of these that is set is used. The default is
 .IR /tmp ,
