@@ -1076,6 +1076,33 @@ static void t_mod(void) {
   xfree(b);  xfree(o);  xfree(w);
 }
 
+static void t_mod_pick(void) {
+  const sz cap = (sz) 1 << 22;
+  u8 * b = xmalloc(cap), * o = xmalloc(cap), * a;
+  sz n = t_mod_make(b, 0) - 896, al;
+  int i, k, v = 0, got[2];
+  xt_section_begin("MOD sample coder choice");
+  Fi(16,
+    u8 * s = b + 20 + 30 * i;
+    s[22] = 33000 >> 8;  s[23] = 33000 & 255;  s[27] = 0;  s[29] = 1;
+    Fk(66000,
+      v = i < 8 ? CLAMP(v + (int) xt_next(&rng, 9) - 4, -128, 127)
+                : (int) xt_next(&rng, 256) - 128;
+      b[n++] = (u8) v));
+  CHECK(mod_kind(b, n, n) == 31, "large synthetic module is recognised");
+  Fk(2,
+    int sc = k ? 12 : 31, alt = k ? 31 : 12;
+    al = mod_code(b, n, MOD_CFG0 + 1, MOD_SCFG0 + sc, MOD_SCFG0 + alt, &a);
+    got[k] = a[0];
+    memset(o, 0xA5, n);
+    CHECK(!mod_decode(a, al, n, MOD_CFG0 + 1, o) && !memcmp(o, b, n),
+          "large synthetic module round-trips with coder %d", a[0]);
+    xfree(a));
+  CHECK((got[0] == 12 || got[0] == 31) && got[0] == got[1],
+        "the sample coder choice does not depend on the order");
+  xfree(b);  xfree(o);
+}
+
 static sz t_it_pat(u8 * b, u32 rows, int bad) {
   u8 lm[64], seen[64];
   sz q = IT_PATH;
@@ -1490,6 +1517,7 @@ void xt_run_unit(void) {
   t_chunks();
   t_model();
   t_mod();
+  t_mod_pick();
   t_it();
   t_s3m();
   t_xm();
